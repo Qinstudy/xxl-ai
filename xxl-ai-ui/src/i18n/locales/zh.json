@@ -512,7 +512,20 @@
       "traceStageRag": "知识库检索",
       "traceStageTool": "工具执行",
       "traceStageLlm": "模型推理",
-      "traceStageRun": "任务调度"
+      "traceStageArtifact": "产物归档",
+      "traceStageRun": "任务调度",
+      "artifactsTitle": "交付物产物（{0}）",
+      "artifactPreview": "在线预览",
+      "artifactDownload": "下载",
+      "artifactCopy": "复制内容",
+      "artifactTabRender": "效果预览",
+      "artifactTabTable": "表格视图",
+      "artifactTabSource": "源码文本",
+      "artifactCsvRows": "共展示前 {0} 行",
+      "artifactTruncatedTip": "预览内容已按 512KB 上限截断，请下载原文件查看完整内容",
+      "artifactPreviewFail": "获取产物预览失败",
+      "artifactDownloadFail": "下载产物文件失败",
+      "artifactLiveLog": "已归档交付物产物（{0} 个）：{1}"
     },
     "session": {
       "agent": "所属Agent",

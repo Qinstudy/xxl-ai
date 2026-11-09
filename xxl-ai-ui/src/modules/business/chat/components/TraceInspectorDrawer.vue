@@ -227,6 +227,7 @@ function stageLabel(stage?: string): string {
   if (stage === 'rag') return t('business.chat.traceStageRag')
   if (stage === 'tool') return t('business.chat.traceStageTool')
   if (stage === 'llm') return t('business.chat.traceStageLlm')
+  if (stage === 'artifact') return t('business.chat.traceStageArtifact')
   return t('business.chat.traceStageRun')
 }
 
@@ -376,6 +377,10 @@ function formatJsonText(raw?: string): string {
   background: #409eff;
 }
 
+.stage-artifact {
+  background: #4f46e5;
+}
+
 .span-name {
   flex: 1;
   font-weight: 500;
@@ -420,6 +425,9 @@ function formatJsonText(raw?: string): string {
 }
 .stage-bg-llm {
   background: #409eff;
+}
+.stage-bg-artifact {
+  background: #4f46e5;
 }
 .bar-error {
   background: #f56c6c !important;

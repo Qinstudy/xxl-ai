@@ -165,6 +165,14 @@
               <!-- 助手内容 Markdown 渲染（净化防XSS），用户内容保持纯文本 -->
               <MarkdownView v-if="msg.role === 'assistant'" class="detail-msg-content" :content="msg.content" />
               <span v-else class="detail-msg-content">{{ msg.content }}</span>
+              <!-- 3.5、Agent 交付物产物高亮卡片（[FEAT-005]） -->
+              <ArtifactCards
+                v-if="msg.role === 'assistant' && msg.extData?.artifacts && msg.extData.artifacts.length > 0"
+                :artifacts="msg.extData.artifacts"
+                :downloading-id="artifactDownloadingId"
+                @preview="(item) => openArtifactPreview(item, msg.id, drawer.session.id)"
+                @download="(item) => downloadMsgArtifact(item, msg.id, drawer.session.id)"
+              />
               <div class="detail-msg-time">
                 <span>{{ msg.addTime }}</span>
                 <span class="detail-msg-id">{{ t('business.session.msgId') }}：{{ msg.id }}</span>
@@ -200,6 +208,15 @@
       </template>
     </el-drawer>
 
+    <!-- Agent 交付物产物在线实时预览弹窗（[FEAT-005]） -->
+    <ArtifactPreviewDialog
+      v-model:visible="artifactPreviewDialog.visible"
+      :loading="artifactPreviewDialog.loading"
+      :preview="artifactPreviewDialog.data"
+      :artifact="artifactPreviewDialog.artifact"
+      @download="() => artifactPreviewDialog.artifact && downloadMsgArtifact(artifactPreviewDialog.artifact, artifactPreviewDialog.msgId, artifactPreviewDialog.sessionId)"
+    />
+
     <!-- 全链路可观测追踪抽屉 -->
     <TraceInspectorDrawer
       v-model:visible="traceDrawer.visible"
@@ -214,7 +231,10 @@
 defineOptions({ name: 'Session' })
 import { t } from '@/i18n'
 import { useRoute } from 'vue-router'
-import { listSessionMsg, pageSession } from '../api'
+import { downloadSessionArtifact, listSessionMsg, pageSession, previewSessionArtifact } from '../api'
+import { useArtifactActions } from '@/modules/business/chat/composables/useArtifactActions'
+import ArtifactCards from '@/modules/business/chat/components/ArtifactCards.vue'
+import ArtifactPreviewDialog from '@/modules/business/chat/components/ArtifactPreviewDialog.vue'
 import { useAgentOptions } from '@/modules/business/agent/composables/useAgentOptions'
 import MarkdownView from '@/modules/business/chat/components/MarkdownView.vue'
 import TraceInspectorDrawer from '@/modules/business/chat/components/TraceInspectorDrawer.vue'
@@ -261,6 +281,17 @@ const drawer = ref<{
   pageNum: number
   pageSize: number
 }>({ visible: false, loading: false, session: {}, messages: [], total: 0, pageNum: 1, pageSize: 10 })
+
+/** 交付物产物在线预览与下载操作（[FEAT-005]） */
+const {
+  previewDialog: artifactPreviewDialog,
+  downloadingId: artifactDownloadingId,
+  openPreview: openArtifactPreview,
+  downloadArtifact: downloadMsgArtifact
+} = useArtifactActions({
+  preview: (msgId, artifactId, sId) => previewSessionArtifact(sId ?? drawer.value.session.id ?? 0, msgId, artifactId),
+  download: (msgId, artifactId, sId) => downloadSessionArtifact(sId ?? drawer.value.session.id ?? 0, msgId, artifactId)
+})
 
 const traceDrawer = ref<{
   visible: boolean
@@ -350,7 +381,8 @@ function hasTraceMeta(msg: SessionMsgItem): boolean {
       (ext.tokenUsage && ext.tokenUsage.totalTokens > 0) ||
       (ext.toolTraces && ext.toolTraces.length > 0) ||
       (ext.references && ext.references.length > 0) ||
-      (ext.spans && ext.spans.length > 0)
+      (ext.spans && ext.spans.length > 0) ||
+      (ext.artifacts && ext.artifacts.length > 0)
   )
 }
 

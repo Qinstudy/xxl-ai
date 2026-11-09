@@ -76,6 +76,29 @@ export interface TraceLogEntry {
   message: string
 }
 
+/** Agent 交付物产物归档项（[FEAT-005]） */
+export interface ArtifactItem {
+  artifactId: string
+  fileName: string
+  storedName?: string
+  relativePath?: string
+  ext: 'sql' | 'html' | 'csv' | string
+  contentType?: string
+  sizeBytes: number
+  createdTime?: number
+}
+
+/** 交付物产物在线预览响应 DTO */
+export interface ArtifactPreviewDTO {
+  artifactId: string
+  fileName: string
+  ext: string
+  sizeBytes: number
+  truncated: boolean
+  content: string
+  createdTime?: number
+}
+
 /** 助手消息 ext_json 反序列化后的结构化扩展对象 */
 export interface SessionMsgExt {
   runMeta?: RunMeta
@@ -84,6 +107,7 @@ export interface SessionMsgExt {
   toolTraces?: ToolTraceItem[]
   spans?: TraceSpan[]
   logs?: TraceLogEntry[]
+  artifacts?: ArtifactItem[]
 }
 
 /**

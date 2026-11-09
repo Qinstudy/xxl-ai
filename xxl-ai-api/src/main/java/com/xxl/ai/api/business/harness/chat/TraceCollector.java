@@ -1,6 +1,9 @@
 package com.xxl.ai.api.business.harness.chat;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.xxl.tool.core.DateTool;
 import com.xxl.tool.core.StringTool;
 
@@ -22,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *  4、工具调用证据链（toolTraces：MCP / SKILL / EXEC 工具名、入参摘要、结果摘要、状态、耗时）
  *  5、时延瀑布图阶段 Span（spans：上下文加载、长期记忆、RAG 检索、工具调用、LLM 各轮流式推理）
  *  6、实时执行日志流（logs：按时间序记录关键里程碑，同步经 Redis Stream 下发前端）
+ *  7、Agent 交付物产物归档列表（artifacts：.sql / .html / .csv 产物元数据，随 ext_json 持久化）
  *
  * @author xxl-ai 2026-10-29
  */
@@ -40,6 +44,7 @@ public class TraceCollector {
     private final List<ToolTrace> toolTraces = Collections.synchronizedList(new ArrayList<>());
     private final List<TraceSpan> spans = Collections.synchronizedList(new ArrayList<>());
     private final List<TraceLog> logs = Collections.synchronizedList(new ArrayList<>());
+    private final List<ArtifactItem> artifacts = Collections.synchronizedList(new ArrayList<>());
 
     private final AtomicInteger spanSeq = new AtomicInteger(0);
     private final AtomicInteger toolSeq = new AtomicInteger(0);
@@ -219,6 +224,7 @@ public class TraceCollector {
         root.put("toolTraces", toolTraces);
         root.put("spans", spans);
         root.put("logs", logs);
+        root.put("artifacts", artifacts);
         return GSON.toJson(root);
     }
 
@@ -234,6 +240,58 @@ public class TraceCollector {
      */
     public String toReferencesJson() {
         return GSON.toJson(references);
+    }
+
+    /**
+     * 添加单条交付物产物元数据
+     */
+    public void addArtifact(ArtifactItem item) {
+        if (item != null) {
+            this.artifacts.add(item);
+        }
+    }
+
+    /**
+     * 批量添加交付物产物元数据
+     */
+    public void addArtifacts(List<ArtifactItem> items) {
+        if (items != null && !items.isEmpty()) {
+            this.artifacts.addAll(items);
+        }
+    }
+
+    /**
+     * 序列化当前交付物列表 JSON
+     */
+    public String toArtifactsJson() {
+        return GSON.toJson(artifacts);
+    }
+
+    /**
+     * 从助手消息 ext_json 中按 artifactId 解析定位产物元数据（找不到返回 null）
+     */
+    public static ArtifactItem findArtifact(String extJson, String artifactId) {
+        if (StringTool.isBlank(extJson) || StringTool.isBlank(artifactId)) {
+            return null;
+        }
+        try {
+            JsonObject root = GSON.fromJson(extJson, JsonObject.class);
+            if (root == null || !root.has("artifacts") || !root.get("artifacts").isJsonArray()) {
+                return null;
+            }
+            JsonArray arr = root.getAsJsonArray("artifacts");
+            for (JsonElement el : arr) {
+                if (!el.isJsonObject()) {
+                    continue;
+                }
+                ArtifactItem item = GSON.fromJson(el, ArtifactItem.class);
+                if (item != null && artifactId.equals(item.getArtifactId())) {
+                    return item;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     /**
@@ -271,6 +329,10 @@ public class TraceCollector {
 
     public List<TraceLog> getLogs() {
         return logs;
+    }
+
+    public List<ArtifactItem> getArtifacts() {
+        return artifacts;
     }
 
     // ==================== 内部结构化模型 ====================
@@ -698,6 +760,84 @@ public class TraceCollector {
 
         public void setDetail(String detail) {
             this.detail = detail;
+        }
+    }
+
+    /**
+     * Agent 交付物产物归档项（[FEAT-005]）
+     */
+    public static class ArtifactItem {
+        private String artifactId;      /* 产物唯一标识 */
+        private String fileName;        /* 展示文件名 */
+        private String storedName;      /* 产物目录内持久化文件名 */
+        private String relativePath;    /* 工作沙箱内相对路径 */
+        private String ext;             /* 文件扩展名：sql / html / csv */
+        private String contentType;     /* MIME 类型 */
+        private long sizeBytes;         /* 文件大小（字节） */
+        private long createdTime;       /* 生成时间戳（ms） */
+
+        public String getArtifactId() {
+            return artifactId;
+        }
+
+        public void setArtifactId(String artifactId) {
+            this.artifactId = artifactId;
+        }
+
+        public String getFileName() {
+            return fileName;
+        }
+
+        public void setFileName(String fileName) {
+            this.fileName = fileName;
+        }
+
+        public String getStoredName() {
+            return storedName;
+        }
+
+        public void setStoredName(String storedName) {
+            this.storedName = storedName;
+        }
+
+        public String getRelativePath() {
+            return relativePath;
+        }
+
+        public void setRelativePath(String relativePath) {
+            this.relativePath = relativePath;
+        }
+
+        public String getExt() {
+            return ext;
+        }
+
+        public void setExt(String ext) {
+            this.ext = ext;
+        }
+
+        public String getContentType() {
+            return contentType;
+        }
+
+        public void setContentType(String contentType) {
+            this.contentType = contentType;
+        }
+
+        public long getSizeBytes() {
+            return sizeBytes;
+        }
+
+        public void setSizeBytes(long sizeBytes) {
+            this.sizeBytes = sizeBytes;
+        }
+
+        public long getCreatedTime() {
+            return createdTime;
+        }
+
+        public void setCreatedTime(long createdTime) {
+            this.createdTime = createdTime;
         }
     }
 

@@ -9,13 +9,14 @@
  *  - tool：工具调用实时状态（JSON：RUNNING / SUCCESS / ERROR）
  *  - usage：Token 消耗实时统计（JSON）
  *  - trace：完整全链路追踪快照（JSON，终态下发）
+ *  - artifact：本轮新产生的交付物产物列表（JSON 数组）
  *  - ping：空闲心跳
  *  - done / error：终态事件
  */
 import modal from '@/utils/modal'
 import { resumeStream, sendStream } from '../api'
 import { t } from '@/i18n'
-import type { RagReference, SessionMsgExt, TokenUsage, ToolTraceItem } from '@/modules/business/session/types'
+import type { ArtifactItem, RagReference, SessionMsgExt, TokenUsage, ToolTraceItem } from '@/modules/business/session/types'
 
 /** 流式增量回调 */
 export type ChatStreamHandler = (text: string) => void
@@ -28,6 +29,7 @@ export interface ChatStreamCallbacks {
   onTool?: (tool: ToolTraceItem) => void
   onUsage?: (usage: TokenUsage) => void
   onTrace?: (ext: SessionMsgExt, rawJson: string) => void
+  onArtifact?: (artifacts: ArtifactItem[]) => void
 }
 
 /** 流状态：msgId 由 stream 事件回填，lastEventId 为已处理的结果流条目 */
@@ -142,7 +144,7 @@ async function streamWithResume(
 }
 
 /**
- * 流式读取：按 SSE 事件白名单解析（stream / thinking / message / reference / tool / usage / trace / ping / done / error）
+ * 流式读取：按 SSE 事件白名单解析（stream / thinking / message / reference / tool / usage / artifact / trace / ping / done / error）
  */
 async function readStream(
   reader: ReadableStreamDefaultReader<Uint8Array>,
@@ -212,6 +214,15 @@ async function readStream(
         const usage = JSON.parse(data) as TokenUsage
         if (usage) {
           callbacks.onUsage?.(usage)
+        }
+      } catch (e) {
+        // 忽略非法 JSON
+      }
+    } else if (currentEvent === 'artifact') {
+      try {
+        const artifacts = JSON.parse(data) as ArtifactItem[]
+        if (Array.isArray(artifacts)) {
+          callbacks.onArtifact?.(artifacts)
         }
       } catch (e) {
         // 忽略非法 JSON

@@ -6,6 +6,7 @@ import com.xxl.ai.api.business.harness.llm.LlmChatTool;
 import com.xxl.ai.api.business.harness.mcp.McpToolFactory;
 import com.xxl.ai.api.business.harness.memory.MemoryTool;
 import com.xxl.ai.api.business.harness.rag.RagTool;
+import com.xxl.ai.api.business.harness.skill.SkillArtifactTool;
 import com.xxl.ai.api.business.harness.skill.SkillShellTracker;
 import com.xxl.ai.api.business.harness.skill.SkillToolFactory;
 import com.xxl.ai.api.business.session.constant.SessionConstant;
@@ -39,6 +40,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 /**
  * 对话流工具（harness 运行时）：对话流的「发送/续传入口 + 生成 worker + 结果流 + SSE 转发 + 全链路可观测」一体
@@ -74,6 +76,8 @@ public class ChatStreamTool implements SmartLifecycle {
     public static final String EVENT_USAGE = "usage";
     /** 事件名：完整 Trace 汇总（JSON 对象，生成终态下发，与落库 ext_json 一致） */
     public static final String EVENT_TRACE = "trace";
+    /** 事件名：本轮新产生的交付物产物列表（JSON 数组，含 .sql/.html/.csv） */
+    public static final String EVENT_ARTIFACT = "artifact";
     /** 事件名：空闲心跳 */
     public static final String EVENT_PING = "ping";
     /** 事件名：终态（生成结束，内容为空） */
@@ -120,6 +124,8 @@ public class ChatStreamTool implements SmartLifecycle {
     private McpToolFactory mcpToolFactory;
     @Resource
     private SkillToolFactory skillToolFactory;
+    @Resource
+    private SkillArtifactTool skillArtifactTool;
     @Resource
     private RagTool ragTool;
     @Resource
@@ -512,9 +518,10 @@ public class ChatStreamTool implements SmartLifecycle {
         // 4、执行生成：
         LlmChatTool.ChatText chatText = null;
         Throwable failure = null;
+        ArtifactBaseline artifactBaseline = new ArtifactBaseline();
         try {
             // Agent 校验 → 装配历史/记忆/显式RAG/可观测工具 → harness 流式对话
-            chatText = llmChat(msgId, agentId, sessionId, content, onThinking, onContent, context.shellTracker, traceCollector);
+            chatText = llmChat(msgId, agentId, sessionId, content, onThinking, onContent, context.shellTracker, traceCollector, artifactBaseline);
         } catch (Throwable e) {
             failure = e;
         } finally {
@@ -524,6 +531,8 @@ public class ChatStreamTool implements SmartLifecycle {
             // 5、清理运行上下文与工具进程：
             runContexts.remove(sessionId, context);
             context.shellTracker.cancel();
+            // 5.1、交付物产物归档（[FEAT-005]）：在工具进程全部释放后，比对基线将本轮 .sql/.html/.csv 拷贝入隔离产物区
+            archiveRunArtifacts(agentId, sessionId, msgId, artifactBaseline, traceCollector);
 
             // 6、收敛 Run 状态机、写终态与回填消息（含 ext_json）：
             if (context.cancelled().get()) {
@@ -538,7 +547,7 @@ public class ChatStreamTool implements SmartLifecycle {
                         : new LlmChatTool.ChatText(replyText.toString(), thinkText.toString());
                 saveAssistant(msgId, sessionId, terminatedText(partial.getContent(), partial.getThinking()),
                         SessionConstant.MSG_STATUS_FAILED, extJson);
-                appendResult(msgId, EVENT_TRACE, extJson);
+                emitArtifactsAndTrace(msgId, traceCollector, extJson);
             } else if (failure != null) {
                 // b、生成失败：先回填正文、ext_json 与状态（status=2），再下发 trace 与 error 终态
                 String errorMsg = failure.getMessage() != null ? failure.getMessage() : failure.toString();
@@ -552,7 +561,7 @@ public class ChatStreamTool implements SmartLifecycle {
                         SessionConstant.MSG_STATUS_FAILED,
                         extJson
                 );
-                appendResult(msgId, EVENT_TRACE, extJson);
+                emitArtifactsAndTrace(msgId, traceCollector, extJson);
                 appendResult(msgId, EVENT_ERROR, errorMsg);
             } else {
                 // c、生成成功：收敛 COMPLETED 状态，回填完整结果与 ext_json（status=1），下发 trace 快照
@@ -561,7 +570,7 @@ public class ChatStreamTool implements SmartLifecycle {
                 String extJson = traceCollector.toExtJson();
 
                 saveAssistant(msgId, sessionId, chatText, SessionConstant.MSG_STATUS_DONE, extJson);
-                appendResult(msgId, EVENT_TRACE, extJson);
+                emitArtifactsAndTrace(msgId, traceCollector, extJson);
             }
 
             // 7、写终态（done）并 XACK，避免客户端 SSE 阻塞等待
@@ -753,7 +762,8 @@ public class ChatStreamTool implements SmartLifecycle {
                                          java.util.function.Consumer<String> onThinking,
                                          java.util.function.Consumer<String> onContent,
                                          SkillShellTracker shellTracker,
-                                         TraceCollector traceCollector) throws Exception {
+                                         TraceCollector traceCollector,
+                                         ArtifactBaseline artifactBaseline) throws Exception {
 
         // 1、解析模型运行时：
         TraceCollector.TraceSpan ctxSpan = traceCollector.startSpan("context", "加载 Agent 配置与会话历史");
@@ -808,6 +818,11 @@ public class ChatStreamTool implements SmartLifecycle {
         // 2.4、工具装配与可观测装饰器包装：MCP 工具 + Skill 工具 + 终端/文件执行工具
         Object[] tools = buildObservableTools(agent, shellTracker, traceCollector,
                 toolJson -> appendResult(msgId, EVENT_TOOL, toolJson));
+
+        // 2.4.1、采集交付物基线快照（[FEAT-005]：同步完 Skill 沙箱后采集，避免把已有技能文件误判为新交付物）
+        if (artifactBaseline != null && StringTool.isNotBlank(agent.getSkillIds())) {
+            artifactBaseline.capture(skillArtifactTool.captureBaseline(agentId));
+        }
 
         // 2.5、显式 RAG 知识库检索与引用卡片下发（[FEAT-003] / [CTX-002]）：
         List<String> degradeNotices = new ArrayList<>();
@@ -975,6 +990,70 @@ public class ChatStreamTool implements SmartLifecycle {
             }
         }
         return list;
+    }
+
+    /**
+     * 交付物产物归档（[FEAT-005]）：仅当本轮初始化了工作基线时扫描变更文件并拷贝入隔离产物区
+     */
+    private void archiveRunArtifacts(long agentId,
+                                     long sessionId,
+                                     long msgId,
+                                     ArtifactBaseline artifactBaseline,
+                                     TraceCollector traceCollector) {
+        if (artifactBaseline == null || !artifactBaseline.isCaptured()) {
+            return;
+        }
+        TraceCollector.TraceSpan artifactSpan = traceCollector.startSpan("artifact", "归档交付物产物");
+        try {
+            List<TraceCollector.ArtifactItem> archived = skillArtifactTool.archiveRunArtifacts(
+                    agentId, sessionId, msgId, artifactBaseline.getSnapshot());
+            if (!archived.isEmpty()) {
+                traceCollector.addArtifacts(archived);
+                String names = archived.stream()
+                        .map(TraceCollector.ArtifactItem::getFileName)
+                        .collect(Collectors.joining(", "));
+                traceCollector.finishSpan(artifactSpan, "SUCCESS", "归档 " + archived.size() + " 个交付物：" + names);
+                traceCollector.addLog("INFO", "artifact", "已归档交付物产物（" + archived.size() + " 个）：" + names);
+            } else {
+                traceCollector.finishSpan(artifactSpan, "SUCCESS", "本次未产生新交付物");
+            }
+        } catch (Exception e) {
+            logger.warn("交付物产物归档失败，已降级跳过, agentId={}, sessionId={}, msgId={}, err={}",
+                    agentId, sessionId, msgId, e.getMessage());
+            traceCollector.finishSpan(artifactSpan, "ERROR", e.getMessage());
+            traceCollector.addLog("WARN", "artifact", "交付物归档失败已降级跳过：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 下发本轮新归档交付物事件（非空时）与全链路 Trace 终态快照
+     */
+    private void emitArtifactsAndTrace(long msgId, TraceCollector traceCollector, String extJson) {
+        if (!traceCollector.getArtifacts().isEmpty()) {
+            appendResult(msgId, EVENT_ARTIFACT, traceCollector.toArtifactsJson());
+        }
+        appendResult(msgId, EVENT_TRACE, extJson);
+    }
+
+    /**
+     * 运行期交付物基线快照容器：区分「未开启 Skill 无需扫描」与「空目录基线」
+     */
+    private static class ArtifactBaseline {
+        private boolean captured;
+        private Map<String, SkillArtifactTool.FileFingerprint> snapshot;
+
+        public void capture(Map<String, SkillArtifactTool.FileFingerprint> baseline) {
+            this.snapshot = baseline == null ? Collections.emptyMap() : baseline;
+            this.captured = true;
+        }
+
+        public boolean isCaptured() {
+            return captured;
+        }
+
+        public Map<String, SkillArtifactTool.FileFingerprint> getSnapshot() {
+            return snapshot;
+        }
     }
 
     /**

@@ -512,7 +512,20 @@
       "traceStageRag": "RAG Search",
       "traceStageTool": "Tool Call",
       "traceStageLlm": "LLM Stream",
-      "traceStageRun": "Run Worker"
+      "traceStageRun": "Run Worker",
+      "traceStageArtifact": "Artifacts",
+      "artifactsTitle": "Deliverables ({0})",
+      "artifactPreview": "Preview",
+      "artifactDownload": "Download",
+      "artifactCopy": "Copy",
+      "artifactTabRender": "Rendered",
+      "artifactTabTable": "Table",
+      "artifactTabSource": "Source",
+      "artifactCsvRows": "Showing first {0} rows",
+      "artifactTruncatedTip": "Preview truncated at 512KB limit; download the file to view full content",
+      "artifactPreviewFail": "Failed to load artifact preview",
+      "artifactDownloadFail": "Failed to download artifact file",
+      "artifactLiveLog": "Archived {0} artifact(s): {1}"
     },
     "session": {
       "agent": "Agent",

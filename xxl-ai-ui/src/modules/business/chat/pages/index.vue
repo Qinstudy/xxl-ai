@@ -164,8 +164,16 @@
                     >{{ t('business.chat.thinkingStreaming') }}<span class="streaming-dots"><span></span><span></span><span></span></span
                   ></span>
                   <!-- 访客输入：纯文本；模型返回：Markdown 渲染（净化防XSS） -->
-                  <MarkdownView v-if="msg.role === 'assistant'" :content="msg.content" />
-                  <span v-else>{{ msg.content }}</span>
+                  <MarkdownView v-if="msg.role === 'assistant'" class="msg-content" :content="msg.content" />
+                  <span v-else class="msg-content">{{ msg.content }}</span>
+                  <!-- 3.5、Agent 交付物产物高亮卡片（[FEAT-005]） -->
+                  <ArtifactCards
+                    v-if="msg.role === 'assistant' && msg.extData?.artifacts && msg.extData.artifacts.length > 0"
+                    :artifacts="msg.extData.artifacts"
+                    :downloading-id="artifactDownloadingId"
+                    @preview="(item) => openArtifactPreview(item, msg.id, msg.sessionId ?? currentSessionId)"
+                    @download="(item) => downloadMsgArtifact(item, msg.id, msg.sessionId ?? currentSessionId)"
+                  />
                   <!-- 异常消息状态提示：生成失败 -->
                   <div v-if="msg.role === 'assistant' && msg.status === 2" class="msg-status-tip">
                     <span>{{ t('business.chat.failed') }}</span>
@@ -254,6 +262,15 @@
       </div>
     </main>
 
+    <!-- Agent 交付物产物在线实时预览弹窗（[FEAT-005]） -->
+    <ArtifactPreviewDialog
+      v-model:visible="artifactPreviewDialog.visible"
+      :loading="artifactPreviewDialog.loading"
+      :preview="artifactPreviewDialog.data"
+      :artifact="artifactPreviewDialog.artifact"
+      @download="() => artifactPreviewDialog.artifact && downloadMsgArtifact(artifactPreviewDialog.artifact, artifactPreviewDialog.msgId, artifactPreviewDialog.sessionId)"
+    />
+
     <!-- 全链路可观测追踪抽屉 -->
     <TraceInspectorDrawer
       v-model:visible="traceDrawer.visible"
@@ -268,13 +285,17 @@
 import { t } from '@/i18n'
 import logo from '@/assets/images/logo.png'
 import { useRoute, useRouter } from 'vue-router'
-import { createSession, deleteSession as removeSession, listSession, listMsg, loadAgentInfo, renameSession, stopStream } from '../api'
+import { createSession, deleteSession as removeSession, downloadChatArtifact, listSession, listMsg, loadAgentInfo, previewChatArtifact, renameSession, stopStream } from '../api'
+import { useArtifactActions } from '../composables/useArtifactActions'
+import ArtifactCards from '../components/ArtifactCards.vue'
+import ArtifactPreviewDialog from '../components/ArtifactPreviewDialog.vue'
 import { useChatStream } from '../composables/useChatStream'
 import MarkdownView from '../components/MarkdownView.vue'
 import TraceInspectorDrawer from '../components/TraceInspectorDrawer.vue'
 import type { AgentChatInfo } from '../types'
 import {
   parseSessionMsgExt,
+  type ArtifactItem,
   type RagReference,
   type Session,
   type SessionMsg,
@@ -324,6 +345,19 @@ const collapsed = ref(false)
 /** 对话标题编辑状态 */
 const editingSessionId = ref<number | undefined>(undefined)
 const editingTitle = ref('')
+
+/** 交付物产物在线预览与下载操作（[FEAT-005]） */
+const {
+  previewDialog: artifactPreviewDialog,
+  downloadingId: artifactDownloadingId,
+  openPreview: openArtifactPreview,
+  downloadArtifact: downloadMsgArtifact
+} = useArtifactActions({
+  preview: (msgId, artifactId, sId) =>
+    previewChatArtifact(uuid.value, visitorId.value, sId ?? currentSessionId.value ?? 0, msgId, artifactId),
+  download: (msgId, artifactId, sId) =>
+    downloadChatArtifact(uuid.value, visitorId.value, sId ?? currentSessionId.value ?? 0, msgId, artifactId)
+})
 
 /** 全链路可观测抽屉状态 */
 const traceDrawer = ref<{
@@ -530,6 +564,15 @@ function buildStreamCallbacks(idx: number) {
         `Token 统计更新：输入 ${usage.promptTokens}，输出 ${usage.completionTokens}，合计 ${usage.totalTokens}`
       )
       syncLiveDrawer(m)
+    },
+    onArtifact: (artifacts: ArtifactItem[]) => {
+      const m = messages.value[idx]
+      if (!m) return
+      m.extData = { ...(m.extData || {}), artifacts }
+      const names = artifacts.map((a) => a.fileName).join(', ')
+      appendLiveLog(m, 'INFO', 'artifact', t('business.chat.artifactLiveLog', [artifacts.length, names]))
+      syncLiveDrawer(m)
+      scrollToBottom()
     },
     onTrace: (ext: SessionMsgExt, rawJson: string) => {
       const m = messages.value[idx]
@@ -793,7 +836,8 @@ function hasTraceMeta(msg: SessionMsgItem): boolean {
       (ext.tokenUsage && ext.tokenUsage.totalTokens > 0) ||
       (ext.toolTraces && ext.toolTraces.length > 0) ||
       (ext.references && ext.references.length > 0) ||
-      (ext.spans && ext.spans.length > 0)
+      (ext.spans && ext.spans.length > 0) ||
+      (ext.artifacts && ext.artifacts.length > 0)
   )
 }
 
