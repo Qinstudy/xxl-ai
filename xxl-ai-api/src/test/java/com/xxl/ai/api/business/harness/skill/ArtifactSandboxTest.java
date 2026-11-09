@@ -47,19 +47,23 @@ public class ArtifactSandboxTest {
         Files.setLastModifiedTime(modifiedSql, fixedTime);
 
         Map<String, SkillArtifactTool.FileFingerprint> baseline = tool.captureBaseline(7L);
-        Assertions.assertEquals(2, baseline.size(), "仅基线内 .sql 纳入快照");
+        Assertions.assertEquals(2, baseline.size(), "仅基线内 .sql 纳入快照（SKILL.md 被排除）");
 
         // 模拟 Run 执行期间产物变更：
         // (1) 同长度 + 同时间戳覆写 existing.sql（校验 CRC32 差意识别）
         Files.writeString(modifiedSql, "SELECT 'B';", StandardCharsets.UTF_8);
         Files.setLastModifiedTime(modifiedSql, fixedTime);
 
-        // (2) 新增三类受支持产物
+        // (2) 新增四类受支持产物（.sql / .html / .csv / .md）
         Path outDir = agentDir.resolve("output");
         Files.createDirectories(outDir);
         Files.writeString(outDir.resolve("user_report.sql"), "SHOW CREATE TABLE xxl_ai_user;", StandardCharsets.UTF_8);
         Files.writeString(outDir.resolve("analysis.html"), "<html><body><h1>Report</h1></body></html>", StandardCharsets.UTF_8);
         Files.writeString(outDir.resolve("stats.csv"), "id,name\n1,admin\n", StandardCharsets.UTF_8);
+        Files.writeString(outDir.resolve("summary.md"), "# Summary Report\nAll checks passed.\n", StandardCharsets.UTF_8);
+
+        // 模拟 Run 期间哪怕有人更新了 SKILL.md，也严禁作为产物归档
+        Files.writeString(skillSubDir.resolve("SKILL.md"), "# DB Audit Skill (Modified)", StandardCharsets.UTF_8);
 
         // (3) 新增应被忽略的文件（非白名单后缀、点文件、node_modules）
         Files.writeString(outDir.resolve("helper.py"), "print('hi')", StandardCharsets.UTF_8);
@@ -69,15 +73,24 @@ public class ArtifactSandboxTest {
         Files.writeString(ignoredNodeModules.resolve("ignored.html"), "<html/>", StandardCharsets.UTF_8);
 
         List<TraceCollector.ArtifactItem> archived = tool.archiveRunArtifacts(7L, 101L, 501L, baseline);
-        Assertions.assertEquals(4, archived.size(), "仅归档发生修改或新生成的 4 个 .sql/.html/.csv");
+        Assertions.assertEquals(5, archived.size(), "仅归档发生修改或新生成的 5 个 .sql/.html/.csv/.md 交付物");
 
-        // template.sql 未变化不应重复归档；源文件应在 workdir 保留（拷贝而非移动）
+        // template.sql 与 SKILL.md 未变化或被过滤，不应重复归档；源文件应在 workdir 保留（拷贝而非移动）
         Assertions.assertTrue(Files.exists(outDir.resolve("user_report.sql")));
+        Assertions.assertTrue(Files.exists(outDir.resolve("summary.md")));
         Path runDir = skillRoot.resolve("_artifacts").resolve("session_101").resolve("run_501");
         for (TraceCollector.ArtifactItem item : archived) {
             Assertions.assertTrue(Files.exists(runDir.resolve(item.getStoredName())));
             Assertions.assertNotEquals("template.sql", item.getFileName());
+            Assertions.assertNotEquals("SKILL.md", item.getFileName());
         }
+        TraceCollector.ArtifactItem mdItem = archived.stream()
+                .filter(i -> "summary.md".equals(i.getFileName()))
+                .findFirst()
+                .orElse(null);
+        Assertions.assertNotNull(mdItem);
+        Assertions.assertEquals("md", mdItem.getExt());
+        Assertions.assertEquals("text/markdown; charset=UTF-8", mdItem.getContentType());
     }
 
     @Test

@@ -1,6 +1,6 @@
 <!--
   Agent 交付物产物高亮卡片列表（C端对话页与B端对话管理明细抽屉共用）
-  展示本轮生成归档的 .sql / .html / .csv 产物，提供一键实时预览与下载
+  展示本轮生成归档的 .sql / .html / .csv / .md 产物，提供一键实时预览与下载
 -->
 <template>
   <div v-if="artifacts && artifacts.length > 0" class="artifact-cards-wrap">
@@ -134,6 +134,10 @@ function formatFileSize(bytes?: number): string {
   border-left: 3px solid #059669;
 }
 
+.artifact-card.ext-md {
+  border-left: 3px solid #0284c7;
+}
+
 .artifact-card-main {
   display: flex;
   align-items: center;
@@ -164,6 +168,10 @@ function formatFileSize(bytes?: number): string {
 
 .badge-csv {
   background: #059669;
+}
+
+.badge-md {
+  background: #0284c7;
 }
 
 .artifact-meta {

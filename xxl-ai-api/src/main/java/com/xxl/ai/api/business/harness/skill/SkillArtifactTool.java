@@ -54,7 +54,9 @@ public class SkillArtifactTool {
     private static final Logger logger = LoggerFactory.getLogger(SkillArtifactTool.class);
 
     /** 支持自动归档的交付物扩展名（小写） */
-    private static final Set<String> SUPPORTED_EXTENSIONS = Set.of("sql", "html", "csv");
+    private static final Set<String> SUPPORTED_EXTENSIONS = Set.of("sql", "html", "csv", "md");
+    /** 技能定义描述文件名（小写，作为工作区元数据严禁纳入产物归档） */
+    private static final String SKILL_DEFINITION_FILE = "skill.md";
     /** 扫描跳过目录（包管理与虚拟环境目录） */
     private static final Set<String> IGNORED_DIR_NAMES = Set.of(".git", "node_modules", "__pycache__", "venv", ".venv");
 
@@ -356,7 +358,7 @@ public class SkillArtifactTool {
                         return FileVisitResult.CONTINUE;
                     }
                     String fileName = namePath.toString();
-                    if (fileName.startsWith(".")) {
+                    if (fileName.startsWith(".") || SKILL_DEFINITION_FILE.equalsIgnoreCase(fileName)) {
                         return FileVisitResult.CONTINUE;
                     }
                     String ext = extractSupportedExt(fileName);
@@ -499,6 +501,9 @@ public class SkillArtifactTool {
         }
         if ("csv".equalsIgnoreCase(ext)) {
             return "text/csv; charset=UTF-8";
+        }
+        if ("md".equalsIgnoreCase(ext) || "markdown".equalsIgnoreCase(ext)) {
+            return "text/markdown; charset=UTF-8";
         }
         return "text/plain; charset=UTF-8";
     }

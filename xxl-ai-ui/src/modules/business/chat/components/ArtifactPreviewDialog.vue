@@ -1,6 +1,6 @@
 <!--
   Agent 交付物产物在线实时预览弹窗（C端对话页与B端对话管理明细抽屉共用）
-  支持：.html 沙箱隔离渲染/源码切换；.csv 结构化表格/原始文本切换；.sql 代码浏览、复制与一键下载
+  支持：.html 沙箱隔离渲染/源码切换；.csv 结构化表格/原始文本切换；.md 富文本渲染/源码切换；.sql 代码浏览、复制与一键下载
 -->
 <template>
   <el-dialog
@@ -86,7 +86,21 @@
           </el-tabs>
         </template>
 
-        <!-- 3、SQL 及文本交付物：等宽代码视图 -->
+        <!-- 3、Markdown 交付物：富文本渲染 / 源码视图 -->
+        <template v-else-if="normalizedExt === 'md'">
+          <el-tabs v-model="mdTab" class="preview-tabs">
+            <el-tab-pane :label="t('business.chat.artifactTabRender')" name="render">
+              <div class="artifact-md-render">
+                <MarkdownView :content="preview.content" />
+              </div>
+            </el-tab-pane>
+            <el-tab-pane :label="t('business.chat.artifactTabSource')" name="source">
+              <pre class="artifact-code-view"><code>{{ preview.content }}</code></pre>
+            </el-tab-pane>
+          </el-tabs>
+        </template>
+
+        <!-- 4、SQL 及文本交付物：等宽代码视图 -->
         <template v-else>
           <pre class="artifact-code-view"><code>{{ preview.content }}</code></pre>
         </template>
@@ -100,6 +114,7 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { t } from '@/i18n'
+import MarkdownView from './MarkdownView.vue'
 import type { ArtifactItem, ArtifactPreviewDTO } from '@/modules/business/session/types'
 
 const visible = defineModel<boolean>('visible', { default: false })
@@ -117,6 +132,7 @@ defineEmits<{
 // --------------------------------- ref data ---------------------------------
 const htmlTab = ref<'render' | 'source'>('render')
 const csvTab = ref<'table' | 'source'>('table')
+const mdTab = ref<'render' | 'source'>('render')
 
 const normalizedExt = computed(() => (props.preview?.ext || props.artifact?.ext || 'sql').toLowerCase())
 const displayFileName = computed(() => props.preview?.fileName || props.artifact?.fileName || '')
@@ -150,6 +166,7 @@ watch(visible, (open) => {
   if (open) {
     htmlTab.value = 'render'
     csvTab.value = 'table'
+    mdTab.value = 'render'
   }
 })
 
@@ -276,6 +293,10 @@ function parseCsv(text: string, maxRows: number): string[][] {
   background: #059669;
 }
 
+.badge-md {
+  background: #0284c7;
+}
+
 .file-title {
   font-size: 15px;
   font-weight: 600;
@@ -338,5 +359,13 @@ function parseCsv(text: string, maxRows: number): string[][] {
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
+}
+.artifact-md-render {
+  max-height: 520px;
+  overflow: auto;
+  padding: 14px 18px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #fff;
 }
 </style>

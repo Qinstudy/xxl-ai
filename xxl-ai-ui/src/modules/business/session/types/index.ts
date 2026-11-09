@@ -82,7 +82,7 @@ export interface ArtifactItem {
   fileName: string
   storedName?: string
   relativePath?: string
-  ext: 'sql' | 'html' | 'csv' | string
+  ext: 'sql' | 'html' | 'csv' | 'md' | string
   contentType?: string
   sizeBytes: number
   createdTime?: number
