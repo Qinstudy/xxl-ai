@@ -139,6 +139,7 @@
                       <span class="tool-pill-state">
                         <template v-if="tool.status === 'RUNNING'">{{ t('business.chat.toolCalling') }}...</template>
                         <template v-else-if="tool.status === 'ERROR'">{{ t('business.chat.toolError') }}</template>
+                        <template v-else-if="tool.status === 'BLOCKED'">{{ t('business.chat.toolBlocked') }}</template>
                         <template v-else-if="tool.status === 'CANCELLED'">{{ t('business.chat.subTaskStatusCancelled') }}</template>
                         <template v-else>{{ formatMs(tool.elapsedMs) }}</template>
                       </span>
@@ -170,6 +171,14 @@
                   <!-- 访客输入：纯文本；模型返回：Markdown 渲染（净化防XSS） -->
                   <MarkdownView v-if="msg.role === 'assistant'" class="msg-content" :content="msg.content" />
                   <span v-else class="msg-content">{{ msg.content }}</span>
+                  <!-- 3.2、对话意图澄清交互卡片（[FEAT-016] HITL P0） -->
+                  <ChatInteractionCard
+                    v-if="msg.role === 'assistant' && msg.extData?.interaction"
+                    :interaction="msg.extData.interaction"
+                    :interactive="isLatestInteractiveMsg(index, msg)"
+                    :disabled="sending"
+                    @submit="(answerText) => handleInteractionSubmit(index, answerText)"
+                  />
                   <!-- 3.5、Agent 交付物产物高亮卡片（[FEAT-005]） -->
                   <ArtifactCards
                     v-if="msg.role === 'assistant' && msg.extData?.artifacts && msg.extData.artifacts.length > 0"
@@ -348,7 +357,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { createSession, deleteSession as removeSession, downloadChatArtifact, listSession, listMsg, loadAgentInfo, previewChatArtifact, renameSession, stopStream } from '../api'
 import { useArtifactActions } from '../composables/useArtifactActions'
 import ArtifactCards from '../components/ArtifactCards.vue'
-import ArtifactPreviewDialog from '../components/ArtifactPreviewDialog.vue' 
+import ArtifactPreviewDialog from '../components/ArtifactPreviewDialog.vue'
+import ChatInteractionCard from '../components/ChatInteractionCard.vue'
 import { useChatStream } from '../composables/useChatStream'
 import MarkdownView from '../components/MarkdownView.vue'
 import TraceInspectorDrawer from '../components/TraceInspectorDrawer.vue'
@@ -356,6 +366,7 @@ import type { AgentChatInfo } from '../types'
 import {
   parseSessionMsgExt,
   type ArtifactItem,
+  type InteractionPayload,
   type RagReference,
   type Session,
   type SessionMsg,
@@ -694,8 +705,8 @@ function buildStreamCallbacks(idx: number) {
       if (existIdx < 0 || prevStatus !== tool.status) {
         appendLiveLog(
           m,
-          tool.status === 'ERROR' ? 'ERROR' : 'INFO',
-          'tool',
+          tool.status === 'ERROR' ? 'ERROR' : tool.status === 'BLOCKED' ? 'WARN' : 'INFO',
+          tool.status === 'BLOCKED' ? 'security' : 'tool',
           `[${tool.toolType}] ${tool.toolName} -> ${tool.status}${tool.elapsedMs != null ? ` (${tool.elapsedMs}ms)` : ''}`
         )
       }
@@ -723,11 +734,22 @@ function buildStreamCallbacks(idx: number) {
       syncLiveDrawer(m)
       void followBottom()
     },
+    onInteraction: (interaction: InteractionPayload) => {
+      const m = messages.value[idx]
+      if (!m) return
+      m.extData = { ...(m.extData || {}), interaction }
+      appendLiveLog(m, 'INFO', 'interaction', t('business.chat.interactionLiveLog', [interaction.questions?.length || 0]))
+      syncLiveDrawer(m)
+      void followBottom()
+    },
     onTrace: (ext: SessionMsgExt, rawJson: string) => {
       const m = messages.value[idx]
       if (!m) return
       m.extJson = rawJson
       m.extData = ext
+      if (ext.runMeta?.state === 'COMPLETED' && m.status === 0) {
+        m.status = 1
+      }
       syncLiveDrawer(m)
     },
     onError: () => reloadMessages()
@@ -843,6 +865,35 @@ async function handleSend() {
   }
   if (sending.value) return
   inputText.value = ''
+  await sendUserContent(content)
+}
+
+/** 仅允许当前会话最后一条非生成中且 PENDING 的交互卡接受操作（防刷新幽灵卡片） */
+function isLatestInteractiveMsg(index: number, msg: SessionMsgItem): boolean {
+  return (
+    index === messages.value.length - 1 &&
+    !sending.value &&
+    (msg.status !== 0 || msg.extData?.runMeta?.state === 'COMPLETED') &&
+    msg.extData?.interaction?.status === 'PENDING'
+  )
+}
+
+/** 提交意图澄清交互卡答案：锁定本地原卡片并发起下一轮提问 */
+async function handleInteractionSubmit(msgIndex: number, answerText: string) {
+  if (sending.value || !answerText.trim()) return
+  const target = messages.value[msgIndex]
+  if (target?.extData?.interaction) {
+    target.extData = {
+      ...target.extData,
+      interaction: { ...target.extData.interaction, status: 'ANSWERED' }
+    }
+  }
+  await sendUserContent(answerText.trim())
+}
+
+/** 发送给定用户文本并流式消费助手响应 */
+async function sendUserContent(content: string) {
+  if (!content || sending.value) return
   sending.value = true
 
   const sessionId = await ensureSession()
@@ -893,9 +944,9 @@ async function handleSend() {
     modal.msgError(t('business.chat.sendFail'))
   } finally {
     sending.value = false
-    // 首条消息后后端自动生成了对话标题（首次提问内容，超50字截断补"..."），本地同步刷新左侧标题
+    // 首条消息后后端自动生成了对话标题（首次提问内容，超50字截断补"..."），本地仅首轮同步刷新左侧标题
     const session = sessionList.value.find((c) => c.id === sessionId)
-    if (session) {
+    if (session && messages.value.length <= 2) {
       const title = content.trim()
       session.title = title.length > 50 ? title.slice(0, 47) + '...' : title
     }
@@ -992,7 +1043,8 @@ function hasTraceMeta(msg: SessionMsgItem): boolean {
       (ext.toolTraces && ext.toolTraces.length > 0) ||
       (ext.references && ext.references.length > 0) ||
       (ext.spans && ext.spans.length > 0) ||
-      (ext.artifacts && ext.artifacts.length > 0)
+      (ext.artifacts && ext.artifacts.length > 0) ||
+      Boolean(ext.interaction)
   )
 }
 
@@ -1808,6 +1860,12 @@ onMounted(() => {
   border-color: #fecaca;
   background: #fef2f2;
   color: #dc2626;
+}
+
+.tool-pill.status-blocked {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #c2410c;
 }
 
 .tool-pill.status-cancelled {

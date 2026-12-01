@@ -80,6 +80,8 @@ public class ChatStreamTool implements SmartLifecycle {
     public static final String EVENT_TRACE = "trace";
     /** 事件名：本轮新产生的交付物产物列表（JSON 数组，含 .sql/.html/.csv） */
     public static final String EVENT_ARTIFACT = "artifact";
+    /** 事件名：对话意图澄清追问交互卡（[FEAT-016] HITL P0） */
+    public static final String EVENT_INTERACTION = "interaction";
     /** 事件名：空闲心跳 */
     public static final String EVENT_PING = "ping";
     /** 事件名：终态（生成结束，内容为空） */
@@ -136,6 +138,8 @@ public class ChatStreamTool implements SmartLifecycle {
     private ChatContextWindowTool chatContextWindowTool;
     @Resource
     private SubAgentTool subAgentTool;
+    @Resource
+    private ToolApprovalGuard toolApprovalGuard;
 
     /** worker 线程数（单节点并发生成数） */
     @Value("${xxl-ai.chat.worker.count}")
@@ -996,33 +1000,43 @@ public class ChatStreamTool implements SmartLifecycle {
     }
 
     /**
-     * 系统指令：Agent 配置的非空则用，具备 SubAgent 能力时自动追加多智能体协同调度规范
+     * 系统指令：Agent 配置的非空则用，具备 SubAgent 或意图澄清能力时自动追加协同与交互规范
      */
     private String buildSystemPrompt(Agent agent) {
-        String basePrompt = StringTool.isNotBlank(agent.getSystemPrompt()) ? agent.getSystemPrompt().trim() : "";
-        boolean hasSubAgents = StringTool.isNotBlank(agent.getSubAgentIds());
-        boolean hasAutoDecompose = agent.getAutoDecomposeStatus() == 1;
-        if (!hasSubAgents && !hasAutoDecompose) {
+        String basePrompt = agent != null && StringTool.isNotBlank(agent.getSystemPrompt())
+                ? agent.getSystemPrompt().trim() : "";
+        boolean hasSubAgents = agent != null && StringTool.isNotBlank(agent.getSubAgentIds());
+        boolean hasAutoDecompose = agent != null && agent.getAutoDecomposeStatus() == 1;
+        boolean hasAskUser = agent != null && agent.getAskUserStatus() == 1;
+        if (!hasSubAgents && !hasAutoDecompose && !hasAskUser) {
             return basePrompt;
         }
 
         StringBuilder sb = new StringBuilder(basePrompt);
-        sb.append("\n\n【多智能体协同调度规范】\n");
-        sb.append("你当前处于主控智能体（Supervisor）模式：\n");
-        sb.append("1. 简单问题直答：若用户问题简单直接，请直接回答，切勿过度拆解；\n");
-        sb.append("2. 跨领域复杂任务调度准则：\n");
+        if (hasSubAgents || hasAutoDecompose) {
+            sb.append("\n\n【多智能体协同调度规范】\n");
+            sb.append("你当前处于主控智能体（Supervisor）模式：\n");
+            sb.append("1. 简单问题直答：若用户问题简单直接，请直接回答，切勿过度拆解；\n");
+            sb.append("2. 跨领域复杂任务调度准则：\n");
 
-        if (hasSubAgents && hasAutoDecompose) {
-            sb.append("   - 你具备混合协同调度能力，可通过单一门面工具 dispatch_subagents 同时委派预置专家与动态瞬态专家（单批次最多4项并行任务）；\n");
-            sb.append("   - 【预置专家强制优先】：拆分任务时必须优先核对已绑定专家名录，凡属于专家职责的子任务必须在 tasks 数组项中填写对应的 agentId，严禁动态重复捏造已有专家；\n");
-            sb.append("   - 【空白领域动态补位】：仅当部分子任务超出所有已绑定专家的职责边界时，才在同一 tasks 数组项中填写 roleName 与 systemInstruction 动态定义互补专家；\n");
-        } else if (hasSubAgents) {
-            sb.append("   - 可调用 delegate_specialist 批量委派给专项子智能体（一次性下发多个任务并行执行，缩短总耗时）；\n");
-        } else {
-            sb.append("   - 可调用 decompose_and_spawn 动态定义 2~4 个互补专家角色并行分析并汇总结果；\n");
+            if (hasSubAgents && hasAutoDecompose) {
+                sb.append("   - 你具备混合协同调度能力，可通过单一门面工具 dispatch_subagents 同时委派预置专家与动态瞬态专家（单批次最多4项并行任务）；\n");
+                sb.append("   - 【预置专家强制优先】：拆分任务时必须优先核对已绑定专家名录，凡属于专家职责的子任务必须在 tasks 数组项中填写对应的 agentId，严禁动态重复捏造已有专家；\n");
+                sb.append("   - 【空白领域动态补位】：仅当部分子任务超出所有已绑定专家的职责边界时，才在同一 tasks 数组项中填写 roleName 与 systemInstruction 动态定义互补专家；\n");
+            } else if (hasSubAgents) {
+                sb.append("   - 可调用 delegate_specialist 批量委派给专项子智能体（一次性下发多个任务并行执行，缩短总耗时）；\n");
+            } else {
+                sb.append("   - 可调用 decompose_and_spawn 动态定义 2~4 个互补专家角色并行分析并汇总结果；\n");
+            }
+
+            sb.append("3. 综合提炼：收到各子智能体的执行报告后，请进行交叉核对与逻辑提炼，最终以统一、连贯的专业口吻回复用户，严禁机械堆砌各子智能体的原始回答。");
         }
-
-        sb.append("3. 综合提炼：收到各子智能体的执行报告后，请进行交叉核对与逻辑提炼，最终以统一、连贯的专业口吻回复用户，严禁机械堆砌各子智能体的原始回答。");
+        if (hasAskUser) {
+            sb.append("\n\n【意图澄清交互规范】\n");
+            sb.append("当用户需求存在歧义、缺少必要过滤条件（如时间范围、订单状态、维度口径）或存在多种可行处理方式时，请调用 `ask_user` 工具向用户发起 1~5 个简洁选择题进行澄清。\n");
+            sb.append("- 调用 `ask_user` 时必须单独调用，严禁在同一轮同时并发调用其他工具；\n");
+            sb.append("- 若用户意图已足够明确或已补充完参数，请直接执行或回答，切勿无意义重复追问。");
+        }
         return sb.toString();
     }
 
@@ -1057,7 +1071,7 @@ public class ChatStreamTool implements SmartLifecycle {
     }
 
     /**
-     * 工具装配与可观测装饰：MCP 工具 + Skill 工具 + 终端/文件执行工具 + SubAgent 工具，统一包装为 ObservableToolCallback
+     * 工具装配与可观测装饰：MCP 工具 + Skill 工具 + 终端/文件执行工具 + SubAgent 工具 + 意图澄清工具，统一包装为带 P0.5 守卫的 ObservableToolCallback
      */
     private Object[] buildObservableTools(Agent agent,
                                           SkillShellTracker tracker,
@@ -1066,6 +1080,19 @@ public class ChatStreamTool implements SmartLifecycle {
                                           AtomicBoolean cancelled,
                                           java.util.function.BiConsumer<String, String> eventConsumer) {
         List<ObservableToolCallback.TaggedTool> taggedTools = new ArrayList<>();
+        if (agent != null && agent.getAskUserStatus() == 1) {
+            taggedTools.add(new ObservableToolCallback.TaggedTool("INTERACTION",
+                    AskUserTool.buildCallback(payload -> {
+                        if (traceCollector != null) {
+                            traceCollector.setInteraction(payload);
+                            int qCount = payload != null && payload.getQuestions() != null ? payload.getQuestions().size() : 0;
+                            traceCollector.addLog("INFO", "interaction", "发起意图澄清追问（" + qCount + " 题）");
+                        }
+                        if (eventConsumer != null && payload != null) {
+                            eventConsumer.accept(EVENT_INTERACTION, GsonTool.toJson(payload));
+                        }
+                    })));
+        }
         for (Object mcpTool : mcpToolFactory.buildTools(agent)) {
             taggedTools.add(new ObservableToolCallback.TaggedTool("MCP", mcpTool));
         }
@@ -1083,7 +1110,8 @@ public class ChatStreamTool implements SmartLifecycle {
         for (Object subAgentToolItem : subAgentTool.buildTools(agent, traceCollector, cancelled, eventConsumer)) {
             taggedTools.add(new ObservableToolCallback.TaggedTool("SUBAGENT", subAgentToolItem));
         }
-        Object[] wrapped = ObservableToolCallback.wrapAll(taggedTools, traceCollector, onToolEvent);
+        Object[] wrapped = ObservableToolCallback.wrapAll(taggedTools, traceCollector, onToolEvent,
+                toolApprovalGuard, ToolApprovalGuard.AccessMode.PUBLIC_ANON);
         if (wrapped.length > 0) {
             traceCollector.addLog("INFO", "context", "已挂载可观测工具 " + wrapped.length + " 个");
         }
