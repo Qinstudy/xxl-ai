@@ -1,7 +1,7 @@
-# XXL-AI 核心缺陷与功能演进优先级总表 v1.5
+# XXL-AI 核心缺陷与功能演进优先级总表 v1.6
 
-> **状态**：持续演进中（已融合用户 8 处评审意见、源码深度审计纠偏、Harness 4 项微创手术，并于 **2026-11-14** 完成最近核心特性页面 E2E 测试、跨访客 IDOR API 补测及 `[FEAT-009]`/`[FEAT-010]` 前端修复提交后对账更新）
-> **评估基准**：基于 XXL-AI `dev-cloud` 分支源码、`docs/` 沉淀文档、22 个后端单元/安全测试类及浏览器页面实测结果
+> **状态**：持续演进中（已融合用户 8 处评审意见、源码深度审计纠偏、Harness 4 项微创手术；并于 **2026-12-01** 完成第二阶段源码现状对账，补录 HITL 四阶段体系 `[FEAT-016]`、第 7~9 篇进阶缺口 `[FEAT-017~019]`、2 项并发/状态缺陷 `[CONC-001/002]` 及 `xxl-ai-sample` 老 ERP 防腐适配层同步）
+> **评估基准**：基于 XXL-AI `dev-cloud` 分支源码、`docs/` 沉淀文档、23 个后端/示例单元与安全测试类（`xxl-ai-api` 22 个 + `xxl-ai-sample` 1 个）及浏览器页面实测结果
 > **归档位置**：`docs/XXL-AI-核心缺陷与功能演进优先级总表-v1.0.md`  
 
 ---
@@ -50,6 +50,8 @@ flowchart TD
         G1["【完成一半】Workflow 阶段二 18 节点/拖拽画布 (FEAT-009 & OPEN-005) · 自动化测试 CI 化 (TEST-001) · Eval 工具链挂载取舍 (OPEN-001)"]
         G2["【P2/P4 未开始】Stream 任务超限熔断 (DATA-001) · PEL 防重锁 (RUN-001) · 集群停止广播 (RUN-002)"]
         G3["【P2/P3 未开始】多工具中间迷失治理 (TOOL-002) · 动态工具检索与路由 (FEAT-008) · 知识图谱 (FEAT-015)"]
+        G4["【P1~P2 新增演进】HITL 四阶段 (FEAT-016: AskUser/高危直拒/ConfirmNode/异体代批) · RAG 后半程 Rerank/查询改写/富文档ETL (FEAT-017)"]
+        G5["【P2~P3 补录缺口】ACI 工具自愈 (FEAT-018) · Trace转评测 (FEAT-019) · 记忆锁/Skill并发隔离 (CONC-001/002)"]
     end
 
     Done -.-> StillGaps
@@ -101,13 +103,15 @@ flowchart TD
 | **P2** | **[DATA-001]** | 运行时容灾 | **任务流堆积超限导致静默丢弃任务**<br>`ChatStreamTool.java#L103,L383` | 积压超过 5000 条时 Redis `approximateTrimming` 会静默丢弃旧任务，用户端可能无异常反馈。 | **【未开始】** 入队前尚无 `XLEN` 预检，仍依赖 `.maxlen(5000)` 裁剪；待补齐超限主动熔断与友好错误返回。 |
 | **P2** | **[RUN-001]** | 资产损耗 | **PEL 故障接管无幂等导致重复计费**<br>`ChatStreamTool.java#L400-451` | Worker 故障认领未确认任务后直接重新执行，若前节点已部分调用模型，可能引发二次计费。 | **【未开始】** 尚无 `xxl:ai:run:lock:{msgId}` 分布式防重执行锁。 |
 | **P4** | **[RUN-002]** | 运行时容灾 | **多实例集群部署下 `/stop` 跨节点终止失效**<br>`ChatStreamTool.java#L158,L333` | `runContexts` 保存在单机 JVM 内存中，集群节点 `/stop` 路由到非执行节点时无法中断流。 | **【未开始（已降级至 P4 远期支持）】** 待多实例集群时引入 Redis Pub/Sub 广播终止事件或 Redis 取消标记位。 |
-| **P2** | **[LLM-001]** | 运行时故障 | **模型底层调用受限于 OkHttp 60s 隐式超时**<br>`LlmModelFactory.java#L48-50,L94` | 推理模型长思考或长文输出超过 60s 被默认 Socket 超时强制掐断。 | **【已完成-261107】** 工厂构建 `OpenAiChatOptions` 时显式设置 `.timeout(Duration.ofMillis(streamTimeout))` 对齐 180s。 |
+| **P2** | **[LLM-001]** | 运行时故障 | **模型底层调用受限于 OkHttp 60s 隐式超时**<br>`LlmModelFactory.java#L54-56,L98`<br>`application.properties#L76-79` | 推理模型长思考或长文输出超过 60s 被默认 Socket 超时强制掐断。 | **【已完成-261107】** 工厂构建 `OpenAiChatOptions` 时显式设置 `.timeout(Duration.ofMillis(streamTimeout))`；当前 `application.properties` 已配置 `xxl-ai.chat.stream.timeout=300000`（300s，工厂 `@Value` 兜底默认 180s），并新增 `xxl-ai.subagent.timeout-seconds=180`。 |
 | **P2** | **[LLM-002]** | 可观测盲区 | **流式中断/异常终止时 Token 账单漏记（归零缺失）**<br>`LlmChatTool.java#L184-203`<br>`ChatStreamTool.java#L540-570` | 流式协议仅在尾帧下发 `usage`。当流中途异常断流（`FAILED`）或主动停止（`CANCELLED`）时未收到尾帧，导致 `tokenUsage` 落库为 `0`。 | **【已完成-261110（含 `TokenEstimationFallbackTest`，待补页面 Stop/断流专项验收）】** 尾帧精确值优先 + 中断/异常或未收到尾帧时采用 JTokkit 本地分词器估算兜底并打标 `estimated: true`。 |
 | **P2** | **[TOOL-001]** | 运行时故障 | **超长 ToolCall 输出导致 SSE 转发通道超时**<br>`ObservableToolCallback.java`<br>`ChatStreamTool.java#L824,L914` | 超大工具调用期间无事件写入，易使流式通道静默超时断开。 | **【已完成-261103】** 通过 `ObservableToolCallback` 装饰器实时下发 `RUNNING/SUCCESS/ERROR` `tool` 帧保活结果流并截断保护（模型侧 16000 字符、Trace 侧 1000 字符）。 |
 | **P2** | **[RAG-003]** | 交互体验 | **RAG 静默黑盒模式（分块与来源元数据丢失）**<br>`RagTool.java#L282-353`<br>`ChatStreamTool.java#L834-840` | 早期依赖默认 Advisor 吞噬切片来源，前端无法感知命中哪篇文档及相似度得分。 | **【已完成-261103】** 已改造为 `RagTool#retrieveForChat` 显式前置检索管线，随 SSE 推送 `reference` 帧并在前端折叠展示来源卡片。 |
 | **P2** | **[TOOL-002]** | 提示词工程 | **单 Agent 挂载多工具导致的“中间迷失”踩踏**<br>*(来源: 实战排雷卷)* | 绑定大量 MCP/Skill 工具后全量注入 Schema，消耗大量上下文且易引发工具选择退化。 | **【未开始】** 拟随 `[FEAT-008]` 引入动态工具路由（Tool Retrieval），按用户意图检索最相关工具注入上下文。 |
 | **P2** | **[PROT-001]** | 协议判定 | **MCP 服务 `/sse` 判定采用粗暴字符串包含**<br>`McpClientTool.java#L197` | `config.url.contains("/sse")` 易将包含 `sse` 子串的非 SSE 地址误判为 SSE 传输模式。 | **【已完成-261110（含 `McpClientTransportTest`）】** 新增 `isSseEndpoint(url)`，使用 `URI.create(url).getRawPath()` 精确判定路径是否以 `/sse` 结尾（去除末尾斜杠）。 |
-| **P2** | **[TEST-001]** | 工程质量 | **默认跳过自动化测试且核心覆盖不足**<br>`pom.xml#L26` | `pom.xml#L26` 仍声明 `<maven.test.skip>true</maven.test.skip>`；默认构建不会执行测试。 | **【完成一半 / 进行中】** `xxl-ai-api/src/test` 已补齐 22 个单元/安全测试类（含 RAG 分块、RRF、HMAC 鉴权、Skill 隔离、DAG 引擎、Eval 安全、SubAgent、Prompt 变量等）；但仍需评估放开默认跳过配置、并补齐真实中间件/SSE 端到端集成测试。 |
+| **P2** | **[TEST-001]** | 工程质量 | **默认跳过自动化测试且核心覆盖不足**<br>`pom.xml#L26` | `pom.xml#L26` 仍声明 `<maven.test.skip>true</maven.test.skip>`；默认构建不会执行测试。 | **【完成一半 / 进行中】** 全仓已补齐 23 个单元/安全测试类（`xxl-ai-api` 22 个 + `xxl-ai-sample` `LegacyErpMcpAdapterTest` 1 个）；但仍需评估放开默认跳过配置、并补齐真实中间件/SSE 端到端集成测试。 |
+| **P2** | **[CONC-001]** | 并发与状态窗口 | **长期记忆归档锁无持有者校验且水位线未过滤生成中消息**<br>`MemoryArchiveTool.java#L123-133`<br>`SessionMsgMapper.xml#L106-111` | `stringRedisTemplate.delete(LOCK_KEY)` 在锁过期后易误删他节点锁；`maxIdByAgentVisitor` 未加 `status=1` 过滤，并发生成时水位线推进可能跳号漏归档。 | **【未开始】** 改用 Lua 脚本按 `instanceId` 原子校验删锁，并在 `maxIdByAgentVisitor` 补充 `status=1` 终态条件。 |
+| **P2** | **[CONC-002]** | 并发隔离 | **Skill 运行期按 Agent 共享工作目录导致并发基线串扰**<br>`SkillToolFactory.java`<br>`SkillArtifactTool.java` | 同一启用 Skill 的 Agent 被多会话并发触发时共用 `agent_{agentId}` 运行目录，可能相互污染交付物基线差分快照。 | **【未开始】** 待重构为「只读技能模板目录 + Run/Session 级临时工作区」隔离执行并随 Run 清理。 |
 
 ---
 
@@ -129,9 +133,13 @@ flowchart TD
 | **P2** | **[FEAT-012]** | 全链路可观测 | **全链路 LLM Trace 监控与实时日志流** | 对标 Langfuse / LightBot Trace | 基于 `TraceCollector` 捕获 `runMeta`（状态机/TTFT/总耗时/Worker 节点）、多轮累加 `tokenUsage`、阶段 `spans` 时延瀑布图、`toolTraces`（入出参 1000 字符摘要）、`references` 与 `logs` 实时日志流；前端提供 `TraceInspectorDrawer` 抽屉式回放（注：当前记录结构化指标与入出参摘要，暂未存储模型原始 HTTP Request/Response 全报文）。 | **已完成。中高（B 级）** |
 | **P3** | **[FEAT-008]** | AI 扩展体系 | **动态工具路由与检索 (Tool Retrieval)** | 解决 `[TOOL-002]` 61 工具踩踏 | 根据用户提问，先检索出最相关的 3~5 个工具 Schema 喂给模型，避免塞爆 Prompt 并降低幻觉。 | **未开始。中（C 级）** |
 | **P3** | **[FEAT-009]** | Workflow 编排 | **Workflow 可视化工作流编排 (DAG 画布)** | 借鉴 `LightBot` 18 节点工作流 | **分阶段演进**：<br>- 阶段一：6 类核心基础节点（开始、LLM、知识检索、工具调用、条件分支、结束）轻量 DAG 执行引擎与试跑调试抽屉；<br>- 阶段二：支持分类器、代码执行、嵌套子工作流、人工确认等 18 种节点类型与 Vue Flow 拖拽式画布（含 `OPEN-005` 生产态 `allowMock=false` 收敛）。 | **完成一半（阶段一 2026-11-12 完成并 261114 修复页面回归通过；阶段二未开始）。中（C 级）** |
-| **P3** | **[FEAT-013]** | AI 扩展体系 | **SubAgents 多智能体协作体系** | 借鉴 LightBot SubAgent 协作 | **Agent-as-a-Tool 模式**：将子 Agent 包装为标准 Spring AI `ToolCallback`，主 Agent 自主规划拆解并将子任务委派给 SubAgent 执行后汇总。 | **已完成 (2026-11-10，261113/14 含超时/取消修复并页面回归通过)。高（C 级）** |
+| **P3** | **[FEAT-013]** | AI 扩展体系 | **SubAgents 多智能体协作体系** | 借鉴 LightBot SubAgent 协作 | **Agent-as-a-Tool 模式**：将子 Agent 包装为标准 Spring AI `ToolCallback`，主 Agent 自主规划拆解（含 `patch_20261110_p4_auto_decompose.sql` 自适应任务拆解）并将子任务委派给 SubAgent 执行后汇总。 | **已完成 (2026-11-10，261113/14 含超时/取消修复并页面回归通过)。高（C 级）** |
 | **P3** | **[FEAT-014]** | 评测体系 | **AI 应用与 RAG 质量量化评测体系** | 对标 LightBot 评测集与实验 | 上传 Benchmark 评测集（Question + Ground Truth），内置 RAG 评估器（HitRate@K/MRR/忠实度/相关性）与 Agent 任务达成率评估，输出批量对比实验报告。 | **已完成 (2026-11-12，261114 页面实测通过；工具链挂载取舍见 `OPEN-001`)。中（C 级）** |
 | **P3** | **[FEAT-015]** | RAG 知识库 | **知识图谱与 GraphRAG 增强** | 借鉴 LightBot 图谱检索 | 结合轻量图存储，实现文档实体与关系三元组抽取、图谱可视化与全局图检索，解决跨多文档关联推理难题。（**克制引入，不作核心依赖**） | **未开始。低（视资源选配）** |
+| **P1** | **[FEAT-016]** | HITL 人工介入 | **云版 HITL 人工介入与免登高危阻断四阶段体系** | 借鉴 `LightBot` + `XXL-AI-Desk` 并按免登域收敛 | 见 [XXL-AI-云版HITL人工介入演进与待办落地清单-v1.0.md](./XXL-AI-云版HITL人工介入演进与待办落地清单-v1.0.md)：P0 `AskUserTool` 意图澄清、P0.5 `ObservableToolCallback` 免登高危物理直拒、P1 DAG `ConfirmNode` 24h 快照挂起恢复、P2 后台异体代批/SSO 票据。 | **未开始。高（P0+P0.5 约 1~1.5 天）** |
+| **P2** | **[FEAT-017]** | RAG 知识库 | **RAG 高阶后半程：Rerank 精排、多轮查询改写与富文档 ETL** | 补全第 7 篇四级漏斗后半程 | 突破当前 `.txt/.md` 限制，扩展 PDF/Word/Excel 富文档 ETL 解析、多轮上下文查询改写（Query Rewrite）及 Cross-Encoder `/rerank` 重排模型接入。 | **未开始。高（B 级）** |
+| **P2** | **[FEAT-018]** | AI 扩展体系 | **ACI 工具失败结构化自愈协议** | 承接第 9 篇工具自愈设计 | 在 `ObservableToolCallback` 中将工具执行异常结构化为 `{errorCode, reason, suggestedAction, example}`，引导大模型在工具出错时自我纠偏重试而非直接放弃或瞎猜。 | **未开始。高（B 级）** |
+| **P3** | **[FEAT-019]** | 评测体系 | **线上 Trace 一键转存评测样本（Bad Case 回流）** | 闭环第 6 篇 Trace ➔ 第 8 篇 Eval | 在 `TraceInspectorDrawer` 或后台「对话管理」页支持一键将线上典型问答、标准答案修订及引用上下文追加写入 `xxl_ai_eval_dataset`。 | **未开始。中（B 级）** |
 
 ---
 
@@ -155,23 +163,24 @@ flowchart TD
   9. [已完成-261110] 落地 [FEAT-004]：基于轻量内存 BM25 倒排索引 + Milvus 向量实现分片级多路召回与加权 RRF 融合重排（QA 享受 1.15x 加成）。
 
 【阶段三：工业级中台与前沿算法演进】（P2 容灾/安全缺陷 + P3 体系功能）
-  1. [已完成-261110] 架构落地【手术 4】：以 Agent-as-a-Tool 模式上线 [FEAT-013] SubAgents 多智能体委派体系（单层委派、同空间隔离、Trace/Token 并入主会话、多选关联）；
+  1. [已完成-261110] 架构落地【手术 4】：以 Agent-as-a-Tool 模式上线 [FEAT-013] SubAgents 多智能体委派体系（单层委派、同空间隔离、Trace/Token 并入主会话、多选关联与自适应拆解）；
   2. [完成一半] 落地 [FEAT-009]：阶段一轻量 Workflow DAG 执行引擎（6 类节点 + 调试试跑）已于 261112 落地并完成 261114 页面回归；阶段二（Vue Flow 拖拽画布、18 节点及 OPEN-005 收敛）待后续推进；
   3. [已完成-261112] 落地 [FEAT-014]：构建 AI 应用与 RAG 质量量化评测体系（HitRate@K / MRR / LLM 忠实度与相关性 / 目标达成率，内聚 2 表闭环）；
   4. [部分完成] 加固 P2 级容灾并发与公网安全：[已完成-SEC-001] IDOR 鉴权、[已完成-SEC-002] Skill 深度防御、[未开始-DATA-001] 队列超限熔断、[未开始-RUN-001] 防重锁、[完成一半-TEST-001] 自动化测试网；[RUN-002] 集群停止广播降至 P4 远期支持。
+  5. [未开始] 第二阶段深水区补齐：HITL 四阶段 [FEAT-016]、RAG 后半程 [FEAT-017]、ACI 工具自愈 [FEAT-018]、Trace 回流评测 [FEAT-019] 及并发缺陷 [CONC-001/002]。
 ```
 
 ---
 
 ## 六、 工业级 Java AI Agent 平台（对标 LightBot 体系）6 大核心能力覆盖核对总表
 
-| 核心能力域 | 期望核心指标与能力范围 | XXL-AI 当前源码现状（2026-11-14） | 当前总表覆盖情况与编号 | 判定结论与演进对齐方案 |
+| 核心能力域 | 期望核心指标与能力范围 | XXL-AI 当前源码现状（2026-12-01） | 当前总表覆盖情况与编号 | 判定结论与演进对齐方案 |
 |---|---|---|---|---|
 | **1. Agent 引擎** | 支持系统提示词、变量注入、多模型切换、海量模型自定义参数配置 | • 提示词：静态已有<br>• 模型切换：已有（指纹自失效缓存已闭环）<br>• 自定义参数：已有（`[FEAT-006]` 已完成）<br>• 变量注入：已有（`[FEAT-010]` 已完成） | • `[FEAT-006]` (P2) 大模型推理超参数动态配置（已完成）<br>• `[FEAT-010]` (P2) Prompt 动态变量注入与表单槽位（已完成） | **已全面闭环**。<br>超参数与动态变量模板槽位均已完成闭环支持。 |
 | **2. Workflow 可视化编排** | 基于 DAG 的工作流引擎，18 种节点类型，拖拽式编排 | 阶段一轻量 DAG 引擎（`START`/`LLM`/`KB_RETRIEVAL`/`TOOL`/`CONDITION`/`END`）、JSON 拓扑编排、调试抽屉与执行记录已落地并页面通过；阶段二可视化画布与扩展节点待建 | • `[FEAT-009]` (P3) Workflow 工作流编排（阶段一已完成 / 阶段二未开始） | **完成一半（阶段一闭环）**。<br>阶段二扩展为 18 节点、Vue Flow 拖拽画布，并按 `OPEN-005` 在发布态强制关闭 `allowMock`。 |
-| **3. RAG 知识库** | 文档上传 → 分块 → 向量化 → 检索 → 生成，完整 Pipeline，并支持高级检索测试、知识图谱、问答对等 | • 基础 Pipeline + 引用卡片：已有（`[FEAT-003]` 已完成）<br>• 嵌入模型缓存指纹失效：已修复（`[CACHE-001]`）<br>• 语义断句、相似度拦截、上下文后置：已完成（`[RAG-CORE-001]`、`[RAG-CORE-002]`、`[CTX-002]`）<br>• 向量+BM25多路召回与加权RRF重排：已完成（`[FEAT-004]`）<br>• 检索测试台增强与QA问答对：已完成（`[FEAT-011]`） | • `[CACHE-001]` (P0) 嵌入模型指纹自失效（已完成）<br>• `[RAG-CORE-002]` (P0) 检索相似度阈值拦截（已完成）<br>• `[RAG-CORE-001]` (P1) 递归语义分块断句（已完成）<br>• `[CTX-002]` (P1) 动态 RAG 后置拼入当前 `UserMessage` 保前缀缓存（已完成）<br>• `[FEAT-003]` (P2) 引用来源卡片（已完成）<br>• `[FEAT-004]` (P2) 向量+BM25多路召回与 RRF 融合（**已完成-261110**）<br>• `[FEAT-011]` (P2) 检索测试台增强与 QA 问答对（**已完成-261110**）<br>• `[FEAT-015]` (P3) 知识图谱与 GraphRAG 增强 | **高优精度、多路召回与测试台全面闭环**。<br>已落地 BM25 稀疏索引与加权 RRF 融合重排、QA 问答对原子切分与录入、Playground 多模式/临时阈值多维打分透视。下一步关注图谱增强。 |
-| **4. AI 扩展体系** | 工具 、 MCP、Skill、SubAgents 等 | • 内置执行工具 & Skill：已有<br>• MCP：已有客户端<br>• Agent 交付物产物沙箱：已完成（`[FEAT-005]`）<br>• SubAgents 多智能体协作：已完成（`[FEAT-013]`）<br>• 工具路由：尚无 | • `[FEAT-005]` (P2) Agent 交付物产物沙箱（**已完成-261108**）<br>• `[SEC-002]` (P2) Skill 宿主机深度防御（**已完成-261111**）<br>• `[TOOL-002]` (P2) 61 工具中间迷失治理<br>• `[FEAT-008]` (P3) 动态工具检索与路由<br>• `[FEAT-013]` (P3) SubAgents 多智能体协作体系（**已完成-261110**） | **多智能体与安全防线全面落地**。<br>已完成基于 Agent-as-a-Tool 模式的 SubAgents 委派、公网发布剥离 Shell 执行器、环境脱敏及物化防穿越，下一步关注 `[TOOL-002]` 与 `[FEAT-008]` 工具路由。 |
-| **5. 评测体系** | 数据集 + 评估器 + 实验，量化 AI 应用质量 | • 已落地微创 2 表架构（`xxl_ai_eval_dataset` + `xxl_ai_eval_experiment`），支持 HitRate@K/MRR 检索指标、LLM Judge 忠实度与答案相关性、Agent 达成率评估及抽屉式明细报告 | • `[FEAT-014]` (P3) AI 应用与 RAG 质量量化评测体系（**已完成-261112**） | **已全面闭环**。<br>吸收 LightBot 指标解耦与对照实验思想，舍弃 12 表重型包袱，以 2 张内聚表在业务与 Harness 支撑层实现全流程闭环。 |
+| **3. RAG 知识库** | 文档上传 → 分块 → 向量化 → 检索 → 生成，完整 Pipeline，并支持高级检索测试、知识图谱、问答对等 | • 基础 Pipeline + 引用卡片：已有（`[FEAT-003]` 已完成）<br>• 嵌入模型缓存指纹失效：已修复（`[CACHE-001]`）<br>• 语义断句、相似度拦截、上下文后置：已完成（`[RAG-CORE-001]`、`[RAG-CORE-002]`、`[CTX-002]`）<br>• 向量+BM25多路召回与加权RRF重排：已完成（`[FEAT-004]`）<br>• 检索测试台增强与QA问答对：已完成（`[FEAT-011]`）<br>• 富文档 ETL、多轮查询改写、Rerank 精排：尚无 | • `[CACHE-001]` (P0) 嵌入模型指纹自失效（已完成）<br>• `[RAG-CORE-002]` (P0) 检索相似度阈值拦截（已完成）<br>• `[RAG-CORE-001]` (P1) 递归语义分块断句（已完成）<br>• `[CTX-002]` (P1) 动态 RAG 后置拼入当前 `UserMessage` 保前缀缓存（已完成）<br>• `[FEAT-003]` (P2) 引用来源卡片（已完成）<br>• `[FEAT-004]` (P2) 向量+BM25多路召回与 RRF 融合（**已完成-261110**）<br>• `[FEAT-011]` (P2) 检索测试台增强与 QA 问答对（**已完成-261110**）<br>• `[FEAT-017]` (P2) Rerank 精排、查询改写与富文档 ETL（**未开始**）<br>• `[FEAT-015]` (P3) 知识图谱与 GraphRAG 增强 | **基础检索与 BM25/RRF 已闭环，待补后半程精排与富文档 ETL**。<br>当前仅支持 `.txt/.md`，后续按 `[FEAT-017]` 补齐 PDF/Word/Excel 解析、查询改写与 Rerank，按需推进图谱增强。 |
+| **4. AI 扩展体系** | 工具 、 MCP、Skill、SubAgents、HITL 与工具治理 | • 内置执行工具 & Skill：已有（含 `xxl-ai-sample` 老 ERP 防腐适配层）<br>• MCP：已有客户端<br>• Agent 交付物产物沙箱：已完成（`[FEAT-005]`）<br>• SubAgents 多智能体协作与自适应拆解：已完成（`[FEAT-013]`）<br>• HITL、ACI 自愈与工具路由：尚无 | • `[FEAT-005]` (P2) Agent 交付物产物沙箱（**已完成-261108**）<br>• `[SEC-002]` (P2) Skill 宿主机深度防御（**已完成-261111**）<br>• `[FEAT-013]` (P3) SubAgents 多智能体协作体系（**已完成-261110**）<br>• `[FEAT-016]` (P1) HITL 人工介入与免登高危阻断（**未开始**）<br>• `[FEAT-018]` (P2) ACI 工具失败结构化自愈（**未开始**）<br>• `[TOOL-002]` (P2) / `[FEAT-008]` (P3) 多工具中间迷失与动态路由 | **多智能体与防 RCE 已落地，待补 HITL 与工具自愈/路由**。<br>下一步优先推进 `[FEAT-016]`（HITL P0+P0.5）、`[FEAT-018]`（ACI 自愈）及 `[TOOL-002]/[FEAT-008]` 工具路由。 |
+| **5. 评测体系** | 数据集 + 评估器 + 实验，量化 AI 应用质量 | • 已落地微创 2 表架构（`xxl_ai_eval_dataset` + `xxl_ai_eval_experiment`），支持 HitRate@K/MRR 检索指标、LLM Judge 忠实度与答案相关性、Agent 达成率评估及抽屉式明细报告<br>• 线上 Trace 一键转存评测样本：尚无 | • `[FEAT-014]` (P3) AI 应用与 RAG 质量量化评测体系（**已完成-261112**）<br>• `[FEAT-019]` (P3) 线上 Trace 一键转存评测样本（**未开始**） | **基础评测闭环，待补 Bad Case 回流**。<br>已用 2 张内聚表实现全流程跑批对比；后续补齐 `[FEAT-019]` Trace 回流并收敛 `OPEN-001` 工具链挂载取舍。 |
 | **6. 全链路可观测** | LLM Trace、工具调用日志、实时日志流 | • 已基于 `xxl_ai_session_msg.ext_json` 完整落地 Run 状态机、TTFT/总耗时、多轮 Token 统计、时延瀑布图、工具入出参摘要证据链、实时 SSE 日志流抽屉，以及流式中断/异常本地 Token 估算兜底（`[LLM-002]` 已于 261110 完成） | • `[FEAT-001]` (P1) 内聚式 Run 实体与状态机（已完成）<br>• `[FEAT-007]` (P2) 工具证据链与 Trace 回放（已完成）<br>• `[FEAT-012]` (P2) 全链路 LLM Trace 监控与实时日志流（已完成）<br>• `[LLM-002]` (P2) 流式中断 Token 估算兜底（已完成-261110） | **已全面闭环**。<br>后续可按需补充 `[LLM-002]` 异常断流/主动终止时的页面专项回归验证。 |
 
 ---
@@ -255,24 +264,24 @@ flowchart TD
 
 ---
 
-## 九、 截至 2026-11-14 完成度盘点与未完成明细清单
+## 九、 截至 2026-12-01 完成度盘点与未完成明细清单
 
-> 基于第 3、4 节全量 **18 项缺陷** + **15 项功能**（合计 33 项）与当前 `dev-cloud` 源码、页面 E2E 测试实况核对：
+> 基于第 3、4 节全量 **20 项缺陷** + **19 项功能**（合计 39 项）与当前 `dev-cloud` 源码、测试及设计文档对账核验（另 `xxl-ai-sample` 老 ERP MCP 防腐适配层与离线单测已于 2026-12-01 同步至 `dev-cloud`）：
 
 ### 9.1 已完成（25 项，含 13 项缺陷 + 12 项功能）
 
 - **已完成缺陷（13 项）**：
   - **P0（3/3）**：`[CACHE-001]`、`[RAG-CORE-002]`、`[SPACE-CORE-001]`
   - **P1（3/3）**：`[RAG-CORE-001]`、`[CTX-001]` *(261114 页面实测)*、`[CTX-002]` *(261114 页面实测)*
-  - **P2（7 项）**：`[SEC-001]` *(261114 页面+跨访客 IDOR API 实测)*、`[SEC-002]` *(261114 页面实测公网剥离 ShellTools + 单测覆盖)*、`[LLM-001]`、`[LLM-002]`、`[TOOL-001]`、`[RAG-003]`、`[PROT-001]`
+  - **P2（7 项）**：`[SEC-001]` *(261114 页面+跨访客 IDOR API 实测)*、`[SEC-002]` *(261114 页面实测公网剥离 ShellTools + 单测覆盖)*、`[LLM-001]` *(300s 配置 + 180s 兜底)*、`[LLM-002]`、`[TOOL-001]`、`[RAG-003]`、`[PROT-001]`
 - **已完成功能（12 项）**：
-  - `[FEAT-001]`、`[FEAT-002]` *(单机闭环)*、`[FEAT-003]`、`[FEAT-004]` *(261114 页面实测)*、`[FEAT-005]`、`[FEAT-006]` *(261113 页面实测)*、`[FEAT-007]`、`[FEAT-010]` *(261114 修复+回归实测)*、`[FEAT-011]` *(261114 页面实测)*、`[FEAT-012]`、`[FEAT-013]` *(261113/14 修复+回归实测)*、`[FEAT-014]` *(261114 页面实测；工具链评测边界见 `OPEN-001`)*。
+  - `[FEAT-001]`、`[FEAT-002]` *(单机闭环)*、`[FEAT-003]`、`[FEAT-004]` *(261114 页面实测)*、`[FEAT-005]`、`[FEAT-006]` *(261113 页面实测)*、`[FEAT-007]`、`[FEAT-010]` *(261114 修复+回归实测)*、`[FEAT-011]` *(261114 页面实测)*、`[FEAT-012]`、`[FEAT-013]` *(261113/14 修复+回归实测，含自适应拆解)*、`[FEAT-014]` *(261114 页面实测；工具链评测边界见 `OPEN-001`)*。
 
 ### 9.2 完成一半 / 阶段性推进 & 关联待决策架构取舍（按优先级排序）
 
 | 优先级 | 编号 | 类型 | 已完成 / 已兜底部分 | 未完成 / 待决策核心项 |
 |---|---|---|---|---|
-| **P2** | **`[TEST-001]`** | 工程质量（完成一半） | `xxl-ai-api/src/test` 已补齐 **22 个单元/安全测试类**（覆盖 RAG/RRF/QA、VisitorToken、Skill 隔离、DAG、Eval、SubAgent、Prompt 变量、推理超参数、流式 Token 兜底、MCP `/sse`） | `pom.xml#L26` 仍声明 `<maven.test.skip>true</maven.test.skip>`；需放开默认跳过配置并补全真实中间件/SSE 全链路集成测试 |
+| **P2** | **`[TEST-001]`** | 工程质量（完成一半） | 全仓已补齐 **23 个单元/安全测试类**（`xxl-ai-api` 22 个 + `xxl-ai-sample` 1 个，覆盖 RAG/RRF/QA、VisitorToken、Skill 隔离、DAG、Eval、SubAgent、Prompt 变量、推理超参数、流式 Token 兜底、MCP `/sse`、老 ERP MCP 适配） | `pom.xml#L26` 仍声明 `<maven.test.skip>true</maven.test.skip>`；需放开默认跳过配置并补全真实中间件/SSE 全链路集成测试 |
 | **P2** | **`OPEN-003`** | 架构取舍（`[SEC-001]`） | 单机已彻底移除无 Token 放行与硬编码密钥，改为 `SecureRandom` 生成 | 生产多实例/集群或重启延续访客会话前，决定统一配置 `xxl-ai.chat.visitor.secret` 或改为 Redis 集中态存储 |
 | **P2** | **`OPEN-004`** | 架构取舍（`[SEC-002]`） | 已从环境变量黑名单收紧为最小权限白名单，阻断凭据泄露 | 按三方自定义 Skill 依赖诉求，决定是否开放 `xxl-ai.skill.env.allowlist` 或技能级变量白名单声明 |
 | **P3** | **`[FEAT-009]`** | 体系演进（完成一半） | **阶段一已完成（261114 页面回归通过）**：6 类基础节点 DAG 引擎、拓扑/租户校验、JSON 编辑、调试抽屉与执行记录 | **阶段二未开始**：Vue Flow 拖拽画布、扩展 18 种节点（分类器、代码沙箱、嵌套子流、人工确认挂起恢复） |
@@ -280,13 +289,19 @@ flowchart TD
 | **P3** | **`OPEN-001`** | 架构取舍（`[FEAT-014]`） | `EvalEngineTool#runAgentCase` 当前仅单轮 Prompt 推理，安全零副作用 | 决定保持轻量或接入完整工具链（若接入需配套只读白名单、逐 Case 临时沙箱清理与超时上限） |
 | **P3** | **`OPEN-002`** | 架构取舍（`[FEAT-014]`） | 裁判模型未传时校验同空间归属并回退至目标 Agent / 空间首个启用聊天模型 | 决定维持显式选择+回退策略，还是在表结构引入平台级“空间默认 Chat/Embedding 模型”配置 |
 
-### 9.3 尚未开始（6 项：4 项缺陷 + 2 项功能）
+### 9.3 尚未开始（12 项：6 项缺陷 + 6 项功能，按优先级排序）
 
-1. **`[DATA-001]`（P2 缺陷）**：Redis Stream 任务流堆积超过 5000 条时入队前 `XLEN` 预检与主动熔断（当前仍直接 `.maxlen(5000)` 静默裁剪）。
-2. **`[RUN-001]`（P2 缺陷）**：PEL 故障接管分布式防重执行锁（`SETNX xxl:ai:run:lock:{msgId}`），防 Worker 崩溃重启重复调用大模型计费。
-3. **`[TOOL-002]`（P2 缺陷）& `[FEAT-008]`（P3 功能）**：多工具场景“中间迷失”治理与动态工具检索路由（Tool Retrieval，按意图筛选 Top-K 工具 Schema）。
-4. **`[FEAT-015]`（P3 功能）**：知识图谱与 GraphRAG 增强（三元组抽取、图谱可视化与全局图检索，克制引入、按资源选配）。
-5. **`[RUN-002]`（P4 缺陷）**：多实例集群部署下 `/stop` 跨节点终止广播（单机已闭环，已降级 P4 远期支持）。
+1. **`[FEAT-016]`（P1 功能 · 高优待建）**：云版 HITL 人工介入与免登高危阻断四阶段体系（P0 `AskUserTool` 意图澄清 + P0.5 免登高危物理直拒 + P1 DAG `ConfirmNode` 24h 快照挂起恢复 + P2 后台异体代批/SSO 票据）。
+2. **`[FEAT-017]`（P2 功能）**：RAG 高阶后半程（PDF/Word/Excel 富文档 ETL 解析、多轮查询改写 Query Rewrite、Cross-Encoder `/rerank` 重排）。
+3. **`[FEAT-018]`（P2 功能）**：ACI 工具失败结构化自愈协议（`{errorCode, reason, suggestedAction, example}`）。
+4. **`[CONC-001]`（P2 缺陷）**：`MemoryArchiveTool` Lua 原子校验删锁与 `SessionMsgMapper#maxIdByAgentVisitor` 补充 `status=1` 过滤。
+5. **`[CONC-002]`（P2 缺陷）**：Skill 运行期工作区按 Run/Session 临时隔离，消除多会话并发写 `agent_{agentId}` 导致的基线串扰。
+6. **`[DATA-001]`（P2 缺陷）**：Redis Stream 任务流堆积超过 5000 条时入队前 `XLEN` 预检与主动熔断（当前仍直接 `.maxlen(5000)` 静默裁剪）。
+7. **`[RUN-001]`（P2 缺陷）**：PEL 故障接管分布式防重执行锁（`SETNX xxl:ai:run:lock:{msgId}`），防 Worker 崩溃重启重复调用大模型计费。
+8. **`[TOOL-002]`（P2 缺陷）& `[FEAT-008]`（P3 功能）**：多工具场景“中间迷失”治理与动态工具检索路由（Tool Retrieval，按意图筛选 Top-K 工具 Schema）。
+9. **`[FEAT-019]`（P3 功能）**：线上 Trace 一键转存评测样本（Bad Case 回流至 `xxl_ai_eval_dataset`）。
+10. **`[FEAT-015]`（P3 功能）**：知识图谱与 GraphRAG 增强（三元组抽取、图谱可视化与全局图检索，克制引入、按资源选配）。
+11. **`[RUN-002]`（P4 缺陷）**：多实例集群部署下 `/stop` 跨节点终止广播（单机已闭环，已降级 P4 远期支持）。
 
 ### 9.4 近期页面测试覆盖边界备忘（避免误判“全仓均已 UI 回归”）
 
