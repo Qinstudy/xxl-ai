@@ -59,7 +59,7 @@ flowchart TD
 
 ## 二、 【已修复复盘】为什么“供应商与模型缓存未驱逐”曾是 P0 双级死锁？
 
-> **核对状态：已在主干修复（保留本文用于技术复盘）** —— 目前 [`LlmModelFactory.java`](file:///E:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/llm/LlmModelFactory.java)、[`SupplierServiceImpl.java`](file:///E:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-api/src/main/java/com/xxl/ai/api/business/supplier/service/impl/SupplierServiceImpl.java)、[`SupplierModelServiceImpl.java`](file:///E:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-api/src/main/java/com/xxl/ai/api/business/supplier/service/impl/SupplierModelServiceImpl.java) 与 [`RagTool.java`](file:///E:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/rag/RagTool.java) 已完整落地“配置指纹自失效（主）+ 写后显式驱逐（辅）”。
+> **核对状态：已在主干修复（保留本文用于技术复盘）** —— 目前 [`LlmModelFactory.java`](../xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/llm/LlmModelFactory.java)、[`SupplierServiceImpl.java`](../xxl-ai-api/src/main/java/com/xxl/ai/api/business/supplier/service/impl/SupplierServiceImpl.java)、[`SupplierModelServiceImpl.java`](../xxl-ai-api/src/main/java/com/xxl/ai/api/business/supplier/service/impl/SupplierModelServiceImpl.java) 与 [`RagTool.java`](../xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/rag/RagTool.java) 已完整落地“配置指纹自失效（主）+ 写后显式驱逐（辅）”。
 
 ### 2.1 缺陷本质定性：从“需求”到“Bug”
 在常规 Web 系统的认知中，“热更新”有时被视作高级功能，但在 XXL-AI 的业务场景下，这属于**破坏数据一致性的严重 Bug**：
@@ -219,15 +219,15 @@ flowchart TD
 #### 详细施工设计：
 
 * **手术 1（RAG 显式前置检索管线与前缀缓存演进）**：【已完成-261103，并在 261110 增强多路 RRF 与测试台】
-  - 在 [`RagTool.java`](file:///home/antigravity/Qinstudy/xxl-ai/xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/rag/RagTool.java) 中已实现 `retrieveForChat(...)`，并全面落实 `similarity_threshold`（`[RAG-CORE-002]`，已完成）过滤拦截；
-  - 在 [`ChatStreamTool.java#L904`](file:///home/antigravity/Qinstudy/xxl-ai/xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/chat/ChatStreamTool.java#L904) 已前置调用 `retrieveForChat`：
+  - 在 [`RagTool.java`](../xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/rag/RagTool.java) 中已实现 `retrieveForChat(...)`，并全面落实 `similarity_threshold`（`[RAG-CORE-002]`，已完成）过滤拦截；
+  - 在 [`ChatStreamTool.java#L904`](../xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/chat/ChatStreamTool.java#L904) 已前置调用 `retrieveForChat`：
     1. 命中切片非空时，立即 `appendResult(msgId, EVENT_REFERENCE, ...)`，前端即时展示引用卡片（**已完成**）；
     2. **前缀缓存保护演进（对应 `[CTX-002]`，已完成）**：采用 `RagTool#buildContextualQuestion` 将动态检索上下文拼在队尾的**当前 `UserMessage`** 上（不动头部的 `SystemMessage`，且不污染落库的用户原话），让前面的 `SystemMessage + 全部历史对话` 100% 命中前缀缓存；
     3. **Token 滑动窗口预算裁剪（对应 `[CTX-001]`，已完成）**：通过 `ChatContextWindowTool`（JTokkit `cl100k_base` 编码）按全局预算倒序保留完整 user-assistant 对话轮次，防止长文本打穿 Context Window。
 
 * **手术 2（内聚式 Run 实体与多模态 SSE 协议）**：【已完成-261103，并在 261108 扩展 `artifact`】
   - 避免创建冗余的 `xxl_ai_chat_run` 表，复用 `xxl_ai_session_msg.ext_json`；
-  - [`ChatStreamTool.java`](file:///home/antigravity/Qinstudy/xxl-ai/xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/chat/ChatStreamTool.java) 的 Redis 结果流与 SSE 事件支持：`reference`、`tool`、`usage`、`artifact`、`trace`；
+  - [`ChatStreamTool.java`](../xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/chat/ChatStreamTool.java) 的 Redis 结果流与 SSE 事件支持：`reference`、`tool`、`usage`、`artifact`、`trace`；
   - `saveAssistant` 结束时将运行快照统一写入 `ext_json`，前端刷新后回读与流式推送 100% 保持一致。
 
 * **手术 3（`ObservableToolCallback` 装饰器）**：【已完成-261103】
