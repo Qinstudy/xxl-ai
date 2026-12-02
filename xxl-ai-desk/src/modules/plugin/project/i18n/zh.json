@@ -1,0 +1,31 @@
+{
+  "project": {
+    "label": "项目",
+    "new": "新建项目",
+    "defaultName": "默认项目空间",
+    "selectProject": "选择项目",
+    "searchPlaceholder": "搜索项目或快捷操作",
+    "quickActions": "快捷操作",
+    "sortBy": "排序方式",
+    "sortName": "名称排序",
+    "sortTime": "更新时间",
+    "selectDirTitle": "选择项目目录",
+    "empty": "暂无项目，点击 + 新建",
+    "noSession": "暂无会话",
+    "rename": "重命名项目",
+    "delete": "删除项目",
+    "deleteConfirm": "确定删除项目「{0}」及其下的全部会话与消息？该操作不可恢复。",
+    "openFolder": "打开所在文件夹",
+    "renamed": "项目已重命名",
+    "deleted": "项目已删除",
+    "needProject": "请先选择项目",
+    "memoryIntro": "项目记忆为长期记忆，以项目为维度，跨会话沉淀你的画像、偏好、事实、目标与项目进展；每轮对话自动注入当前项目的记忆，让 Agent 持续了解你与项目背景，无需重复交代。",
+    "memoryEnabled": "项目记忆",
+    "memoryGenerateTime": "记忆生成时间",
+    "name": "项目名",
+    "path": "目录",
+    "filterPlaceholder": "按项目名称或目录搜索",
+    "filterEmpty": "没有匹配的项目",
+    "memoryAction": "查看记忆"
+  }
+}

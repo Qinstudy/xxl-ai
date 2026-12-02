@@ -8,7 +8,7 @@
  * @author xuxueli 2026-10-31
  */
 import { computed, nextTick, ref, watch } from 'vue'
-import { t } from '@renderer/shell/i18n'
+import { t } from '@modules/common/renderer/i18n'
 import type { ChoiceInteractionRequest, InteractionResult } from '@modules/chat/shared'
 
 const props = defineProps<{ request: ChoiceInteractionRequest }>()
@@ -140,7 +140,7 @@ function cancel(): void {
         {{ request.round }}/{{ request.total }}
       </span>
       <div class="footer-actions">
-        <el-button @click="cancel">{{ t('chat.interaction.cancel') }}</el-button>
+        <el-button @click="cancel">{{ t('common.cancel') }}</el-button>
         <el-button type="primary" @click="submit">{{ t('chat.interaction.submit') }}</el-button>
       </div>
     </div>

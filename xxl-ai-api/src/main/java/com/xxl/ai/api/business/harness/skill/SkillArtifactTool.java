@@ -1,9 +1,11 @@
 package com.xxl.ai.api.business.harness.skill;
 
-import com.xxl.ai.api.business.harness.chat.TraceCollector;
+import com.xxl.ai.api.business.harness.loop.TraceCollector;
+import com.xxl.ai.api.business.harness.runtime.RuntimePathTool;
 import com.xxl.tool.core.CollectionTool;
 import com.xxl.tool.core.StringTool;
 import com.xxl.tool.id.UUIDTool;
+import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -41,9 +43,9 @@ import java.util.zip.CRC32;
  * Agent 交付物产物沙箱工具（[FEAT-005]）：运行前基线采集、Run 结束差异归档、安全预览读取与会话级清理
  *
  * 目录隔离与生命周期约定：
- *  1、工作沙箱：{xxl-ai.skill.root}/agent_{agentId}（SkillToolFactory 物化与 Shell/File 工具读写目录）；
- *  2、产物归档区：{xxl-ai.artifact.root}（未配置时默认 {xxl-ai.skill.root}/_artifacts）/session_{sessionId}/run_{msgId}/{storedName}；
- *     与 agent_{agentId} 物理隔离，既避免 SkillToolFactory 全量重建误删历史交付物，又保证多轮/多访客产物互不覆盖；
+ *  1、工作沙箱：{xxl-ai.runtime.root}/space_{spaceId}/projects/agent_{agentId}/user_{visitorId}（RuntimeToolFactory 工作目录）；
+ *  2、产物归档区：{xxl-ai.artifact.root}（未配置时默认 {xxl-ai.runtime.root}/_artifacts）/session_{sessionId}/run_{msgId}/{storedName}；
+ *     与工作沙箱物理隔离，既避免工作区清理误删历史交付物，又保证多轮/多访客产物互不覆盖；
  *  3、安全防线：扫描与读取全程禁止跟随符号链接、强制规范路径边界包含检查，阻断目录穿越与逃逸风险。
  *
  * @author xxl-ai 2026-11-08
@@ -69,13 +71,16 @@ public class SkillArtifactTool {
     /** 在线预览读取最大字节数：512KB */
     private static final int MAX_PREVIEW_BYTES = 512 * 1024;
 
-    /** Skill 沙箱根目录 */
-    @Value("${xxl-ai.skill.root}")
-    private String skillRoot;
+    /** 运行时根目录（替换旧 xxl-ai.skill.root） */
+    @Value("${xxl-ai.runtime.root:}")
+    private String runtimeRoot;
 
-    /** 产物归档根目录（可空；为空时回落至 skillRoot/_artifacts） */
+    /** 产物归档根目录（可空；为空时回落至 runtimeRoot/_artifacts） */
     @Value("${xxl-ai.artifact.root:}")
     private String artifactRoot;
+
+    @Resource
+    private RuntimePathTool runtimePathTool;
 
     /**
      * 文件指纹快照：大小 + 修改时间 + CRC32（避免同一秒内覆写同名文件漏检）
@@ -112,16 +117,18 @@ public class SkillArtifactTool {
     }
 
     /**
-     * 采集 Run 执行前工作沙箱交付物基线快照（挂载完工具并同步完 Skill 目录后调用）
+     * 采集 Run 执行前工作沙箱交付物基线快照（挂载完工具并同步完工作区后调用）
      *
-     * @param agentId Agent ID
+     * @param spaceId   业务空间 ID
+     * @param agentId   Agent ID
+     * @param visitorId 访客标识
      * @return relativePath -> 文件指纹
      */
-    public Map<String, FileFingerprint> captureBaseline(long agentId) {
+    public Map<String, FileFingerprint> captureBaseline(long spaceId, long agentId, String visitorId) {
         if (agentId <= 0) {
             return Collections.emptyMap();
         }
-        Map<String, CandidateFile> scanned = scanDeliverables(agentRoot(agentId));
+        Map<String, CandidateFile> scanned = scanDeliverables(workspaceRoot(spaceId, agentId, visitorId));
         if (scanned.isEmpty()) {
             return Collections.emptyMap();
         }
@@ -133,22 +140,33 @@ public class SkillArtifactTool {
     }
 
     /**
+     * 采集 Run 执行前工作沙箱交付物基线快照（兼容无 space/visitor 入参签名）
+     */
+    public Map<String, FileFingerprint> captureBaseline(long agentId) {
+        return captureBaseline(0L, agentId, null);
+    }
+
+    /**
      * 比对基线并拷贝归档本次 Run 新增或修改的交付物到 session_{sessionId}/run_{msgId}
      *
+     * @param spaceId   业务空间 ID
      * @param agentId   Agent ID
+     * @param visitorId 访客标识
      * @param sessionId 对话 ID
      * @param msgId     助手消息 ID（Run ID）
      * @param baseline  执行前基线快照
      * @return 已归档产物元数据列表
      */
-    public List<TraceCollector.ArtifactItem> archiveRunArtifacts(long agentId,
+    public List<TraceCollector.ArtifactItem> archiveRunArtifacts(long spaceId,
+                                                                 long agentId,
+                                                                 String visitorId,
                                                                  long sessionId,
                                                                  long msgId,
                                                                  Map<String, FileFingerprint> baseline) {
         if (agentId <= 0 || sessionId <= 0 || msgId <= 0) {
             return Collections.emptyList();
         }
-        Path agentDir = agentRoot(agentId);
+        Path agentDir = workspaceRoot(spaceId, agentId, visitorId);
         Map<String, CandidateFile> currentFiles = scanDeliverables(agentDir);
         if (currentFiles.isEmpty()) {
             return Collections.emptyList();
@@ -539,10 +557,34 @@ public class SkillArtifactTool {
     }
 
     /**
-     * Agent 物化根目录：{skill.root}/agent_{agentId}
+     * 比对基线并归档交付物（兼容无 space/visitor 入参签名）
      */
-    private Path agentRoot(long agentId) {
-        return Path.of(skillRoot).toAbsolutePath().normalize().resolve("agent_" + agentId);
+    public List<TraceCollector.ArtifactItem> archiveRunArtifacts(long agentId,
+                                                                 long sessionId,
+                                                                 long msgId,
+                                                                 Map<String, FileFingerprint> baseline) {
+        return archiveRunArtifacts(0L, agentId, null, sessionId, msgId, baseline);
+    }
+
+    /**
+     * Agent × 访客 工作区：{runtime.root}/space_{spaceId}/projects/agent_{agentId}/user_{visitorId}
+     */
+    private Path workspaceRoot(long spaceId, long agentId, String visitorId) {
+        if (runtimePathTool != null) {
+            return runtimePathTool.workspace(spaceId, agentId, visitorId).toAbsolutePath().normalize();
+        }
+        String cleaned = visitorId == null ? "" : visitorId.trim().replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (cleaned.isEmpty() || ".".equals(cleaned) || "..".equals(cleaned)) {
+            cleaned = "anonymous";
+        }
+        if (cleaned.length() > 64) {
+            cleaned = cleaned.substring(0, 64);
+        }
+        return Path.of(runtimeRoot).toAbsolutePath().normalize()
+                .resolve("space_" + spaceId)
+                .resolve("projects")
+                .resolve("agent_" + agentId)
+                .resolve("user_" + cleaned);
     }
 
     /**
@@ -552,7 +594,7 @@ public class SkillArtifactTool {
         if (StringTool.isNotBlank(artifactRoot)) {
             return Path.of(artifactRoot.trim()).toAbsolutePath().normalize();
         }
-        return Path.of(skillRoot).toAbsolutePath().normalize().resolve("_artifacts");
+        return Path.of(runtimeRoot).toAbsolutePath().normalize().resolve("_artifacts");
     }
 
     /**

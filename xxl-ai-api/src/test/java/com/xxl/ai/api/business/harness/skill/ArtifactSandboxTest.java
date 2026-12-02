@@ -2,7 +2,8 @@ package com.xxl.ai.api.business.harness.skill;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import com.xxl.ai.api.business.harness.chat.TraceCollector;
+import com.xxl.ai.api.business.harness.loop.TraceCollector;
+import com.xxl.ai.api.business.harness.runtime.RuntimePathTool;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,8 +36,8 @@ public class ArtifactSandboxTest {
         Path skillRoot = tempDir.resolve("skills");
         SkillArtifactTool tool = createTool(skillRoot, null);
 
-        // 预先物化 Agent Skill 与已有交付物
-        Path agentDir = skillRoot.resolve("agent_7");
+        // 预先物化 Agent×访客工作区已有交付物
+        Path agentDir = skillRoot.resolve("space_0").resolve("projects").resolve("agent_7").resolve("user_anonymous");
         Path skillSubDir = agentDir.resolve("db-audit");
         Files.createDirectories(skillSubDir);
         Files.writeString(skillSubDir.resolve("SKILL.md"), "# DB Audit Skill", StandardCharsets.UTF_8);
@@ -103,7 +104,7 @@ public class ArtifactSandboxTest {
         Map<String, SkillArtifactTool.FileFingerprint> baseline = tool.captureBaseline(8L);
         Assertions.assertTrue(baseline.isEmpty());
 
-        Path agentDir = skillRoot.resolve("agent_8");
+        Path agentDir = skillRoot.resolve("space_0").resolve("projects").resolve("agent_8").resolve("user_anonymous");
         Files.createDirectories(agentDir.resolve("a"));
         Files.createDirectories(agentDir.resolve("b"));
         Files.createDirectories(agentDir.resolve("c"));
@@ -129,7 +130,7 @@ public class ArtifactSandboxTest {
         Path skillRoot = tempDir.resolve("skills");
         SkillArtifactTool tool = createTool(skillRoot, null);
 
-        Path agentDir = skillRoot.resolve("agent_9");
+        Path agentDir = skillRoot.resolve("space_0").resolve("projects").resolve("agent_9").resolve("user_anonymous");
         Files.createDirectories(agentDir);
         // 写入约 600KB UTF-8（包含多字节中文，确保截断处不崩溃）
         String chunk = "-- 测试交付物 SQL 语句与注释内容\nSELECT id, username FROM xxl_ai_user;\n";
@@ -184,9 +185,13 @@ public class ArtifactSandboxTest {
         Assertions.assertFalse(Files.exists(sessionDir));
     }
 
-    private SkillArtifactTool createTool(Path skillRoot, Path artifactRoot) {
+    private SkillArtifactTool createTool(Path runtimeRoot, Path artifactRoot) {
+        RuntimePathTool pathTool = new RuntimePathTool();
+        ReflectionTestUtils.setField(pathTool, "runtimeRoot", runtimeRoot.toString());
+
         SkillArtifactTool tool = new SkillArtifactTool();
-        ReflectionTestUtils.setField(tool, "skillRoot", skillRoot.toString());
+        ReflectionTestUtils.setField(tool, "runtimeRoot", runtimeRoot.toString());
+        ReflectionTestUtils.setField(tool, "runtimePathTool", pathTool);
         ReflectionTestUtils.setField(tool, "artifactRoot", artifactRoot == null ? "" : artifactRoot.toString());
         return tool;
     }

@@ -11,10 +11,12 @@
 		<result column="model_supplier_id" property="modelSupplierId" />
 		<result column="model_supplier_name" property="modelSupplierName" />
 		<result column="model_id" property="modelId" />
+		<result column="model_name" property="modelName" />
 		<result column="system_prompt" property="systemPrompt" />
 		<result column="kb_ids" property="kbIds" />
 		<result column="mcp_ids" property="mcpIds" />
 		<result column="skill_ids" property="skillIds" />
+		<result column="tool_types" property="toolTypes" />
 		<result column="sub_agent_ids" property="subAgentIds" />
 		<result column="auto_decompose_status" property="autoDecomposeStatus" />
 		<result column="memory_status" property="memoryStatus" />
@@ -38,6 +40,7 @@
 		t.kb_ids,
 		t.mcp_ids,
 		t.skill_ids,
+		t.tool_types,
 		t.sub_agent_ids,
 		t.auto_decompose_status,
 		t.memory_status,
@@ -53,10 +56,10 @@
 	<insert id="insert" parameterType="com.xxl.ai.api.business.agent.model.entity.Agent" useGeneratedKeys="true" keyProperty="id" >
 		INSERT INTO xxl_ai_agent (
 			space_id, name, intro, model_supplier_id, model_id, system_prompt,
-			kb_ids, mcp_ids, skill_ids, sub_agent_ids, auto_decompose_status, memory_status, temperature, top_p, max_tokens, publish_status, uuid, add_time, update_time
+			kb_ids, mcp_ids, skill_ids, tool_types, sub_agent_ids, auto_decompose_status, memory_status, temperature, top_p, max_tokens, publish_status, uuid, add_time, update_time
 		) VALUES (
 			 #{spaceId}, #{name}, #{intro}, #{modelSupplierId}, #{modelId}, #{systemPrompt},
-			 #{kbIds}, #{mcpIds}, #{skillIds}, #{subAgentIds}, #{autoDecomposeStatus}, #{memoryStatus}, #{temperature}, #{topP}, #{maxTokens}, #{publishStatus}, #{uuid}, NOW(), NOW()
+			 #{kbIds}, #{mcpIds}, #{skillIds}, #{toolTypes}, #{subAgentIds}, #{autoDecomposeStatus}, #{memoryStatus}, #{temperature}, #{topP}, #{maxTokens}, #{publishStatus}, #{uuid}, NOW(), NOW()
 		 );
 	</insert>
 
@@ -82,6 +85,7 @@
 			kb_ids = #{kbIds},
 			mcp_ids = #{mcpIds},
 			skill_ids = #{skillIds},
+			tool_types = #{toolTypes},
 			sub_agent_ids = #{subAgentIds},
 			auto_decompose_status = #{autoDecomposeStatus},
 			memory_status = #{memoryStatus},
@@ -126,9 +130,10 @@
 	</select>
 
 	<select id="pageList" parameterType="java.util.HashMap" resultMap="Agent">
-		SELECT <include refid="Base_Column_List" />, s.name AS model_supplier_name
+		SELECT <include refid="Base_Column_List" />, s.name AS model_supplier_name, m.name AS model_name
 		FROM xxl_ai_agent AS t
 		LEFT JOIN xxl_ai_supplier AS s ON t.model_supplier_id = s.id
+		LEFT JOIN xxl_ai_supplier_model AS m ON t.model_id = m.id
 		WHERE t.space_id = #{spaceId}
 		<if test="name != null and name != ''">
 			AND t.name like CONCAT(CONCAT('%', #{name}), '%')

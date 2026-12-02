@@ -1,0 +1,59 @@
+package com.xxl.ai.api.business.harness.tool;
+
+import com.xxl.ai.api.business.agent.model.entity.Agent;
+import com.xxl.ai.api.business.harness.mcp.McpToolFactory;
+import com.xxl.ai.api.business.harness.runtime.RuntimeToolFactory;
+import com.xxl.ai.api.business.harness.runtime.SkillShellTracker;
+import com.xxl.ai.api.business.harness.skill.SkillToolFactory;
+import jakarta.annotation.Resource;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 工具装配（harness tool）
+ *
+ * 汇总一轮对话可用的工具：MCP 工具 + Skill 工具（无技能时不注册）+ 按 Agent 开关装配的文件/终端工具。
+ * 只做装配编排，具体能力由 mcp / skill / runtime 各自实现。
+ *
+ * @author xxl-ai 2026-11-29
+ */
+@Component
+public class ToolAssemblyTool {
+
+    @Resource
+    private McpToolFactory mcpToolFactory;
+    @Resource
+    private SkillToolFactory skillToolFactory;
+    @Resource
+    private RuntimeToolFactory runtimeToolFactory;
+
+    /**
+     * 装配 Agent 本轮可用工具
+     */
+    public Object[] build(Agent agent, SkillShellTracker tracker, String visitorId) {
+        return buildTagged(agent, tracker, visitorId).stream()
+                .map(ObservableToolCallback.TaggedTool::rawTool)
+                .toArray();
+    }
+
+    /**
+     * 装配带类型标签的可用工具（供全链路可观测包装使用）
+     */
+    public List<ObservableToolCallback.TaggedTool> buildTagged(Agent agent, SkillShellTracker tracker, String visitorId) {
+        List<ObservableToolCallback.TaggedTool> taggedTools = new ArrayList<>();
+        for (Object mcpTool : mcpToolFactory.buildTools(agent)) {
+            taggedTools.add(new ObservableToolCallback.TaggedTool("MCP", mcpTool));
+        }
+        SkillToolFactory.SkillToolSet skillToolSet = skillToolFactory.build(agent);
+        if (skillToolSet.tool() != null) {
+            taggedTools.add(new ObservableToolCallback.TaggedTool("SKILL", skillToolSet.tool()));
+        }
+        for (Object execTool : runtimeToolFactory.buildExecutorTools(agent, visitorId, tracker, skillToolSet.directories())) {
+            taggedTools.add(new ObservableToolCallback.TaggedTool("EXEC", execTool));
+        }
+        return taggedTools;
+    }
+
+}

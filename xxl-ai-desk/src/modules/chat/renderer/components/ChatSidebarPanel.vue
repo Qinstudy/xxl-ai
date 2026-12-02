@@ -3,15 +3,16 @@
 * 首页侧栏：新建对话 / 项目分组（项目下挂会话）
 * @author xuxueli 2026-10-18
 */
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useChatStore } from '@modules/chat/renderer'
-import { useProjectStore } from '@modules/project/renderer'
+import { useProjectStore } from '@modules/plugin/project/renderer'
 import SidebarHeader from '@renderer/shell/layout/components/Sidebar/SidebarHeader.vue'
 import SidebarRow from '@renderer/shell/layout/components/Sidebar/SidebarRow.vue'
-import { ipcErrorMessage } from '@common/renderer/utils/ipcError'
-import { t } from '@renderer/shell/i18n'
+import { ipcErrorMessage } from '@modules/common/renderer/utils/ipcError'
+import { DeskTooltip } from '@modules/common/renderer/components'
+import { t } from '@modules/common/renderer/i18n'
 import ProjectGroup from '@modules/chat/renderer/components/ProjectGroup.vue'
 import type { SessionDTO } from '@modules/chat/shared'
 
@@ -80,6 +81,20 @@ watch(
   }
 )
 
+/* 展开当前会话所属项目：选中已有会话时，其项目分组必须处于展开态 */
+function expandProjectOfCurrentSession(): void {
+  const session = chat.sessions.find((item) => item.id === chat.currentId)
+  if (session) {
+    project.setExpanded(session.projectId, true)
+  }
+}
+
+/* 进入会话模块（侧栏面板挂载）即展开当前会话项目；新建对话态无需展开 */
+onMounted(expandProjectOfCurrentSession)
+
+/* 同项目内切换会话不会改变 project.currentId，需按会话单独同步展开 */
+watch(() => chat.currentId, expandProjectOfCurrentSession)
+
 /* 新建项目：选择本地目录并自动生成项目（store 内自动选中并展开） */
 async function onCreateProject(): Promise<void> {
   try {
@@ -116,31 +131,39 @@ async function onSelect(id: number): Promise<void> {
     </SidebarRow>
   </div>
 
-  <!-- 「项目:」标题：右侧 排序（...）与 + 新建项目，鼠标悬浮展示 -->
+  <!-- 「项目:」标题：右侧 + 新建项目与 排序（...，固定最右），鼠标悬浮展示 -->
   <div class="project-head">
     <span class="project-label">{{ t('project.label') }}</span>
     <span class="project-head-actions">
-      <el-dropdown trigger="click" popper-class="sort-dropdown" @command="onSortCommand">
-        <el-icon class="project-icon-btn" :title="t('common.actions')"><MoreFilled /></el-icon>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item disabled class="sort-group">
-              {{ t('project.sortBy') }}
-            </el-dropdown-item>
-            <el-dropdown-item command="name">
-              {{ t('project.sortName') }}
-              <el-icon v-if="sortBy === 'name'" class="sort-check"><Check /></el-icon>
-            </el-dropdown-item>
-            <el-dropdown-item command="time">
-              {{ t('project.sortTime') }}
-              <el-icon v-if="sortBy === 'time'" class="sort-check"><Check /></el-icon>
-            </el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
-      <el-icon class="project-icon-btn" :title="t('project.new')" @click="onCreateProject">
-        <Plus />
-      </el-icon>
+      <DeskTooltip :content="t('project.new')">
+        <el-icon class="project-icon-btn" @click="onCreateProject">
+          <Plus />
+        </el-icon>
+      </DeskTooltip>
+      <DeskTooltip :content="t('common.actions')">
+        <el-dropdown trigger="click" popper-class="sort-dropdown" @command="onSortCommand">
+          <el-icon class="project-icon-btn"><MoreFilled /></el-icon>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item disabled class="sort-group">
+                {{ t('project.sortBy') }}
+              </el-dropdown-item>
+              <el-dropdown-item command="name" :class="{ 'sort-active': sortBy === 'name' }">
+                <span class="sort-option">
+                  <span>{{ t('project.sortName') }}</span>
+                  <el-icon v-if="sortBy === 'name'" class="sort-check"><Check /></el-icon>
+                </span>
+              </el-dropdown-item>
+              <el-dropdown-item command="time" :class="{ 'sort-active': sortBy === 'time' }">
+                <span class="sort-option">
+                  <span>{{ t('project.sortTime') }}</span>
+                  <el-icon v-if="sortBy === 'time'" class="sort-check"><Check /></el-icon>
+                </span>
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </DeskTooltip>
     </span>
   </div>
 

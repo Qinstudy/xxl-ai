@@ -1,9 +1,9 @@
 package com.xxl.ai.api.business.harness.eval;
 
 import com.xxl.ai.api.business.agent.model.entity.Agent;
-import com.xxl.ai.api.business.harness.chat.TraceCollector;
-import com.xxl.ai.api.business.harness.llm.LlmChatTool;
-import com.xxl.ai.api.business.harness.llm.LlmModelFactory;
+import com.xxl.ai.api.business.harness.loop.TraceCollector;
+import com.xxl.ai.api.business.harness.model.LlmChatTool;
+import com.xxl.ai.api.business.harness.model.LlmModelFactory;
 import com.xxl.ai.api.business.harness.rag.RagTool;
 import com.xxl.ai.api.business.supplier.model.SupplierRuntime;
 import com.xxl.tool.core.CollectionTool;

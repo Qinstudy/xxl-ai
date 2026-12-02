@@ -287,9 +287,9 @@ import {
   cancelEvalExperiment,
   delEvalExperiment
 } from '../api'
-import { listKnowledgeBaseBySpace } from '@/modules/business/knowledge/base/api'
-import { listAllAgent } from '@/modules/business/agent/api'
-import { listSupplierBySpace, listModelBySupplier } from '@/modules/business/supplier/api'
+import { knowledgeBaseApi } from '@/modules/business/knowledge/base/api'
+import { agentApi } from '@/modules/business/agent/api'
+import { supplierApi, supplierModelApi } from '@/modules/business/supplier/api'
 import ExperimentDetailDrawer from '../components/ExperimentDetailDrawer.vue'
 
 // --------------------------------- ref data ---------------------------------
@@ -386,13 +386,13 @@ function handleEvalTypeChange(val: string | number | boolean | undefined) {
 function loadTargetOptions(type: 'RAG' | 'AGENT') {
   targetOptions.value = []
   if (type === 'RAG') {
-    listKnowledgeBaseBySpace().then((res) => {
+    knowledgeBaseApi.listBySpace().then((res) => {
       targetOptions.value = (res.data || [])
         .filter((item) => item.id != null)
         .map((item) => ({ id: item.id as number, name: item.name ?? String(item.id) }))
     })
   } else {
-    listAllAgent().then((res) => {
+    agentApi.loadAll().then((res) => {
       targetOptions.value = (res.data || [])
         .filter((item) => item.id != null)
         .map((item) => ({ id: item.id as number, name: item.name ?? String(item.id) }))
@@ -527,14 +527,14 @@ function handleRunExperiment(row: EvalDataset) {
 
 function loadModelOptions() {
   modelOptions.value = []
-  listSupplierBySpace().then((res) => {
+  supplierApi.listBySpace().then((res) => {
     const suppliers = (res.data || []).filter((s) => s.status === 0 && s.id != null)
     if (suppliers.length === 0) {
       return
     }
     Promise.all(
       suppliers.map((supplier) =>
-        listModelBySupplier(supplier.id as number).then((mRes) =>
+        supplierModelApi.listBySupplier(supplier.id as number).then((mRes) =>
           (mRes.data || [])
             .filter((m) => m.type === 0 && m.status === 0 && m.id != null)
             .map((m) => ({ id: m.id as number, name: `${supplier.name} - ${m.name}` }))

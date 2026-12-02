@@ -20,7 +20,7 @@ XXL-AI 以 Monorepo 托管「Spring Boot 后端 + Vue3 前端 + Electron 桌面�
 | 模式 | Skill | 覆盖范围 |
 |---|---|---|
 | 前后端分离（云版） | `.agents/skills/xxl-ai/SKILL.md` | `xxl-ai-api` + `xxl-ai-ui`：环境与命令、工程结构、business/harness 边界、落位清单与骨架、菜单/枚举、数据库、前端与 i18n 落位、校验清单 |
-| 本地版（Desk） | `.agents/skills/xxl-ai-desk/SKILL.md` | `xxl-ai-desk`：三进程架构、依赖方向、契约与 IPC、落位模板、界面外壳、Agent 运行时、校验清单 |
+| 本地版（Desk） | `.agents/skills/xxl-ai-desk/SKILL.md` | `xxl-ai-desk`：三进程架构、两级模块结构、分层与依赖、契约与 IPC、落位速查、界面与尺寸、Harness 运行时、校验清单 |
 
 两者互不依赖。新增/改造功能前先加载匹配的 Skill，按其标准流程作业；两边的规则冲突时以对应 Skill 为准。
 
@@ -59,3 +59,11 @@ XXL-AI 以 Monorepo 托管「Spring Boot 后端 + Vue3 前端 + Electron 桌面�
 - 验证命令与检查项以对应 Skill 的「校验清单」为准。
 - 只提交任务相关文件；不提交 `target` / `dist` / `node_modules` 等产物。
 - 提交信息简洁、符合仓库风格。
+
+## 七、协作与变更边界
+
+- **先回答再动手**：用户只是询问「是否需要 / 为什么 / 协调吗」时，先给结论与依据；未明确要求落地前不改代码，范围不清时先确认。
+- **最小变更**：只改满足需求的最小位置；禁止顺手重构分层、搬移职责、删除公共契约字段或新增平行实现。
+- **单一数据源**：`SystemPromptSources` 这类集中结构只增不搬；条件逻辑在使用处（如 `buildSystemPrompt` 渲染时）判断，不把同一职责拆到其它进程。
+- **先核对硬约束**：改动前检查对应 Skill 的分层、落位与现有模式；与文档冲突时先停下说明，不自行改架构。
+- **纠错彻底**：需要回退时完整撤回新增文件、导入与分支，并全仓搜索残留引用。

@@ -5,21 +5,21 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { t } from '@renderer/shell/i18n'
-import { api } from '@common/renderer/api'
-import { useProjectStore } from '@modules/project/renderer'
-import { useAgentStore } from '@modules/agent/renderer'
-import { useSettingsStore } from '@modules/settings/renderer'
-import { useProviderStore } from '@modules/provider/renderer'
-import type { ContextBreakdown, ReasoningLevel } from '@common/shared/model'
-import { DRAFT_SESSION_KEY, useToolPanelStore } from '@modules/toolPanel/renderer'
+import { t } from '@modules/common/renderer/i18n'
+import { api } from '@modules/common/renderer/api'
+import { useProjectStore } from '@modules/plugin/project/renderer'
+import { useAgentStore } from '@modules/plugin/agent/renderer'
+import { useSettingsStore } from '@modules/settings/settings/renderer'
+import { useProviderStore } from '@modules/settings/provider/renderer'
+import type { ContextBreakdown, ReasoningLevel } from '@modules/common/shared/model'
+import { DRAFT_SESSION_KEY, useToolPanelStore } from '@modules/toolPanel/toolPanel/renderer'
 import { clearLastSessionId, readLastSessionId, writeLastSessionId } from '@modules/chat/renderer/store/lastSession'
 import { mapStoredMessages, nextLocalMessageId, appendPart, refreshContent } from '@modules/chat/renderer/store/messageMapping'
 import { createChatStream } from '@modules/chat/renderer/store/stream'
 import { computeSessionMetrics, computeTokenUsage } from '@modules/chat/renderer/utils/sessionMetrics'
-import { NEW_CHAT_TITLE } from '@modules/settings/shared'
+import { NEW_CHAT_TITLE } from '@modules/settings/settings/shared'
 import {
-  DEFAULT_PERMISSION_MODE,
+  type ChatEvent,
   type ChatInteractionCancel,
   type ChatInteractionPrompt,
   type InteractionResult,
@@ -42,6 +42,8 @@ export const useChatStore = defineStore('chat', () => {
   const bootstrapping = ref(true)
   /* 对话事件监听解绑函数（避免重复绑定） */
   let unbind: (() => void) | null = null
+  /* 主进程发起的流式轮次（定时任务 / 立即运行）：本窗口没有发送动作，按事件补建消息 */
+  const externalStreams = new Set<number>()
 
   /* 正在生成的会话集合（响应式）：支持多会话并发生成、互不阻塞 */
   const streamingIds = ref<Record<number, boolean>>({})
@@ -163,6 +165,12 @@ export const useChatStore = defineStore('chat', () => {
         return
       }
       const stored = await api.session.messages(id)
+      /* 读取期间主进程可能刚好开始了定时轮次：优先使用实时缓存，避免丢失进行中的流 */
+      const liveAfterLoad = stream.liveMessagesOf(id)
+      if (streamingIds.value[id] && liveAfterLoad) {
+        messages.value = liveAfterLoad
+        return
+      }
       const list = mapStoredMessages(stored)
       /* 生成中但无内存缓存（如应用重启后）：补一个占位助手消息，使后续增量继续流入 */
       const targetId = stream.targetIdOf(id)
@@ -188,25 +196,32 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /* 新建会话（归属当前选中项目与 Agent，默认工作区内修改权限） */
+  /* 新建会话（归属当前选中项目与 Agent，权限模式沿用上次选择） */
   async function createSession(
     projectId?: number,
-    permissionMode: PermissionMode = DEFAULT_PERMISSION_MODE,
+    permissionMode?: PermissionMode,
     agentId?: number
   ): Promise<SessionDTO> {
     const settings = useSettingsStore()
     const project = useProjectStore()
     const agent = useAgentStore()
+    const provider = useProviderStore()
     const targetProjectId = projectId ?? project.currentId
     const targetAgentId = agentId ?? agent.currentId ?? agent.defaultAgent?.id ?? 0
+    const defaults = settings.settings.sessionDefaults
+    /* 新建前校验默认模型：供应商停用 / 模型移除时改用首个可用项并落库 */
+    const target = provider.resolveSessionTarget(defaults.providerId, defaults.modelId)
+    if (target.providerId !== defaults.providerId || target.modelId !== defaults.modelId) {
+      await settings.saveSessionDefaults(target)
+    }
     const session = await api.session.create({
       title: NEW_CHAT_TITLE,
       projectId: targetProjectId,
       agentId: targetAgentId,
-      providerId: settings.settings.providerId,
-      modelId: settings.settings.modelId,
-      reasoningLevel: settings.settings.reasoningLevel,
-      permissionMode
+      providerId: target.providerId,
+      modelId: target.modelId,
+      reasoningLevel: defaults.reasoningLevel,
+      permissionMode: permissionMode ?? defaults.permissionMode
     })
     sessions.value = [session, ...sessions.value]
     currentId.value = session.id
@@ -223,9 +238,15 @@ export const useChatStore = defineStore('chat', () => {
     currentId.value = 0
     messages.value = []
     loading.value = false
-    /* 新建对话默认选中排序第一个项目与默认 Agent */
-    useProjectStore().selectFirstProject()
-    useAgentStore().selectDefaultAgent()
+    /* 新建对话沿用上次选择的项目与 Agent；无有效选择时回落默认 */
+    const project = useProjectStore()
+    const agent = useAgentStore()
+    if (!project.currentId) {
+      project.selectDefaultProject()
+    }
+    if (!agent.currentId) {
+      agent.selectDefaultAgent()
+    }
     /* 确保草稿工具面板状态已创建（含本地持久化恢复） */
     useToolPanelStore().ensure(DRAFT_SESSION_KEY)
   }
@@ -235,6 +256,7 @@ export const useChatStore = defineStore('chat', () => {
     await api.session.remove(id)
     /* 清理该会话的生成缓存、流式状态与人机交互队列 */
     stream.discard(id)
+    externalStreams.delete(id)
     delete streamingIds.value[id]
     clearSessionInteractions(id)
     sessions.value = sessions.value.filter((item) => item.id !== id)
@@ -261,10 +283,10 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /* 选择模型：写入全局默认值（下次新建对话沿用），并同步当前会话配置 */
+  /* 选择模型：写入新建会话默认配置（下次新建对话沿用），并同步当前会话配置 */
   async function selectModel(providerId: number, modelId: string): Promise<void> {
     const settings = useSettingsStore()
-    await settings.saveSettings({ providerId, modelId })
+    await settings.saveSessionDefaults({ providerId, modelId })
     if (!currentId.value) {
       return
     }
@@ -278,7 +300,7 @@ export const useChatStore = defineStore('chat', () => {
 
   /* 切换当前会话的推理等级：同时记住全局默认，新建对话沿用 */
   async function updateSessionReasoningLevel(reasoningLevel: ReasoningLevel): Promise<void> {
-    await useSettingsStore().saveSettings({ reasoningLevel })
+    await useSettingsStore().saveSessionDefaults({ reasoningLevel })
     if (!currentId.value) {
       return
     }
@@ -289,8 +311,9 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /* 切换当前会话的权限模式 */
+  /* 切换权限模式：记住全局默认（新建对话沿用），并同步当前会话 */
   async function updateSessionPermissionMode(permissionMode: PermissionMode): Promise<void> {
+    await useSettingsStore().saveSessionDefaults({ permissionMode })
     if (!currentId.value) {
       return
     }
@@ -322,8 +345,12 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /* 收到交互请求：只进入所属会话队列，不打断其它会话 */
+  /* 收到交互请求：只进入所属会话队列，不打断其它会话；会话状态同步为等待确认 */
   function onInteraction(prompt: ChatInteractionPrompt): void {
+    const session = sessions.value.find((item) => item.id === prompt.sessionId)
+    if (session) {
+      session.status = 'waiting-confirm'
+    }
     const queue = interactions.value[prompt.sessionId] ?? []
     if (queue.some((item) => item.requestId === prompt.requestId)) {
       return
@@ -339,8 +366,17 @@ export const useChatStore = defineStore('chat', () => {
     dropInteraction(payload.requestId)
   }
 
-  /* 回传用户应答：先移出队列，再交主进程唤醒工具调用 */
+  /* 回传用户应答：先移出队列，再交主进程唤醒工具调用；会话恢复运行中 */
   function respondInteraction(requestId: string, result: InteractionResult): void {
+    const pending = Object.values(interactions.value)
+      .flat()
+      .find((item) => item.requestId === requestId)
+    const session = pending
+      ? sessions.value.find((item) => item.id === pending.sessionId)
+      : undefined
+    if (session) {
+      session.status = 'running'
+    }
     dropInteraction(requestId)
     void api.chat.respondInteraction(requestId, result)
   }
@@ -369,12 +405,135 @@ export const useChatStore = defineStore('chat', () => {
     interactions.value = next
   }
 
+  /*
+   * 外部轮次开始：本窗口未发起发送（定时任务 / 立即运行），按事件补建用户消息与占位助手消息，
+   * 并接入流式状态机，使思考 / 工具 / 正文与手动对话一致地实时渲染。
+   * 复用会话已有历史：本轮消息追加在历史之后，不能让生成期间的界面只剩本轮两条。
+   */
+  function startExternalRound(event: ChatEvent): void {
+    const sessionId = event.sessionId
+    /* 本窗口发起的轮次已在 send() 中占位并登记，忽略重复事件 */
+    if (streamingIds.value[sessionId]) {
+      return
+    }
+    const startedAt = event.startedAt ?? Date.now()
+    const addTime = new Date(startedAt).toISOString()
+    /* 已有消息（正在查看且已完成加载的会话 / 生成中的内存缓存）：保留历史，仅追加本轮 */
+    const shown =
+      currentId.value === sessionId && !loading.value
+        ? messages.value
+        : stream.liveMessagesOf(sessionId)
+    /* 有历史就接着写；没有则先放本轮两条，稍后按库补齐 */
+    const list: UiMessage[] = shown && shown.length > 0 ? [...shown] : []
+    const hasHistory = list.length > 0
+    const userMessage: UiMessage = {
+      id: nextLocalMessageId(),
+      role: 'user',
+      content: event.userText ?? '',
+      parts: [],
+      addTime
+    }
+    const assistantMessage: UiMessage = {
+      id: nextLocalMessageId(),
+      role: 'assistant',
+      content: '',
+      parts: [],
+      addTime,
+      startedAt,
+      pending: true
+    }
+    list.push(userMessage, assistantMessage)
+    externalStreams.add(sessionId)
+    streamingIds.value[sessionId] = true
+    stream.setLiveMessages(sessionId, list)
+    stream.beginRound(sessionId, assistantMessage.id, list)
+    /* 正在查看该会话：立即展示，后续增量按事件刷新 */
+    if (currentId.value === sessionId) {
+      messages.value = list
+    }
+    /* 无内存历史（未打开过该会话）：补读库内历史，避免进入会话时只剩本轮两条 */
+    if (!hasHistory) {
+      void loadExternalHistory(sessionId, list)
+    }
+  }
+
+  /*
+   * 补齐外部轮次的历史：用户消息在 turn-start 之前已落库，
+   * 因此历史只取最后一条用户消息之前的部分，再拼到本轮消息之前。
+   */
+  async function loadExternalHistory(sessionId: number, round: UiMessage[]): Promise<void> {
+    try {
+      const stored = await api.session.messages(sessionId)
+      /* 读取期间轮次已结束或缓存被替换：放弃补齐，避免写回已失效的消息数组 */
+      if (stream.liveMessagesOf(sessionId) !== round) {
+        return
+      }
+      let end = stored.length
+      for (let index = stored.length - 1; index >= 0; index -= 1) {
+        if (stored[index].role === 'user') {
+          end = index
+          break
+        }
+      }
+      const history = mapStoredMessages(stored.slice(0, end))
+      if (history.length === 0) {
+        return
+      }
+      /* 历史拼到本轮之前：缓存与界面共用同一数组，后续增量继续写入助理占位消息 */
+      const merged = [...history, ...round]
+      stream.setLiveMessages(sessionId, merged)
+      if (currentId.value === sessionId) {
+        messages.value = merged
+      }
+    } catch (error) {
+      /* 历史补齐失败不阻断本轮流式：保留已展示的本轮内容并提示 */
+      ElMessage.error(t('chat.loadMessagesFailed', [(error as Error).message]))
+    }
+  }
+
+  /*
+   * 外部轮次结束：落定缓冲并按库回读真实消息；非当前会话直接释放内存缓存。
+   * 与手动发送的收尾保持一致（手动路径在 send() 的 finally 中完成）。
+   */
+  async function finishExternalRound(sessionId: number): Promise<void> {
+    if (!externalStreams.delete(sessionId)) {
+      return
+    }
+    const assistantId = stream.targetIdOf(sessionId)
+    if (!assistantId) {
+      return
+    }
+    stream.flush(sessionId)
+    if (currentId.value === sessionId) {
+      await reloadStoredMessages(sessionId, assistantId)
+    }
+    stream.completeRound(sessionId, assistantId)
+    try {
+      await loadSessions()
+    } catch {
+      /* 会话列表刷新失败不覆盖当前对话界面 */
+    }
+  }
+
   /* 绑定事件监听（幂等） */
   function bind(): void {
     if (unbind) {
       return
     }
     unbind = api.chat.onEvent((event) => {
+      /* 会话状态：Loop 状态唯一来源，收到即刷新侧栏与会话状态条 */
+      if (event.type === 'status') {
+        const session = sessions.value.find((item) => item.id === event.sessionId)
+        if (session && event.status) {
+          session.status = event.status
+        }
+        return
+      }
+      /* 轮次开始：本窗口发起的忽略，主进程发起的补建消息并接入流式 */
+      if (event.type === 'turn-start') {
+        startExternalRound(event)
+        return
+      }
       /* usage 事件实时同步会话分项：落库在主进程按轮完成，这里只更新当前列表视图 */
       if (event.type === 'usage') {
         const session = sessions.value.find((item) => item.id === event.sessionId)
@@ -389,9 +548,17 @@ export const useChatStore = defineStore('chat', () => {
         }
       }
       stream.handleEvent(event)
+      /* 轮次结束：外部轮次收尾，回读落库结果与真实消息 id */
+      if (event.type === 'done' || event.type === 'error') {
+        void finishExternalRound(event.sessionId)
+      }
     })
     api.chat.onInteraction(onInteraction)
     api.chat.onInteractionCancel(onInteractionCancel)
+    /* 后台（定时任务）创建 / 变更会话：刷新列表，保留当前会话与交互队列 */
+    api.session.onChanged(() => {
+      void reloadSessions()
+    })
   }
 
   /* 发送失败：提示并在当前流式助手气泡内追加可读错误 */
@@ -418,8 +585,8 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /* 发送消息（新建会话时按传入权限创建，默认工作区内修改） */
-  async function send(text: string, permissionMode: PermissionMode = DEFAULT_PERMISSION_MODE): Promise<void> {
+  /* 发送消息（新建会话时按传入权限创建，未传入沿用上次选择） */
+  async function send(text: string, permissionMode?: PermissionMode): Promise<void> {
     const content = text.trim()
     if (!content || streaming.value) {
       return
@@ -492,21 +659,28 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /* 删除指定消息：同步删除存储与前端渲染，并重建会话上下文 */
+  /* 删除指定消息：按轮次收敛后回读消息，避免遗留同轮助手/工具片段 */
   async function removeMessages(ids: number[]): Promise<void> {
-    if (!currentId.value || ids.length === 0) {
+    const sessionId = currentId.value
+    if (!sessionId || ids.length === 0) {
       return
     }
-    await api.session.removeMessages(currentId.value, ids)
-    const removed = new Set(ids)
-    messages.value = messages.value.filter((item) => !removed.has(item.id))
+    await api.session.removeMessages(sessionId, ids)
+    try {
+      const stored = await api.session.messages(sessionId)
+      if (currentId.value === sessionId) {
+        messages.value = mapStoredMessages(stored)
+      }
+    } catch (error) {
+      ElMessage.error(t('chat.loadMessagesFailed', [(error as Error).message]))
+    }
     /* 主进程已清空会话分项：本地同步失效，避免删除后仍展示旧分项 */
     if (currentSession.value) {
       currentSession.value.contextBreakdown = null
     }
   }
 
-  /* 中断生成 */
+  /* 中断生成：主进程会同步取消该会话的人机交互与浏览器动作 */
   async function abort(): Promise<void> {
     if (currentId.value) {
       await api.chat.abort(currentId.value)

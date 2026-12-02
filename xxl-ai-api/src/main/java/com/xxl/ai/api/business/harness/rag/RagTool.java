@@ -1,7 +1,7 @@
 package com.xxl.ai.api.business.harness.rag;
 
-import com.xxl.ai.api.business.harness.chat.TraceCollector;
-import com.xxl.ai.api.business.harness.llm.LlmModelFactory;
+import com.xxl.ai.api.business.harness.loop.TraceCollector;
+import com.xxl.ai.api.business.harness.model.LlmModelFactory;
 import com.xxl.ai.api.business.knowledge.mapper.KnowledgeBaseMapper;
 import com.xxl.ai.api.business.knowledge.mapper.KnowledgeDocMapper;
 import com.xxl.ai.api.business.knowledge.model.entity.KnowledgeBase;

@@ -1,0 +1,31 @@
+{
+  "project": {
+    "label": "Projects",
+    "new": "New project",
+    "defaultName": "Default Workspace",
+    "selectProject": "Select project",
+    "searchPlaceholder": "Search projects or quick actions",
+    "quickActions": "Quick actions",
+    "sortBy": "Sort by",
+    "sortName": "Name",
+    "sortTime": "Updated",
+    "selectDirTitle": "Select project folder",
+    "empty": "No projects yet. Click + to create one.",
+    "noSession": "No chats",
+    "rename": "Rename project",
+    "delete": "Delete project",
+    "deleteConfirm": "Delete project \"{0}\" and all of its chats and messages? This cannot be undone.",
+    "openFolder": "Open containing folder",
+    "renamed": "Project renamed",
+    "deleted": "Project deleted",
+    "needProject": "Please select a project first",
+    "memoryIntro": "Project memory is long-term memory scoped per project. It accumulates your profile, preferences, facts, goals and project progress across sessions, and is injected into each turn for the current project so the Agent keeps context without repeated explanations.",
+    "memoryEnabled": "Project memory",
+    "memoryGenerateTime": "Memory generated at",
+    "name": "Name",
+    "path": "Folder",
+    "filterPlaceholder": "Search by project name or folder",
+    "filterEmpty": "No matching projects",
+    "memoryAction": "View memory"
+  }
+}

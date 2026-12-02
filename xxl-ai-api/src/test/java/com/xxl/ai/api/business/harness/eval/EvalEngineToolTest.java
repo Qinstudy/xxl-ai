@@ -1,6 +1,6 @@
 package com.xxl.ai.api.business.harness.eval;
 
-import com.xxl.ai.api.business.harness.chat.TraceCollector;
+import com.xxl.ai.api.business.harness.loop.TraceCollector;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

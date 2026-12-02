@@ -11,16 +11,19 @@ import ChatComposer from '@modules/chat/renderer/components/ChatComposer.vue'
 import InteractionPanel from '@modules/chat/renderer/components/interaction/InteractionPanel.vue'
 import ChatEmptyExtras from '@modules/chat/renderer/components/ChatEmptyExtras.vue'
 import EmptyState from '@modules/chat/renderer/components/EmptyState.vue'
+import { useSettingsStore } from '@modules/settings/settings/renderer'
 import { useChatStore } from '@modules/chat/renderer'
-import { useProviderStore } from '@modules/provider/renderer'
-import { useProjectStore } from '@modules/project/renderer'
-import { useAgentStore } from '@modules/agent/renderer'
-import { sessionKeyOf } from '@modules/toolPanel/renderer'
+import { useProviderStore } from '@modules/settings/provider/renderer'
+import { useProjectStore } from '@modules/plugin/project/renderer'
+import { useAgentStore } from '@modules/plugin/agent/renderer'
+import { sessionKeyOf } from '@modules/toolPanel/toolPanel/renderer'
 import { useChatUiStore } from '@modules/chat/renderer/store/ui'
-import { t } from '@renderer/shell/i18n'
-import { DEFAULT_PERMISSION_MODE, type PermissionMode } from '@modules/chat/shared'
+import { DeskTooltip } from '@modules/common/renderer/components'
+import { t } from '@modules/common/renderer/i18n'
+import type { PermissionMode } from '@modules/chat/shared'
 
 const router = useRouter()
+const settings = useSettingsStore()
 const chat = useChatStore()
 const provider = useProviderStore()
 const project = useProjectStore()
@@ -31,6 +34,17 @@ const chatUi = useChatUiStore()
 const sessionKey = computed(() => sessionKeyOf(chat.currentId))
 /* 当前会话的对话 UI 切片（草稿、滚动位置） */
 const chatUiState = computed(() => chatUi.sliceOf(sessionKey.value))
+
+/* 自定义背景图样式：仅设置背景图时注入，未设置保持默认内容底色 */
+const backgroundStyle = computed(() => {
+  if (!settings.backgroundUrl) {
+    return {}
+  }
+  return {
+    '--desk-chat-bg-image': `url(${settings.backgroundUrl})`,
+    '--desk-chat-bg-opacity': String(settings.settings.backgroundOpacity)
+  }
+})
 
 /* 消息滚动容器与输入框组件引用 */
 const scrollRef = ref<HTMLElement | null>(null)
@@ -185,7 +199,7 @@ onBeforeUnmount(() => {
 })
 
 /* 发送消息：校验模型与项目后交给会话 store 发起生成 */
-async function onSend(text: string, permissionMode: PermissionMode = DEFAULT_PERMISSION_MODE): Promise<void> {
+async function onSend(text: string, permissionMode?: PermissionMode): Promise<void> {
   if (!canChat.value) {
     ElMessage.warning(t('chat.noModel'))
     router.push('/settings')
@@ -235,7 +249,11 @@ async function onRemoveMessage(message: { id: number }): Promise<void> {
 </script>
 
 <template>
-  <div class="chat-content" :class="{ empty: !hasMessages && !loadingMessages }">
+  <div
+    class="chat-content"
+    :class="{ empty: !hasMessages && !loadingMessages }"
+    :style="backgroundStyle"
+  >
     <div v-if="loadingMessages" class="chat-body loading">
       <el-icon class="spin"><Loading /></el-icon>
     </div>
@@ -261,14 +279,11 @@ async function onRemoveMessage(message: { id: number }): Promise<void> {
 
     <!-- 输入框区：上翻阅读时在输入框上方悬浮「回到底部」，随输入框增高同步上移 -->
     <div class="chat-footer">
-      <button
-        v-if="hasMessages && !nearBottom"
-        class="scroll-to-bottom"
-        :title="t('chat.scrollToBottom')"
-        @click="goBottom"
-      >
-        <el-icon><ArrowDown /></el-icon>
-      </button>
+      <DeskTooltip v-if="hasMessages && !nearBottom" :content="t('chat.scrollToBottom')" placement="top">
+        <button class="scroll-to-bottom" @click="goBottom">
+          <el-icon><ArrowDown /></el-icon>
+        </button>
+      </DeskTooltip>
 
       <!-- 人机交互占用输入框位置：仅展示当前会话的待响应请求，切换到其它会话即恢复输入 -->
       <InteractionPanel
@@ -299,6 +314,8 @@ async function onRemoveMessage(message: { id: number }): Promise<void> {
 <style scoped lang="scss">
 .chat-content {
   position: relative;
+  /* 独立层叠上下文：背景图伪元素置于内容之下、容器底色之上 */
+  isolation: isolate;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -306,6 +323,19 @@ async function onRemoveMessage(message: { id: number }): Promise<void> {
   display: flex;
   flex-direction: column;
   background: var(--desk-surface-content);
+}
+
+/* 自定义背景图：仅覆盖对话内容区，不拦截交互 */
+.chat-content::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: var(--desk-chat-bg-image, none);
+  background-size: cover;
+  background-position: center;
+  opacity: var(--desk-chat-bg-opacity, 0.25);
+  pointer-events: none;
 }
 
 /* 空态：标题/项目选择、输入框与示例作为一组整体垂直居中（整体略上移） */

@@ -6,6 +6,7 @@ import com.xxl.ai.api.business.session.service.SessionService;
 import com.xxl.sso.core.annotation.XxlSso;
 import com.xxl.tool.response.Response;
 import jakarta.annotation.Resource;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -111,6 +112,25 @@ public class ChatSessionController {
             return Response.ofFail(check.getMsg());
         }
         return sessionService.msgList(sessionId, visitorId);
+    }
+
+    /**
+     * 删除消息（公开，强校验访客与会话归属）：删除用户提问时附带删除其后的助手回复
+     */
+    @RequestMapping("/msgDelete")
+    @XxlSso(login = false)
+    public Response<String> msgDelete(HttpServletRequest request,
+                                      @RequestParam("sessionId") long sessionId,
+                                      @RequestParam(value = "visitorId", required = false) String visitorId,
+                                      @RequestBody List<Long> ids) {
+        String effectiveVisitorId = (visitorId != null && !visitorId.isBlank())
+                ? visitorId
+                : request.getHeader(VisitorSecurityTool.HEADER_VISITOR_ID);
+        Response<String> check = visitorSecurityTool.validateVisitor(request, effectiveVisitorId);
+        if (!check.isSuccess()) {
+            return check;
+        }
+        return sessionService.deleteMsg(sessionId, effectiveVisitorId, ids);
     }
 
 }

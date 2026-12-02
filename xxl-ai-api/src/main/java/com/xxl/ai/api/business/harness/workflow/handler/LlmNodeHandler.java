@@ -1,7 +1,7 @@
 package com.xxl.ai.api.business.harness.workflow.handler;
 
-import com.xxl.ai.api.business.harness.chat.TraceCollector;
-import com.xxl.ai.api.business.harness.llm.LlmChatTool;
+import com.xxl.ai.api.business.harness.loop.TraceCollector;
+import com.xxl.ai.api.business.harness.model.LlmChatTool;
 import com.xxl.ai.api.business.harness.workflow.WorkflowContext;
 import com.xxl.ai.api.business.harness.workflow.WorkflowNodeHandler;
 import com.xxl.ai.api.business.harness.workflow.WorkflowVariableResolver;

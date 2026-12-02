@@ -16,10 +16,12 @@ public class AgentDTO {
     private long modelSupplierId;   /* 模型供应商ID */
     private String modelSupplierName;   /* 模型供应商名称 */
     private long modelId;           /* 模型ID */
+    private String modelName;       /* 模型名称 */
     private String systemPrompt;    /* 系统指令 */
     private List<Long> kbIds;       /* 知识库ID集合 */
     private List<Long> mcpIds;      /* MCP ID集合 */
     private List<Long> skillIds;    /* Skill ID集合 */
+    private List<String> toolTypes; /* 内置工具类型集合 */
     private List<Long> subAgentIds; /* 关联SubAgent ID集合 */
     private int autoDecomposeStatus;/* 自主拆解子Agent：0-关闭、1-开启 */
     private int memoryStatus;       /* 记忆开关：0-关闭、1-开启 */
@@ -87,6 +89,14 @@ public class AgentDTO {
         this.modelId = modelId;
     }
 
+    public String getModelName() {
+        return modelName;
+    }
+
+    public void setModelName(String modelName) {
+        this.modelName = modelName;
+    }
+
     public String getSystemPrompt() {
         return systemPrompt;
     }
@@ -117,6 +127,14 @@ public class AgentDTO {
 
     public void setSkillIds(List<Long> skillIds) {
         this.skillIds = skillIds;
+    }
+
+    public List<String> getToolTypes() {
+        return toolTypes;
+    }
+
+    public void setToolTypes(List<String> toolTypes) {
+        this.toolTypes = toolTypes;
     }
 
     public List<Long> getSubAgentIds() {

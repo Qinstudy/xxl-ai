@@ -3,29 +3,37 @@
  *   - 消息按轮次追加落库，历史完整保存在数据库。
  */
 
-import { and, asc, count, desc, eq, gt, inArray, isNull } from 'drizzle-orm'
-import { getDb } from '@common/main/db'
-import { t } from '@common/main/i18n'
+import { and, asc, count, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm'
+import { getDb } from '@modules/common/main/db'
+import { t } from '@modules/common/main/i18n'
 import { messageTable, sessionTable } from '@modules/chat/main/schema'
-import { disposeTerminalsBySession } from '@modules/terminal/main'
-import { getProject } from '@modules/project/main'
-import { getAgentById } from '@modules/agent/main'
-import { NEW_CHAT_TITLE } from '@modules/settings/shared'
-import { DEFAULT_REASONING_LEVEL, normalizeReasoningLevel } from '@common/shared/model'
-import type { ContextBreakdown } from '@common/shared/model'
+import { disposeTerminalsBySession } from '@modules/toolPanel/terminal/main'
+import { getProject } from '@modules/plugin/project/main'
+import { getAgentById } from '@modules/plugin/agent/main'
+import { NEW_CHAT_TITLE } from '@modules/settings/settings/shared'
+import { DEFAULT_REASONING_LEVEL, normalizeReasoningLevel } from '@modules/common/shared/model'
+import type { ContextBreakdown } from '@modules/common/shared/model'
 import {
   DEFAULT_PERMISSION_MODE,
+  DEFAULT_SESSION_HUMAN_MODE,
+  DEFAULT_SESSION_LOOP_MODE,
   messageStatusOf,
   normalizeMessageStatus,
-  normalizePermissionMode
+  normalizePermissionMode,
+  normalizeSessionHumanMode,
+  normalizeSessionLoopMode,
+  normalizeSessionStatus,
+  normalizeSessionTriggerType,
+  resolveSessionHumanMode
 } from '@modules/chat/shared'
-import type { MessageSource, MessageStatus, MessageStatusSource, ProjectMessageGroup, ProjectMessages, SessionDTO, StoredMessage } from '@modules/chat/shared'
+import type { MessageSource, MessageStatus, MessageStatusSource, ProjectMessageGroup, ProjectMessages, SessionDTO, SessionStatus, StoredMessage } from '@modules/chat/shared'
 
 type SessionRow = typeof sessionTable.$inferSelect
 type MessageRow = typeof messageTable.$inferSelect
 
-/* 行记录 → DTO（推理等级与权限模式在读取边界归一） */
+/* 行记录 → DTO（会话属性在读取边界归一） */
 function toSessionDTO(row: SessionRow): SessionDTO {
+  const triggerType = normalizeSessionTriggerType(row.triggerType)
   return {
     id: row.id,
     title: row.title,
@@ -35,6 +43,15 @@ function toSessionDTO(row: SessionRow): SessionDTO {
     modelId: row.modelId,
     reasoningLevel: normalizeReasoningLevel(row.reasoningLevel),
     permissionMode: normalizePermissionMode(row.permissionMode),
+    triggerType,
+    scheduleTaskId: row.scheduleTaskId,
+    /* 定时任务会话固定关闭人机模式，展示与 Loop 判定保持一致 */
+    humanMode: resolveSessionHumanMode({
+      triggerType,
+      humanMode: normalizeSessionHumanMode(row.humanMode)
+    }),
+    loopMode: normalizeSessionLoopMode(row.loopMode),
+    status: normalizeSessionStatus(row.status),
     contextBreakdown: parseContextBreakdown(row.contextBreakdown),
     addTime: row.addTime,
     updateTime: row.updateTime
@@ -120,6 +137,7 @@ export function createSession(input: Omit<Partial<SessionDTO>, 'id'> = {}): Sess
   assertProject(projectId)
   const agentId = assertAgent(input.agentId ?? 0)
   const now = new Date().toISOString()
+  const triggerType = normalizeSessionTriggerType(input.triggerType)
   const record = {
     title: input.title || NEW_CHAT_TITLE,
     projectId,
@@ -128,6 +146,15 @@ export function createSession(input: Omit<Partial<SessionDTO>, 'id'> = {}): Sess
     modelId: input.modelId || '',
     reasoningLevel: normalizeReasoningLevel(input.reasoningLevel ?? DEFAULT_REASONING_LEVEL),
     permissionMode: normalizePermissionMode(input.permissionMode ?? DEFAULT_PERMISSION_MODE),
+    triggerType,
+    scheduleTaskId: input.scheduleTaskId ?? 0,
+    /* 会话定制在 chat 域闭环：定时任务只传触发来源，人机模式由会话创建统一收敛 */
+    humanMode: resolveSessionHumanMode({
+      triggerType,
+      humanMode: normalizeSessionHumanMode(input.humanMode ?? DEFAULT_SESSION_HUMAN_MODE)
+    }),
+    loopMode: normalizeSessionLoopMode(input.loopMode ?? DEFAULT_SESSION_LOOP_MODE),
+    status: normalizeSessionStatus(input.status),
     summary: '',
     summaryLastMessageId: 0,
     summaryUpdateTime: '',
@@ -148,7 +175,7 @@ export function updateSession(id: number, patch: Partial<SessionDTO>): SessionDT
   const db = getDb()
   const existing = id ? db.select().from(sessionTable).where(eq(sessionTable.id, id)).get() : undefined
   if (!existing) {
-    throw new Error(t('runtime.error.sessionMissing'))
+    throw new Error(t('runtime.sessionMissing'))
   }
   const record = {
     ...existing,
@@ -157,10 +184,37 @@ export function updateSession(id: number, patch: Partial<SessionDTO>): SessionDT
     modelId: patch.modelId ?? existing.modelId,
     reasoningLevel: normalizeReasoningLevel(patch.reasoningLevel ?? existing.reasoningLevel),
     permissionMode: normalizePermissionMode(patch.permissionMode ?? existing.permissionMode),
+    /* 定时任务会话固定关闭人机模式，禁止通过会话配置改回开启 */
+    humanMode:
+      existing.triggerType === 'schedule'
+        ? 'off'
+        : normalizeSessionHumanMode(patch.humanMode ?? existing.humanMode),
+    loopMode: normalizeSessionLoopMode(patch.loopMode ?? existing.loopMode),
     updateTime: new Date().toISOString()
   }
   db.update(sessionTable).set(record).where(eq(sessionTable.id, existing.id)).run()
   return toSessionDTO(record)
+}
+
+/* 写入会话状态：Loop 状态及时落库，外部统一据此感知会话进度 */
+export function updateSessionStatus(sessionId: number, status: SessionStatus): void {
+  if (!sessionId) {
+    return
+  }
+  getDb()
+    .update(sessionTable)
+    .set({ status: normalizeSessionStatus(status) })
+    .where(eq(sessionTable.id, sessionId))
+    .run()
+}
+
+/* 应用启动结算遗留状态：上一进程中断的运行 / 等待确认统一标记为失败 */
+export function settleInterruptedSessions(): void {
+  getDb()
+    .update(sessionTable)
+    .set({ status: 'failed' })
+    .where(inArray(sessionTable.status, ['running', 'waiting-confirm']))
+    .run()
 }
 
 /* 写入会话最近一次上下文分项：每轮结束调用一次；空值保留旧数据 */
@@ -268,7 +322,7 @@ export function saveSessionSummary(
     ? db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()
     : undefined
   if (!existing) {
-    throw new Error(t('runtime.error.sessionMissing'))
+    throw new Error(t('runtime.sessionMissing'))
   }
   const updateTime = new Date().toISOString()
   db.update(sessionTable)
@@ -383,7 +437,7 @@ export function listNewProjectMessages(
   return { sessions: groups, total, lastMessageTime: cursor }
 }
 
-/* 会话消息分页（诊断视图复用） */
+/* 会话消息分页（会话观测视图复用） */
 export function listSessionMessagePage(
   sessionId: number,
   limit: number,
@@ -407,13 +461,12 @@ export function listSessionMessagePage(
   return { items, total }
 }
 
-/* 追加消息输入：turnStart 标记本轮真实用户提问，source 标记运行时注入来源 */
-interface AppendMessageInput {
+/* 轮次消息输入：正文已归一化，data 为 Pi 原始消息 JSON */
+export interface TurnMessageInput {
   role: string
   content: string
   data: string
   timestamp?: number
-  turnStart?: boolean
   source?: MessageSource | null
 }
 
@@ -430,67 +483,157 @@ function statusOfData(role: string, data: string): MessageStatus | '' {
   }
 }
 
-/*
- * 追加本轮新增消息（完整历史由数据库持有；消息自带时间戳时按各自时间落库）。
- * 真实用户提问插入后取其自增 id 作为本轮 turnId，后续消息统一挂到该轮次。
- */
-export function appendMessages(sessionId: number, messages: AppendMessageInput[]): void {
-  if (!sessionId || messages.length === 0) {
-    return
+/* 消息落库时间：优先取运行时时间戳，缺失时用当前时间 */
+function addTimeOf(timestamp: number | undefined, now: string): string {
+  return typeof timestamp === 'number' && Number.isFinite(timestamp)
+    ? new Date(timestamp).toISOString()
+    : now
+}
+
+/* 事务句柄：与 getDb() 返回的 Drizzle 实例保持一致 */
+type Db = ReturnType<typeof getDb>
+type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+/* 向指定轮次写入消息（轮次 ID 固定，不切分新轮次） */
+function insertTurnMessages(
+  tx: DbTx,
+  sessionId: number,
+  turnId: number,
+  messages: TurnMessageInput[]
+): void {
+  const now = new Date().toISOString()
+  for (const message of messages) {
+    tx.insert(messageTable)
+      .values({
+        sessionId,
+        turnId,
+        role: message.role,
+        source: message.source ?? null,
+        status: statusOfData(message.role, message.data),
+        content: message.content,
+        data: message.data,
+        addTime: addTimeOf(message.timestamp, now)
+      })
+      .run()
   }
+}
+
+/*
+ * 立即落库本轮用户提问：返回轮次 ID（即该消息自增主键），
+ * 后续助手 / 工具消息统一挂到该轮次；发送后即持久化，进程异常也不会丢失提问。
+ */
+export function startTurn(sessionId: number, text: string, timestamp: number): number {
   const db = getDb()
   const now = new Date().toISOString()
-  /* 模型跑一轮可能跨越较长时间：用户提问取发送时刻，助手回复取结束时刻，均来自运行时时间戳 */
-  const addTimeOf = (timestamp: number | undefined): string =>
-    typeof timestamp === 'number' && Number.isFinite(timestamp)
-      ? new Date(timestamp).toISOString()
-      : now
-  db.transaction((tx) => {
-    let turnId = 0
-    for (const message of messages) {
-      /* 非轮次头消息必须已归属某一轮：避免静默写入 turn_id = 0 的孤儿消息 */
-      if (!message.turnStart && turnId === 0) {
-        throw new Error(t('runtime.error.messageTurnMissing'))
-      }
-      const inserted = tx
-        .insert(messageTable)
-        .values({
-          sessionId,
-          turnId: message.turnStart ? 0 : turnId,
-          role: message.role,
-          source: message.source ?? null,
-          status: statusOfData(message.role, message.data),
-          content: message.content,
-          data: message.data,
-          addTime: addTimeOf(message.timestamp)
-        })
-        .run()
-      /* 轮次头：以自增主键回填 turn_id，使该轮后续消息统一归组 */
-      if (message.turnStart) {
-        turnId = Number(inserted.lastInsertRowid)
-        tx.update(messageTable).set({ turnId }).where(eq(messageTable.id, turnId)).run()
-      }
-    }
+  const addTime = addTimeOf(timestamp, now)
+  return db.transaction((tx) => {
+    const inserted = tx
+      .insert(messageTable)
+      .values({
+        sessionId,
+        turnId: 0,
+        role: 'user',
+        source: null,
+        status: '',
+        content: text,
+        data: JSON.stringify({
+          role: 'user',
+          content: [{ type: 'text', text }],
+          timestamp
+        }),
+        addTime
+      })
+      .run()
+    const turnId = Number(inserted.lastInsertRowid)
+    tx.update(messageTable).set({ turnId }).where(eq(messageTable.id, turnId)).run()
+    return turnId
   })
 }
 
-/* 删除指定的会话消息（按消息ID），与前端渲染保持一致 */
+/*
+ * 覆盖指定轮次的助手 / 工具消息（用户提问行保持不变）。
+ * 运行时每完成一条消息回传快照，主进程据此幂等重写本轮内容：
+ * 进程异常退出时数据库始终保留最近一次完整快照。
+ */
+export function replaceTurnMessages(
+  sessionId: number,
+  turnId: number,
+  messages: TurnMessageInput[]
+): void {
+  if (!sessionId || !turnId) {
+    return
+  }
+  const db = getDb()
+  db.transaction((tx) => {
+    /* 保留轮次头（用户提问）本身，其余消息按最新快照重建 */
+    tx.delete(messageTable)
+      .where(
+        and(
+          eq(messageTable.sessionId, sessionId),
+          eq(messageTable.turnId, turnId),
+          ne(messageTable.id, turnId)
+        )
+      )
+      .run()
+    insertTurnMessages(tx, sessionId, turnId, messages)
+  })
+}
+
+/* 向指定轮次追加消息（失败 / 终止备注等） */
+export function appendTurnMessages(
+  sessionId: number,
+  turnId: number,
+  messages: TurnMessageInput[]
+): void {
+  if (!sessionId || !turnId || messages.length === 0) {
+    return
+  }
+  getDb().transaction((tx) => insertTurnMessages(tx, sessionId, turnId, messages))
+}
+
+/* 删除指定的会话消息：按轮次收敛，用户提问删除整轮，助手/工具消息只删除本轮非用户部分 */
 export function deleteMessages(sessionId: number, ids: number[]): void {
   if (!sessionId || ids.length === 0) {
     return
   }
+  const db = getDb()
+  const targets = db
+    .select({ id: messageTable.id, turnId: messageTable.turnId, role: messageTable.role })
+    .from(messageTable)
+    .where(and(eq(messageTable.sessionId, sessionId), inArray(messageTable.id, ids)))
+    .all()
+  if (targets.length === 0) {
+    return
+  }
+  /* 每轮是否需要整轮删除：命中用户提问即整轮 */
+  const turnDeletes = new Map<number, boolean>()
+  for (const target of targets) {
+    turnDeletes.set(target.turnId, Boolean(turnDeletes.get(target.turnId)) || target.role === 'user')
+  }
+  const turnRows = db
+    .select({ id: messageTable.id, turnId: messageTable.turnId, role: messageTable.role })
+    .from(messageTable)
+    .where(and(eq(messageTable.sessionId, sessionId), inArray(messageTable.turnId, [...turnDeletes.keys()])))
+    .all()
+  const deleteIds = turnRows
+    .filter((row) => {
+      const whole = turnDeletes.get(row.turnId)
+      return whole === true || (whole === false && row.role !== 'user')
+    })
+    .map((row) => row.id)
+  if (deleteIds.length === 0) {
+    return
+  }
   /* 删除范围触及摘要覆盖区：摘要已失真，清空后下一轮重新压缩 */
   const summary = getSessionSummary(sessionId)
-  if (summary.summary && ids.some((id) => id <= summary.lastMessageId)) {
+  if (summary.summary && deleteIds.some((id) => id <= summary.lastMessageId)) {
     clearSessionSummary(sessionId)
   }
-  getDb()
-    .delete(messageTable)
-    .where(and(eq(messageTable.sessionId, sessionId), inArray(messageTable.id, ids)))
+  db.delete(messageTable)
+    .where(and(eq(messageTable.sessionId, sessionId), inArray(messageTable.id, deleteIds)))
     .run()
   /* 删除消息会改变上下文构成：分项立即失效，等待下一轮重新采集 */
-  getDb()
-    .update(sessionTable)
+  db.update(sessionTable)
     .set({ contextBreakdown: '' })
     .where(eq(sessionTable.id, sessionId))
     .run()

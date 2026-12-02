@@ -1,7 +1,7 @@
 package com.xxl.ai.api.business.harness.memory;
 
 import com.xxl.ai.api.business.agent.model.entity.Agent;
-import com.xxl.ai.api.business.harness.llm.LlmChatTool;
+import com.xxl.ai.api.business.harness.model.LlmChatTool;
 import com.xxl.ai.api.business.memory.mapper.MemoryMapper;
 import com.xxl.ai.api.business.memory.model.entity.Memory;
 import com.xxl.ai.api.business.session.constant.SessionConstant;
@@ -120,7 +120,7 @@ public class MemoryTool {
 
         // 单轮流式对话聚合为完整文本（不注入工具/Advisor，不对外回调）
         LlmChatTool.ChatText chatText = llmChatTool.chat(runtime, systemPrompt, new ArrayList<>(), new ArrayList<>(),
-                userPrompt, null, null, "xxl-ai-session-memory-" + agent.getId(), null, null);
+                userPrompt, null, null, "xxl-ai-session-memory-" + agent.getId(), null, null, null);
         String content = chatText == null ? null : chatText.getContent();
         return limitLength(normalizeMarkdown(content), limit);
     }

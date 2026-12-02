@@ -2,7 +2,8 @@ package com.xxl.ai.api.business;
 
 import com.xxl.ai.api.business.agent.mapper.AgentMapper;
 import com.xxl.ai.api.business.agent.model.entity.Agent;
-import com.xxl.ai.api.business.harness.llm.LlmChatTool;
+import com.xxl.ai.api.business.harness.model.LlmChatTool;
+import com.xxl.ai.api.business.harness.runtime.RuntimeToolFactory;
 import com.xxl.ai.api.business.harness.skill.SkillToolFactory;
 import com.xxl.ai.api.business.supplier.model.SupplierRuntime;
 import com.xxl.ai.api.business.supplier.service.SupplierService;
@@ -35,6 +36,9 @@ public class AgentSkillExecutionTest {
 
     @Resource
     private SkillToolFactory skillToolFactory;
+
+    @Resource
+    private RuntimeToolFactory runtimeToolFactory;
 
     @Resource
     private LlmChatTool llmChatTool;
@@ -76,11 +80,13 @@ public class AgentSkillExecutionTest {
 
         // 1. 组装技能与沙箱执行工具
         List<Object> tools = new ArrayList<>();
-        Object skillTool = skillToolFactory.buildTool(agent);
-        if (skillTool != null) {
-            tools.add(skillTool);
+        SkillToolFactory.SkillToolSet skillToolSet = skillToolFactory.build(agent);
+        if (skillToolSet.tool() != null) {
+            tools.add(skillToolSet.tool());
         }
-        tools.addAll(skillToolFactory.buildExecutorTools(agent, skillToolFactory.newShellTracker(agent.getId())));
+        tools.addAll(runtimeToolFactory.buildExecutorTools(agent, "test",
+                runtimeToolFactory.newShellTracker(agent.getSpaceId(), agent.getId(), "test"),
+                skillToolSet.directories()));
         logger.info("成功为 Agent 7 装配工具数: {}", tools.size());
 
         // 2. 准备沙箱生成的目标文件路径
@@ -139,11 +145,13 @@ public class AgentSkillExecutionTest {
         Assertions.assertNotNull(agent);
 
         List<Object> tools = new ArrayList<>();
-        Object skillTool = skillToolFactory.buildTool(agent);
-        if (skillTool != null) {
-            tools.add(skillTool);
+        SkillToolFactory.SkillToolSet skillToolSet = skillToolFactory.build(agent);
+        if (skillToolSet.tool() != null) {
+            tools.add(skillToolSet.tool());
         }
-        tools.addAll(skillToolFactory.buildExecutorTools(agent, skillToolFactory.newShellTracker(agent.getId())));
+        tools.addAll(runtimeToolFactory.buildExecutorTools(agent, "test",
+                runtimeToolFactory.newShellTracker(agent.getSpaceId(), agent.getId(), "test"),
+                skillToolSet.directories()));
 
         logger.info("=== 装配的工具对象列表 (共 {} 个组件) ===", tools.size());
         for (int i = 0; i < tools.size(); i++) {

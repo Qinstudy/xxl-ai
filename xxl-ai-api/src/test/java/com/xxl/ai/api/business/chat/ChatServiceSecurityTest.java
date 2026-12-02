@@ -2,7 +2,7 @@ package com.xxl.ai.api.business.chat;
 
 import com.xxl.ai.api.business.agent.mapper.AgentMapper;
 import com.xxl.ai.api.business.chat.service.impl.ChatServiceImpl;
-import com.xxl.ai.api.business.harness.chat.ChatStreamTool;
+import com.xxl.ai.api.business.harness.loop.ChatStreamTool;
 import com.xxl.ai.api.business.session.mapper.SessionMapper;
 import com.xxl.ai.api.business.session.mapper.SessionMsgMapper;
 import com.xxl.ai.api.business.session.model.entity.Session;

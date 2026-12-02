@@ -69,6 +69,16 @@ public interface SessionService {
      */
     Session requireVisitorSession(long sessionId, String visitorId);
 
+    /**
+     * 删除单条消息（公开访问，校验访客归属）：删除用户提问时连带其后的助手回复
+     */
+    Response<String> deleteMsg(long sessionId, String visitorId, List<Long> ids);
+
+    @Deprecated
+    default Response<String> deleteMsg(long sessionId, List<Long> ids) {
+        return deleteMsg(sessionId, null, ids);
+    }
+
     // ==================== 管理端 ====================
 
     /**

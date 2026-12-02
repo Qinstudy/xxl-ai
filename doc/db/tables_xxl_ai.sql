@@ -160,6 +160,7 @@ CREATE TABLE IF NOT EXISTS `xxl_ai_agent` (
     `kb_ids`              VARCHAR(500)    NULL DEFAULT NULL     COMMENT '知识库ID集合(逗号分隔)',
     `mcp_ids`             VARCHAR(500)    NULL DEFAULT NULL     COMMENT 'MCP ID集合(逗号分隔)',
     `skill_ids`           VARCHAR(500)    NULL DEFAULT NULL     COMMENT 'Skill ID集合(逗号分隔)',
+    `tool_types`          VARCHAR(200)    NOT NULL DEFAULT 'fs,shell' COMMENT '内置工具类型集合(逗号分隔，如 fs,shell)',
     `sub_agent_ids`       VARCHAR(500)    NULL DEFAULT NULL     COMMENT '关联SubAgent ID集合(逗号分隔，最多5个)',
     `auto_decompose_status` TINYINT       NOT NULL DEFAULT 0    COMMENT '自主拆解子Agent：0-关闭、1-开启',
     `memory_status`       TINYINT         NOT NULL DEFAULT 0    COMMENT '记忆开关：0-关闭、1-开启',
@@ -187,6 +188,15 @@ CREATE TABLE IF NOT EXISTS `xxl_ai_session` (
     KEY `i_agent_visitor` (`agent_id`, `visitor_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Agent对话表';
 
+-- 10.1、访客表
+CREATE TABLE IF NOT EXISTS `xxl_ai_visitor` (
+    `id`            BIGINT          NOT NULL            AUTO_INCREMENT,
+    `visitor_id`    VARCHAR(64)     NOT NULL            COMMENT '访客标识',
+    `add_time`      DATETIME        NOT NULL            COMMENT '首次访问时间',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `i_visitor_id` (`visitor_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='访客表';
+
 -- 11、Agent 消息表
 CREATE TABLE IF NOT EXISTS `xxl_ai_session_msg` (
     `id`            BIGINT          NOT NULL            AUTO_INCREMENT,
@@ -194,8 +204,11 @@ CREATE TABLE IF NOT EXISTS `xxl_ai_session_msg` (
     `role`          VARCHAR(10)     NOT NULL            COMMENT '角色：user/assistant',
     `reasoning`     TEXT            NULL DEFAULT NULL   COMMENT '思考过程（推理模型 reasoning_content）',
     `content`       TEXT            NOT NULL            COMMENT '消息内容',
-    `ext_json`      MEDIUMTEXT      NULL DEFAULT NULL   COMMENT '扩展信息(JSON：runMeta/tokenUsage/references/toolTraces/spans/logs)',
-    `status`        TINYINT         NOT NULL DEFAULT 1  COMMENT '状态：0-生成中、1-完成、2-失败（助手消息ID复用为结果流标识）',
+    `turn_parts`    LONGTEXT        NULL DEFAULT NULL   COMMENT '本轮执行过程片段（JSON：思考/工具/正文，按发生顺序）',
+    `turn_usage`    LONGTEXT        NULL DEFAULT NULL   COMMENT '本轮 Token 用量（JSON：input/output/totalTokens/cacheRead/cacheWrite）',
+    `turn_steps`    INT             NOT NULL DEFAULT 0  COMMENT '本轮模型响应次数',
+    `ext_json`      MEDIUMTEXT      NULL DEFAULT NULL   COMMENT '扩展信息(JSON：runMeta/tokenUsage/references/toolTraces/spans/logs/artifacts)',
+    `status`        TINYINT         NOT NULL DEFAULT 1  COMMENT '状态：0-生成中、1-完成、2-失败、3-中断、4-截断（助手消息ID复用为结果流标识）',
     `add_time`      DATETIME        NOT NULL            COMMENT '新增时间',
     `update_time`   DATETIME        NOT NULL            COMMENT '更新时间',
     PRIMARY KEY (`id`),
@@ -369,23 +382,24 @@ SELECT 2, `id`, NOW(), NOW() FROM `xxl_ai_space` WHERE `code` = 'default';
 -- 4、预设供应商（admin 在页面可随时修改 BaseURL/Key；OpenCodeGo 配置请求Header：x-opencode-session 会话头 {session} 占位替换）
 INSERT INTO `xxl_ai_supplier` (`id`,`space_id`, `name`, `base_url`, `api_key`, `headers`, `status`, `remark`, `add_time`, `update_time`)
 VALUES
-    (1, 1, 'OpenCodeGo', 'https://opencode.ai/zen/go/v1', '', '{"x-opencode-session":"{session}"}', 0, 'OpenCode Go模型', NOW(), NOW()),
-    (2, 1, 'Ollama', 'http://127.0.0.1:11434', '', null, 0, 'Ollama 模型', NOW(), NOW()),
-    (3, 1, 'Deepseek', 'https://api.deepseek.com', '', null,0, 'Deepseek 模型', NOW(), NOW()),
-    (4, 1, '智谱GLM', 'https://open.bigmodel.cn/api/paas/v4', '', null, 0, '智谱 模型', NOW(), NOW());
+    (1, 1, 'OpenRouter', 'https://openrouter.ai/api/v1', '', null, 0, 'OpenRouter 聚合模型', NOW(), NOW()),
+    (2, 1, 'OpenCodeGo', 'https://opencode.ai/zen/go/v1', '', '{"x-opencode-session":"{session}"}', 0, 'OpenCode Go模型', NOW(), NOW()),
+    (3, 1, 'Ollama', 'http://127.0.0.1:11434', '', null, 0, 'Ollama 模型', NOW(), NOW()),
+    (4, 1, 'Deepseek', 'https://api.deepseek.com', '', null,0, 'Deepseek 模型', NOW(), NOW()),
+    (5, 1, '阿里云百炼', 'https://dashscope.aliyuncs.com/compatible-mode/v1', '', null, 0, '阿里云百炼（通义千问）模型', NOW(), NOW()),
+    (6, 1, '火山方舟', 'https://ark.cn-beijing.volces.com/api/v3', '', null, 0, '火山方舟（豆包）模型', NOW(), NOW()),
+    (7, 1, '硅基流动', 'https://api.siliconflow.cn/v1', '', null, 0, '硅基流动（SiliconFlow）模型', NOW(), NOW()),
+    (8, 1, '智谱GLM', 'https://open.bigmodel.cn/api/paas/v4', '', null, 0, '智谱 模型', NOW(), NOW()),
+    (9, 1, '月之暗面Kimi', 'https://api.moonshot.cn/v1', '', null, 0, 'Moonshot Kimi 模型（国际站使用 api.moonshot.ai）', NOW(), NOW());
 
--- 5、预设供应商模型
+-- 5、预设供应商模型（OpenRouter / OpenCodeGo 预置对话模型，Ollama 预置本地对话与嵌入模型，其余供应商模型由用户在页面拉取或手动添加）
 INSERT INTO `xxl_ai_supplier_model` (`id`, `supplier_id`, `name`, `model`, `type`, `status`, `add_time`, `update_time`)
 VALUES
-    (1, 1, 'deepseek v4.1 flash', 'deepseek-v4.1-flash', 0, 0, NOW(), NOW()),
-    (2, 1, 'glm 5.3', 'glm-5.3', 0, 0, NOW(), NOW()),
-    (3, 2, 'Qwen3.5-0.8B', 'qwen3.5:0.8b', 0, 0, NOW(), NOW()),
-    (4, 2, 'Qwen3.5-4B', 'qwen3.5:4b', 0, 0, NOW(), NOW()),
-    (5, 2, 'Qwen-Embedding-0.8B', 'qwen3-embedding:0.6b', 1, 0, NOW(), NOW()),
-    (6, 3, 'deepseek v4.1 flash', 'deepseek-v4.1-flash', 0, 0, NOW(), NOW()),
-    (7, 3, 'deepseek v4 pro', 'deepseek-v4-pro', 0, 0, NOW(), NOW()),
-    (8, 4, 'glm 5.3 flash', 'glm-5.3-flash', 0, 0, NOW(), NOW()),
-    (9, 4, 'glm 5.3', 'glm-5.3', 0, 0, NOW(), NOW());
+    (1, 2, 'deepseek v4.1 flash', 'deepseek-v4.1-flash', 0, 0, NOW(), NOW()),
+    (2, 2, 'glm 5.3', 'glm-5.3', 0, 0, NOW(), NOW()),
+    (3, 3, 'Qwen3.5-0.8B', 'qwen3.5:0.8b', 0, 0, NOW(), NOW()),
+    (4, 3, 'Qwen3.5-4B', 'qwen3.5:4b', 0, 0, NOW(), NOW()),
+    (5, 3, 'Qwen-Embedding-0.6B', 'qwen3-embedding:0.6b', 1, 0, NOW(), NOW());
 
 -- 6、预设 MCP 服务（内置 Java 远程示例 + 社区本地 stdio，作为「连接测试」联调用例）
 INSERT INTO `xxl_ai_mcp` (`space_id`, `name`, `type`, `url`, `headers`, `config`, `status`, `remark`, `add_time`, `update_time`)
@@ -428,7 +442,7 @@ VALUES
 -- 8、预设知识库与知识文档（RAG 测试数据：《三体》主题，嵌入模型使用本地 Ollama qwen3-embedding，开箱即可向量化/检索）
 INSERT INTO `xxl_ai_knowledge_base` (`id`, `space_id`, `name`, `description`, `embed_supplier_id`, `embed_model_id`, `chunk_size`, `chunk_overlap`, `top_k`, `similarity_threshold`, `status`, `add_time`, `update_time`)
 VALUES
-    (1, 1, '三体知识库', '刘慈欣《三体》系列知识库：主要人物、核心设定、关键情节，作为 RAG 知识问答联调用例', 2, 5, 500, 50, 5, 0.40, 0, NOW(), NOW());
+    (1, 1, '三体知识库', '刘慈欣《三体》系列知识库：主要人物、核心设定、关键情节，作为 RAG 知识问答联调用例', 3, 5, 500, 50, 5, 0.40, 0, NOW(), NOW());
 
 INSERT INTO `xxl_ai_knowledge_doc` (`id`, `space_id`, `base_id`, `name`, `content`, `chunk_count`, `status`, `add_time`, `update_time`)
 VALUES
@@ -489,19 +503,19 @@ VALUES
 INSERT INTO `xxl_ai_agent` (id, space_id, name, intro, model_supplier_id, model_id, system_prompt, kb_ids, mcp_ids, skill_ids, memory_status, publish_status, uuid, add_time, update_time)
 VALUES
     -- 基础示例：绑定知识库=1 三体知识库，便于 RAG 知识问答联调（默认开启长期记忆）
-    (1, 1, 'Hi Agent', '你的专属个人助理、思路接力伙伴！', 1, 1,
+    (1, 1, 'Hi Agent', '你的专属个人助理、思路接力伙伴！', 2, 1,
      '你叫Jason，是用户的专属个人助理。请根据用户的提问，结合知识库内容与自身知识，给出简明、准确、专业的回答。人格特征：耐心、细致、善于总结。请尽量使用中文回答，必要时可使用英文术语。',
      null, '2,3', null, 1, 1, '40bd05136fc34d11b88e1e401d26f50e', NOW(), NOW()),
-    -- RAG 示例：绑定知识库=1，回答仅依据检索内容（模型：Deepseek / DeepSeek V4 Pro）
-    (2, 1, '三体知识问答Agent', '基于《三体》知识库的 RAG 问答助手，回答仅依据知识库内容', 1, 1,
+    -- RAG 示例：绑定知识库=1，回答仅依据检索内容（模型：OpenCodeGo / deepseek v4.1 flash）
+    (2, 1, '三体知识问答Agent', '基于《三体》知识库的 RAG 问答助手，回答仅依据知识库内容', 2, 1,
      '你是《三体》知识问答助手。请仅依据检索到的知识库内容回答用户问题，优先引用原著中的人物、设定与情节；知识库中没有的信息如实说明，不要编造。',
      '1', null, null, 0, 0, NULL, NOW(), NOW()),
-    -- Skill 示例：绑定 sql-optimizer 技能 + 示例 MCP 工具（模型：智谱GLM / GLM-5.3）
-    (3, 1, 'SQL优化Agent', '基于 sql-optimizer Skill 的 SQL 诊断与优化建议助手', 1, 1,
+    -- Skill 示例：绑定 sql-optimizer 技能 + 示例 MCP 工具（模型：OpenCodeGo / deepseek v4.1 flash）
+    (3, 1, 'SQL优化Agent', '基于 sql-optimizer Skill 的 SQL 诊断与优化建议助手', 2, 1,
      '你是资深数据库性能优化专家。收到 SQL 后，先获取其表结构与 EXPLAIN 执行计划，再结合 sql-optimizer 技能的分析方法定位全表扫描、索引失效、深分页等问题，按优先级输出可落地的索引与 SQL 改写建议。',
      null, null, '1', 0, 0, NULL, NOW(), NOW()),
-    -- MCP 示例：绑定 Fetch 网页抓取 MCP（模型：Deepseek / DeepSeek V4 Flash）
-    (4, 1, '网页总结Agent', '基于 Fetch MCP 抓取网页正文并提炼要点', 1, 1,
+    -- MCP 示例：绑定 Fetch 网页抓取 MCP（模型：OpenCodeGo / deepseek v4.1 flash）
+    (4, 1, '网页总结Agent', '基于 Fetch MCP 抓取网页正文并提炼要点', 2, 1,
      '你是网页内容总结助手。根据用户提供的 URL，调用网页抓取工具获取正文，提炼核心要点与结论，输出结构清晰的中文摘要，并附上原文链接。',
      null, '2', null, 0, 0, NULL, NOW(), NOW());
 

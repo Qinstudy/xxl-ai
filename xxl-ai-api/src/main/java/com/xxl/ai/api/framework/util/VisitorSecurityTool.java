@@ -135,6 +135,18 @@ public class VisitorSecurityTool {
     }
 
     /**
+     * 仅用于服务端签发全新 visitorId 后写入响应头与防篡改签名
+     */
+    public void issueIdentity(HttpServletResponse response, String visitorId) {
+        if (response == null || StringTool.isBlank(visitorId)) {
+            return;
+        }
+        String trimmed = visitorId.trim();
+        response.setHeader(HEADER_VISITOR_ID, trimmed);
+        response.setHeader(HEADER_VISITOR_TOKEN, sign(trimmed));
+    }
+
+    /**
      * 仅用于 /chat/load 公开握手初始化：
      * 已持有匹配且有效 Token 时沿用原 visitorId 并刷新签名；
      * 未携带或验签失败时，忽略客户端传入的不可信 visitorId，由服务端重新签发全新 UUID 与对应签名（阻断冒用他人 visitorId 骗签）

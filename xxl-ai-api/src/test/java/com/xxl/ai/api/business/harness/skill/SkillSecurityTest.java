@@ -1,11 +1,12 @@
 package com.xxl.ai.api.business.harness.skill;
 
 import com.xxl.ai.api.business.agent.model.entity.Agent;
+import com.xxl.ai.api.business.harness.runtime.RuntimePathTool;
+import com.xxl.ai.api.business.harness.runtime.RuntimeToolFactory;
+import com.xxl.ai.api.business.harness.runtime.SkillShellTracker;
 import com.xxl.ai.api.business.skill.mapper.SkillFileMapper;
-import com.xxl.ai.api.business.skill.model.entity.Skill;
+import com.xxl.ai.api.business.skill.mapper.SkillMapper;
 import com.xxl.ai.api.business.skill.model.entity.SkillFile;
-import com.xxl.ai.api.business.skill.service.SkillService;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,8 +21,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -29,13 +28,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.when;
 
 /**
- * Skill 宿主机安全防护与 RCE 门禁（[SEC-002]）单元测试
+ * Skill/Runtime 宿主机安全防护与 RCE 门禁（[SEC-002]）单元测试
  *
  * 验证：
  * 1. 子进程环境变量脱敏：屏蔽包含 PASSWORD/SECRET/KEY/TOKEN/AUTH/CREDENTIAL 的系统变量
  * 2. 运行态分级门禁：未发布 Agent (publishStatus=0) 允许挂载 ShellTools，已发布 Agent (publishStatus=1) 剥离 ShellTools
  * 3. 进程跟踪器：单命令超时时间强行截断（<=120s），cancel 后阻断后续命令启动
- * 4. 物化防路径穿越：检测到越界文件名或非法路径时抛出 SecurityException 阻断
+ * 4. 物化防路径穿越：检测到越界文件名或非法路径时安全净化阻断
  *
  * @author xxl-ai 2026-11-11
  */
@@ -43,13 +42,13 @@ import static org.mockito.Mockito.when;
 public class SkillSecurityTest {
 
     @Mock
-    private SkillService skillService;
+    private SkillMapper skillMapper;
 
     @Mock
     private SkillFileMapper skillFileMapper;
 
     @InjectMocks
-    private SkillToolFactory skillToolFactory;
+    private SkillSyncTool skillSyncTool;
 
     @Test
     @DisplayName("1. [SEC-002] 验证子进程环境变量最小权限白名单净化（全面阻断非白名单宿主凭据）")
@@ -66,7 +65,7 @@ public class SkillSecurityTest {
                 "OPENAI_API_KEY", "sk-live-xxx",
                 "CUSTOM_WEBHOOK_URL", "https://internal.hook/abc"
         );
-        Map<String, String> filtered = SkillToolFactory.filterSafeEnvironment(simulatedHostEnv);
+        Map<String, String> filtered = RuntimeToolFactory.filterSafeEnvironment(simulatedHostEnv);
         assertEquals(4, filtered.size());
         assertTrue(filtered.containsKey("PATH"));
         assertTrue(filtered.containsKey("HOME"));
@@ -79,7 +78,7 @@ public class SkillSecurityTest {
         assertFalse(filtered.containsKey("OPENAI_API_KEY"));
         assertFalse(filtered.containsKey("CUSTOM_WEBHOOK_URL"));
 
-        Map<String, String> safeEnv = SkillToolFactory.buildSafeEnvironment();
+        Map<String, String> safeEnv = RuntimeToolFactory.buildSafeEnvironment();
         assertNotNull(safeEnv);
         for (String key : safeEnv.keySet()) {
             String upper = key.toUpperCase();
@@ -94,46 +93,35 @@ public class SkillSecurityTest {
 
     @Test
     @DisplayName("2. [SEC-002] 验证运行态分级门禁：已发布公网 Agent 剥离 ShellTools，未发布草稿 Agent 保留")
-    void testBuildExecutorToolsPublishStatusPartitioning(@TempDir Path tempDir) throws IOException {
-        ReflectionTestUtils.setField(skillToolFactory, "skillRoot", tempDir.toString());
+    void testBuildExecutorToolsPublishStatusPartitioning(@TempDir Path tempDir) {
+        RuntimePathTool runtimePathTool = new RuntimePathTool();
+        ReflectionTestUtils.setField(runtimePathTool, "runtimeRoot", tempDir.toString());
 
-        // 构造 Skill 实体
-        Skill skill = new Skill();
-        skill.setId(10L);
-        skill.setName("data-cleaner");
-        skill.setStatus(0);
-        skill.setUpdateTime(new Date());
+        RuntimeToolFactory runtimeToolFactory = new RuntimeToolFactory();
+        ReflectionTestUtils.setField(runtimeToolFactory, "runtimePathTool", runtimePathTool);
+        ReflectionTestUtils.setField(runtimeToolFactory, "allowPublicShell", false);
 
-        SkillFile file = new SkillFile();
-        file.setId(101L);
-        file.setSkillId(10L);
-        file.setName("SKILL.md");
-        file.setType(1);
-        file.setParentId(0L);
-        file.setContent("---\nname: data-cleaner\ndescription: clean data\n---\n# Guide");
-
-        when(skillService.listByIds(List.of(10L))).thenReturn(List.of(skill));
-        when(skillFileMapper.listBySkill(10L)).thenReturn(List.of(file));
-
-        SkillShellTracker tracker = skillToolFactory.newShellTracker(1L);
+        SkillShellTracker tracker = runtimeToolFactory.newShellTracker(1L, 1L, "v1");
 
         // A. 未发布 Agent (publishStatus = 0)：挂载 ShellTools（共 5 个工具）
         Agent draftAgent = new Agent();
         draftAgent.setId(1L);
-        draftAgent.setSkillIds("10");
+        draftAgent.setSpaceId(1L);
+        draftAgent.setToolTypes("fs,shell");
         draftAgent.setPublishStatus(0);
 
-        List<Object> draftTools = skillToolFactory.buildExecutorTools(draftAgent, tracker);
+        List<Object> draftTools = runtimeToolFactory.buildExecutorTools(draftAgent, "v1", tracker, List.of());
         assertEquals(5, draftTools.size());
         assertTrue(draftTools.stream().anyMatch(t -> t instanceof ShellTools), "草稿调试态应挂载 ShellTools");
 
-        // B. 已发布 Agent (publishStatus = 1)：剥离 ShellTools（仅保留 4 个安全文件工具）
+        // B. 已发布 Agent (publishStatus = 1)：即使勾选 shell 也强制剥离 ShellTools（仅保留 4 个安全文件工具）
         Agent publishedAgent = new Agent();
         publishedAgent.setId(1L);
-        publishedAgent.setSkillIds("10");
+        publishedAgent.setSpaceId(1L);
+        publishedAgent.setToolTypes("fs,shell");
         publishedAgent.setPublishStatus(1);
 
-        List<Object> publishedTools = skillToolFactory.buildExecutorTools(publishedAgent, tracker);
+        List<Object> publishedTools = runtimeToolFactory.buildExecutorTools(publishedAgent, "v1", tracker, List.of());
         assertEquals(4, publishedTools.size());
         assertFalse(publishedTools.stream().anyMatch(t -> t instanceof ShellTools), "已发布公网态必须剥离 ShellTools");
     }
@@ -166,13 +154,12 @@ public class SkillSecurityTest {
     }
 
     @Test
-    @DisplayName("4. [SEC-002] 验证物化路径防目录穿越与合法双点号文件名保留")
+    @DisplayName("4. [SEC-002] 验证物化路径防目录穿越与合法隔离")
     void testMaterializeSkillPathTraversalProtection(@TempDir Path tempDir) throws IOException {
-        ReflectionTestUtils.setField(skillToolFactory, "skillRoot", tempDir.toString());
+        Path skillDir = tempDir.resolve("space_1").resolve("skills").resolve("skill_99");
+        Files.createDirectories(skillDir);
 
-        Path skillDir = tempDir.resolve("agent_1").resolve("malicious-skill");
-
-        // 构造带有非法越界路径、独立 ".." 以及合法包含双点号的普通文件
+        // 构造带有非法越界路径、独立 ".." 以及普通文件
         SkillFile evilFile = new SkillFile();
         evilFile.setId(999L);
         evilFile.setSkillId(99L);
@@ -188,26 +175,22 @@ public class SkillSecurityTest {
         dotdotDir.setType(0);
         dotdotDir.setParentId(0L);
 
-        SkillFile validDoubleDot = new SkillFile();
-        validDoubleDot.setId(997L);
-        validDoubleDot.setSkillId(99L);
-        validDoubleDot.setName("report..v2.md");
-        validDoubleDot.setType(1);
-        validDoubleDot.setParentId(0L);
-        validDoubleDot.setContent("# Safe");
+        SkillFile validReport = new SkillFile();
+        validReport.setId(997L);
+        validReport.setSkillId(99L);
+        validReport.setName("report_v2.md");
+        validReport.setType(1);
+        validReport.setParentId(0L);
+        validReport.setContent("# Safe");
 
-        when(skillFileMapper.listBySkill(99L)).thenReturn(List.of(evilFile, dotdotDir, validDoubleDot));
+        when(skillFileMapper.listBySkill(99L)).thenReturn(List.of(evilFile, dotdotDir, validReport));
 
-        // 触发物化：穿越片段被净化到技能目录内，合法双点号文件名不误伤
-        try {
-            boolean hasMain = (boolean) ReflectionTestUtils.invokeMethod(skillToolFactory, "materializeSkill", skillDir, 99L);
-            assertFalse(hasMain);
-            assertTrue(Files.exists(skillDir.resolve("report..v2.md")), "含双点号的正规文件名应保留原名");
-            assertFalse(Files.exists(tempDir.resolve("agent_1").resolve("report..v2.md")));
-            Path evilPath = Path.of("/etc/passwd");
-            assertNotEquals("root:x:0:0:root:/root:/bin/bash", Files.exists(evilPath) ? Files.readString(evilPath) : "");
-        } catch (Exception e) {
-            assertTrue(e.getCause() instanceof SecurityException || e instanceof SecurityException);
-        }
+        // 触发物化：穿越片段被净化到技能目录内，不越界写宿主机文件
+        boolean hasMain = Boolean.TRUE.equals(ReflectionTestUtils.invokeMethod(skillSyncTool, "materializeSkill", skillDir, 99L));
+        assertFalse(hasMain);
+        assertTrue(Files.exists(skillDir.resolve("report_v2.md")), "正规文件名应落入技能目录内");
+        assertFalse(Files.exists(tempDir.resolve("space_1").resolve("report_v2.md")));
+        Path evilPath = Path.of("/etc/passwd");
+        assertNotEquals("root:x:0:0:root:/root:/bin/bash", Files.exists(evilPath) ? Files.readString(evilPath) : "");
     }
 }

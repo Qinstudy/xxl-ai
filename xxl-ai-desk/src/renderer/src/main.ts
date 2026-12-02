@@ -5,17 +5,19 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import {
+  AlarmClock,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  Brush,
   CaretRight,
   ChatDotRound,
   ChatLineRound,
   Check,
   CircleCheck,
+  CircleCheckFilled,
   CircleClose,
+  CircleCloseFilled,
   Clock,
   Close,
   Coin,
@@ -33,7 +35,6 @@ import {
   Folder,
   FolderAdd,
   FolderOpened,
-  FullScreen,
   Grid,
   HomeFilled,
   InfoFilled,
@@ -43,28 +44,32 @@ import {
   Minus,
   Monitor,
   MoreFilled,
+  Mute,
   Notebook,
   Operation,
-  PictureRounded,
   Plus,
   Promotion,
   QuestionFilled,
   Reading,
   Refresh,
+  RefreshRight,
   Search,
   SetUp,
   ShoppingCartFull,
   ShoppingTrolley,
   Setting,
+  Suitcase,
   Timer,
   Tools,
   TopRight,
   Unlock,
   UploadFilled,
   User,
+  UserFilled,
   VideoPause,
   View,
-  WarningFilled
+  WarningFilled,
+  ZoomIn
 } from '@element-plus/icons-vue'
 import 'element-plus/dist/index.css'
 import 'element-plus/theme-chalk/dark/css-vars.css'
@@ -72,26 +77,28 @@ import 'katex/dist/katex.min.css'
 import App from '@renderer/App.vue'
 import router from '@renderer/shell/router'
 import '@renderer/shell/appSettings'
-import { api } from '@common/renderer/api'
+import { api } from '@modules/common/renderer/api'
 import { i18n } from '@renderer/shell/i18n'
-import '@common/renderer/styles/index.scss'
+import '@modules/common/renderer/styles/index.scss'
 
 /* 渲染进程入口 */
 const app = createApp(App)
 
 /* 按需注册图标（避免全量引入整套图标，减小打包体积） */
 const icons = {
+  AlarmClock,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  Brush,
   CaretRight,
   ChatDotRound,
   ChatLineRound,
   Check,
   CircleCheck,
+  CircleCheckFilled,
   CircleClose,
+  CircleCloseFilled,
   Clock,
   Close,
   Coin,
@@ -109,7 +116,6 @@ const icons = {
   Folder,
   FolderAdd,
   FolderOpened,
-  FullScreen,
   Grid,
   HomeFilled,
   InfoFilled,
@@ -119,28 +125,32 @@ const icons = {
   Minus,
   Monitor,
   MoreFilled,
+  Mute,
   Notebook,
   Operation,
-  PictureRounded,
   Plus,
   Promotion,
   QuestionFilled,
   Reading,
   Refresh,
+  RefreshRight,
   Search,
   SetUp,
   ShoppingCartFull,
   ShoppingTrolley,
   Setting,
+  Suitcase,
   Timer,
   Tools,
   TopRight,
   Unlock,
   UploadFilled,
   User,
+  UserFilled,
   VideoPause,
   View,
-  WarningFilled
+  WarningFilled,
+  ZoomIn
 }
 for (const [name, component] of Object.entries(icons)) {
   app.component(name, component)

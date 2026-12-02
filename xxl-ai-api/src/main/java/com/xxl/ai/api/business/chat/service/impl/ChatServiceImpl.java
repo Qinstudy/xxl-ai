@@ -3,7 +3,7 @@ package com.xxl.ai.api.business.chat.service.impl;
 import com.xxl.ai.api.business.agent.mapper.AgentMapper;
 import com.xxl.ai.api.business.agent.model.entity.Agent;
 import com.xxl.ai.api.business.chat.service.ChatService;
-import com.xxl.ai.api.business.harness.chat.ChatStreamTool;
+import com.xxl.ai.api.business.harness.loop.ChatStreamTool;
 import com.xxl.ai.api.business.session.mapper.SessionMapper;
 import com.xxl.ai.api.business.session.mapper.SessionMsgMapper;
 import com.xxl.ai.api.business.session.model.dto.ArtifactDownloadDTO;
@@ -168,7 +168,11 @@ public class ChatServiceImpl implements ChatService {
                 || !visitorId.trim().equals(session.getVisitorId())) {
             return Response.ofFail("无权操作该会话");
         }
-        chatStreamTool.cancel(sessionId);
+        boolean cancelled = chatStreamTool.cancel(sessionId);
+        // 本节点无进行中生成（worker 重启/任务丢失/已卡死）：把残留的生成中消息结算为中断，避免永远运行中
+        if (!cancelled) {
+            chatStreamTool.settle(sessionId);
+        }
         return Response.ofSuccess();
     }
 

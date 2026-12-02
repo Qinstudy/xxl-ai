@@ -7,10 +7,11 @@ import { NAV_SECTIONS } from '@renderer/shell/config/nav'
 
 /* 扩展中心子页组件映射：路由项由导航配置统一生成，新增子页只改 nav + 此映射 */
 const PLUGIN_PAGES: Record<string, () => Promise<{ default: Component }>> = {
-  mcp: () => import('@modules/mcp/renderer/pages/index.vue'),
-  skill: () => import('@modules/skill/renderer/pages/index.vue'),
-  builtin: () => import('@modules/plugin/renderer/builtin/pages/index.vue'),
-  agent: () => import('@modules/agent/renderer/pages/agents/index.vue')
+  mcp: () => import('@modules/plugin/mcp/renderer/pages/index.vue'),
+  skill: () => import('@modules/plugin/skill/renderer/pages/index.vue'),
+  builtin: () => import('@modules/plugin/tool/renderer/pages/index.vue'),
+  projects: () => import('@modules/plugin/project/renderer/pages/index.vue'),
+  agent: () => import('@modules/plugin/agent/renderer/pages/agents/index.vue')
 }
 
 /* 桌面端使用 hash 路由，兼容 file:// 加载 */
@@ -23,9 +24,28 @@ const router = createRouter({
       component: () => import('@modules/chat/renderer/pages/index.vue')
     },
     {
+      path: '/schedule',
+      redirect: '/schedule/tasks'
+    },
+    {
+      path: '/schedule/tasks',
+      name: 'schedule-tasks',
+      component: () => import('@modules/schedule/renderer/pages/tasks.vue')
+    },
+    {
+      path: '/schedule/logs',
+      name: 'schedule-logs',
+      component: () => import('@modules/schedule/renderer/pages/logs.vue')
+    },
+    {
+      path: '/schedule/dispatch',
+      name: 'schedule-dispatch',
+      component: () => import('@modules/schedule/renderer/pages/dispatch.vue')
+    },
+    {
       path: '/settings',
       name: 'settings',
-      component: () => import('@modules/settings/renderer/pages/index.vue')
+      component: () => import('@modules/settings/settings/renderer/pages/index.vue')
     },
     {
       path: '/apps',
@@ -34,21 +54,26 @@ const router = createRouter({
     {
       path: '/apps/installed',
       name: 'apps-installed',
-      component: () => import('@modules/appCenter/renderer/pages/installed.vue')
+      component: () => import('@modules/appCenter/appCenter/renderer/pages/installed.vue')
     },
     {
       path: '/apps/market',
       name: 'apps-market',
-      component: () => import('@modules/appCenter/renderer/pages/market.vue')
+      component: () => import('@modules/appCenter/appCenter/renderer/pages/market.vue')
     },
     {
       path: '/apps/note',
       name: 'apps-note',
-      component: () => import('@modules/apps/note/renderer/pages/index.vue')
+      component: () => import('@modules/appCenter/apps/note/renderer/pages/index.vue')
+    },
+    {
+      path: '/apps/toolbox',
+      name: 'apps-toolbox',
+      component: () => import('@modules/appCenter/apps/toolbox/renderer/pages/index.vue')
     },
     {
       path: '/plugin',
-      component: () => import('@modules/plugin/renderer/pages/index.vue'),
+      component: () => import('@modules/plugin/plugin/renderer/pages/index.vue'),
       redirect: NAV_SECTIONS.plugin.entryPath,
       children: NAV_SECTIONS.plugin.items
         .filter((item) => item.path && PLUGIN_PAGES[item.key])

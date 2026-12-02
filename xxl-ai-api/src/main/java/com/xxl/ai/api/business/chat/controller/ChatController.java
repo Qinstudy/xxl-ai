@@ -5,6 +5,7 @@ import com.xxl.ai.api.business.chat.model.dto.ChatSendDTO;
 import com.xxl.ai.api.business.chat.service.ChatService;
 import com.xxl.ai.api.business.session.model.dto.ArtifactDownloadDTO;
 import com.xxl.ai.api.business.session.model.dto.ArtifactPreviewDTO;
+import com.xxl.ai.api.business.session.service.VisitorService;
 import com.xxl.ai.api.framework.util.VisitorSecurityTool;
 import com.xxl.sso.core.annotation.XxlSso;
 import com.xxl.tool.json.GsonTool;
@@ -39,6 +40,8 @@ public class ChatController {
     private ChatService chatService;
     @Resource
     private VisitorSecurityTool visitorSecurityTool;
+    @Resource
+    private VisitorService visitorService;
 
     /**
      * Load Agent 基础信息（公开握手入口：已携带有效 Token 时刷新；否则忽略不可信 visitorId 并由服务端签发全新标识与签名）
@@ -51,7 +54,8 @@ public class ChatController {
                                 @RequestParam(value = "visitorId", required = false) String visitorId) {
         Response<Agent> resp = chatService.load(uuid);
         if (resp.isSuccess()) {
-            visitorSecurityTool.issueOrRefreshIdentity(request, response, visitorId);
+            String effectiveVisitorId = visitorSecurityTool.issueOrRefreshIdentity(request, response, visitorId);
+            visitorService.register(effectiveVisitorId);
         }
         return resp;
     }

@@ -5,9 +5,9 @@
  * @author xuxueli 2026-10-25
  */
 
-import { t } from '@renderer/shell/i18n'
-import { contextTokensOfUsage } from '@common/shared/model'
-import type { UsageLike } from '@common/shared/model'
+import { t } from '@modules/common/renderer/i18n'
+import { contextTokensOfUsage } from '@modules/common/shared/model'
+import type { UsageLike } from '@modules/common/shared/model'
 import type { MessagePart, ToolCallState, UiMessage } from '@modules/chat/renderer/types'
 import { hasVisiblePart, isRuntimeSource } from '@modules/chat/shared'
 import type { StoredMessage } from '@modules/chat/shared'
@@ -170,6 +170,18 @@ export function mapStoredMessages(stored: StoredMessage[]): UiMessage[] {
         tool.result = contentToPlain(raw)
         tool.details = raw?.details
         tool.durationMs = typeof raw?.durationMs === 'number' ? raw.durationMs : undefined
+        /* MCP 结果带真实服务与工具名：还原展示名，重载后不再从归一化工具名反推 */
+        const details = raw?.details as { server?: unknown; title?: unknown; tool?: unknown } | undefined
+        const server = typeof details?.server === 'string' ? details.server : ''
+        const title =
+          typeof details?.title === 'string'
+            ? details.title
+            : typeof details?.tool === 'string'
+              ? details.tool
+              : ''
+        if (server && title) {
+          tool.toolLabel = `${server} · ${title}`
+        }
       }
       continue
     }
