@@ -153,6 +153,7 @@
                     ({{ formatSubTaskNames(tool.subTasks) }})
                   </span>
                   <span v-if="tool.status === 'CANCELLED'" class="pill-ms">{{ t('business.chat.subTaskStatusCancelled') }}</span>
+                  <span v-else-if="tool.status === 'BLOCKED'" class="pill-ms">{{ t('business.chat.toolBlocked') }}</span>
                   <span class="pill-ms" v-else-if="tool.elapsedMs != null">{{ formatMs(tool.elapsedMs) }}</span>
                 </div>
               </div>
@@ -169,6 +170,12 @@
               <!-- 助手内容 Markdown 渲染（净化防XSS），用户内容保持纯文本 -->
               <MarkdownView v-if="msg.role === 'assistant'" class="detail-msg-content" :content="msg.content" />
               <span v-else class="detail-msg-content">{{ msg.content }}</span>
+              <!-- 3.2、对话意图澄清交互卡片（后台历史只读展示，[FEAT-016] HITL P0） -->
+              <ChatInteractionCard
+                v-if="msg.role === 'assistant' && msg.extData?.interaction"
+                :interaction="msg.extData.interaction"
+                :interactive="false"
+              />
               <!-- 3.5、Agent 交付物产物高亮卡片（[FEAT-005]） -->
               <ArtifactCards
                 v-if="msg.role === 'assistant' && msg.extData?.artifacts && msg.extData.artifacts.length > 0"
@@ -239,6 +246,7 @@ import { downloadSessionArtifact, listSessionMsg, pageSession, previewSessionArt
 import { useArtifactActions } from '@/modules/business/chat/composables/useArtifactActions'
 import ArtifactCards from '@/modules/business/chat/components/ArtifactCards.vue'
 import ArtifactPreviewDialog from '@/modules/business/chat/components/ArtifactPreviewDialog.vue'
+import ChatInteractionCard from '@/modules/business/chat/components/ChatInteractionCard.vue'
 import { useAgentOptions } from '@/modules/business/agent/composables/useAgentOptions'
 import MarkdownView from '@/modules/business/chat/components/MarkdownView.vue'
 import TraceInspectorDrawer from '@/modules/business/chat/components/TraceInspectorDrawer.vue'
@@ -386,7 +394,8 @@ function hasTraceMeta(msg: SessionMsgItem): boolean {
       (ext.toolTraces && ext.toolTraces.length > 0) ||
       (ext.references && ext.references.length > 0) ||
       (ext.spans && ext.spans.length > 0) ||
-      (ext.artifacts && ext.artifacts.length > 0)
+      (ext.artifacts && ext.artifacts.length > 0) ||
+      Boolean(ext.interaction)
   )
 }
 
@@ -671,6 +680,12 @@ getList()
   border-color: #fecaca;
   background: #fef2f2;
   color: #dc2626;
+}
+
+.detail-tool-pill.status-blocked {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #c2410c;
 }
 
 .detail-tool-pill.status-cancelled {

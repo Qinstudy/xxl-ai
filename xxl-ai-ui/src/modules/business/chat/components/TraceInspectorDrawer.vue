@@ -105,7 +105,10 @@
               <div class="waterfall-track">
                 <div
                   class="waterfall-bar"
-                  :class="['stage-bg-' + span.stage, span.status === 'ERROR' ? 'bar-error' : '']"
+                  :class="[
+                    'stage-bg-' + span.stage,
+                    span.status === 'ERROR' ? 'bar-error' : span.status === 'BLOCKED' ? 'bar-blocked' : ''
+                  ]"
                   :style="computeBarStyle(span)"
                 ></div>
               </div>
@@ -269,7 +272,7 @@ function toolTypeTagType(toolType?: string): 'warning' | 'info' {
 
 function toolStatusTagType(status?: string): 'success' | 'warning' | 'danger' | 'info' {
   if (status === 'SUCCESS') return 'success'
-  if (status === 'RUNNING') return 'warning'
+  if (status === 'RUNNING' || status === 'BLOCKED') return 'warning'
   if (status === 'ERROR') return 'danger'
   return 'info'
 }
@@ -278,6 +281,7 @@ function toolStatusLabel(status?: string): string {
   if (status === 'RUNNING') return t('business.chat.toolCalling')
   if (status === 'SUCCESS') return t('business.chat.toolSuccess')
   if (status === 'ERROR') return t('business.chat.toolError')
+  if (status === 'BLOCKED') return t('business.chat.toolBlocked')
   if (status === 'CANCELLED') return t('business.chat.subTaskStatusCancelled')
   return status || '-'
 }
@@ -290,6 +294,8 @@ function stageLabel(stage?: string): string {
   if (stage === 'llm') return t('business.chat.traceStageLlm')
   if (stage === 'artifact') return t('business.chat.traceStageArtifact')
   if (stage === 'subagent') return t('business.chat.traceStageSubagent')
+  if (stage === 'interaction') return t('business.chat.traceStageInteraction')
+  if (stage === 'security') return t('business.chat.traceStageSecurity')
   return t('business.chat.traceStageRun')
 }
 
@@ -445,6 +451,12 @@ function formatJsonText(raw?: string): string {
 .stage-subagent {
   background: #9333ea;
 }
+.stage-interaction {
+  background: #2563eb;
+}
+.stage-security {
+  background: #d97706;
+}
 
 .span-name {
   flex: 1;
@@ -497,8 +509,17 @@ function formatJsonText(raw?: string): string {
 .stage-bg-subagent {
   background: #9333ea;
 }
+.stage-bg-interaction {
+  background: #2563eb;
+}
+.stage-bg-security {
+  background: #d97706;
+}
 .bar-error {
   background: #f56c6c !important;
+}
+.bar-blocked {
+  background: #e6a23c !important;
 }
 
 .waterfall-detail {
