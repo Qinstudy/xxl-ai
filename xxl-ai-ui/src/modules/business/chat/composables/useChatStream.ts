@@ -16,7 +16,14 @@
 import modal from '@/utils/modal'
 import { chatApi } from '../api'
 import { t } from '@/i18n'
-import type { ArtifactItem, RagReference, SessionMsgExt, TokenUsage, ToolTraceItem } from '@/modules/business/session/types'
+import type {
+  ArtifactItem,
+  InteractionPayload,
+  RagReference,
+  SessionMsgExt,
+  TokenUsage,
+  ToolTraceItem
+} from '@/modules/business/session/types'
 
 /** 流式增量回调 */
 export type ChatStreamHandler = (text: string) => void
@@ -37,6 +44,7 @@ export interface ChatStreamCallbacks {
   onUsage?: (usage: TokenUsage) => void
   onTrace?: (ext: SessionMsgExt, rawJson: string) => void
   onArtifact?: (artifacts: ArtifactItem[]) => void
+  onInteraction?: (interaction: InteractionPayload) => void
 }
 
 /** 流状态：msgId 由 stream 事件回填，lastEventId 为已处理的结果流条目 */
@@ -259,6 +267,15 @@ async function readStream(
         const artifacts = JSON.parse(data) as ArtifactItem[]
         if (Array.isArray(artifacts)) {
           callbacks.onArtifact?.(artifacts)
+        }
+      } catch (e) {
+        // 忽略非法 JSON
+      }
+    } else if (currentEvent === 'interaction') {
+      try {
+        const interaction = JSON.parse(data) as InteractionPayload
+        if (interaction && Array.isArray(interaction.questions)) {
+          callbacks.onInteraction?.(interaction)
         }
       } catch (e) {
         // 忽略非法 JSON

@@ -125,7 +125,16 @@
                   <!-- 访客输入：纯文本 -->
                   <span v-else>{{ msg.content }}</span>
 
-                  <!-- 3、Agent 交付物产物高亮卡片（[FEAT-005]） -->
+                  <!-- 3.2、对话意图澄清交互卡片（[FEAT-016] HITL P0） -->
+                  <ChatInteractionCard
+                    v-if="msg.role === 'assistant' && msg.extData?.interaction"
+                    :interaction="msg.extData.interaction"
+                    :interactive="isLatestInteractiveMsg(index, msg)"
+                    :disabled="busy"
+                    @submit="(answerText) => handleInteractionSubmit(index, answerText)"
+                  />
+
+                  <!-- 3.5、Agent 交付物产物高亮卡片（[FEAT-005]） -->
                   <ArtifactCards
                     v-if="msg.role === 'assistant' && msg.extData?.artifacts && msg.extData.artifacts.length > 0"
                     :artifacts="msg.extData.artifacts"
@@ -312,6 +321,7 @@ import { chatApi } from '../api'
 import { useArtifactActions } from '../composables/useArtifactActions'
 import ArtifactCards from '../components/ArtifactCards.vue'
 import ArtifactPreviewDialog from '../components/ArtifactPreviewDialog.vue'
+import ChatInteractionCard from '../components/ChatInteractionCard.vue'
 import { useChatStream } from '../composables/useChatStream'
 import MessageTimeline from '../components/MessageTimeline.vue'
 import TraceInspectorDrawer from '../components/TraceInspectorDrawer.vue'
@@ -319,6 +329,7 @@ import type { AgentChatInfo, ChatMessage, MessagePart, ToolCallPayload, UsageLik
 import {
   parseSessionMsgExt,
   type ArtifactItem,
+  type InteractionPayload,
   type RagReference,
   type Session,
   type SessionMsg,
@@ -757,8 +768,8 @@ function buildStreamCallbacks(msg: ChatMessageItem, token: number) {
       if (existIdx < 0 || prevStatus !== tool.status) {
         appendLiveLog(
           msg,
-          tool.status === 'ERROR' ? 'ERROR' : 'INFO',
-          'tool',
+          tool.status === 'ERROR' ? 'ERROR' : tool.status === 'BLOCKED' ? 'WARN' : 'INFO',
+          tool.status === 'BLOCKED' ? 'security' : 'tool',
           `[${tool.toolType}] ${tool.toolName} -> ${tool.status}${tool.elapsedMs != null ? ` (${tool.elapsedMs}ms)` : ''}`
         )
       }
@@ -782,9 +793,18 @@ function buildStreamCallbacks(msg: ChatMessageItem, token: number) {
       syncLiveDrawer(msg)
       if (activeToken === token) followBottom()
     },
+    onInteraction: (interaction: InteractionPayload) => {
+      msg.extData = { ...(msg.extData || {}), interaction }
+      appendLiveLog(msg, 'INFO', 'interaction', t('business.chat.interactionLiveLog', [interaction.questions?.length || 0]))
+      syncLiveDrawer(msg)
+      if (activeToken === token) followBottom()
+    },
     onTrace: (ext: SessionMsgExt, rawJson: string) => {
       msg.extJson = rawJson
       msg.extData = ext
+      if (ext.runMeta?.state === 'COMPLETED' && msg.status === 0) {
+        msg.status = 1
+      }
       syncLiveDrawer(msg)
     },
     onError: () => {
@@ -965,6 +985,35 @@ async function handleSend() {
   }
   if (busy.value) return
   inputText.value = ''
+  await sendUserContent(content)
+}
+
+/** 仅允许当前会话最后一条非生成中且 PENDING 的交互卡接受操作（防刷新幽灵卡片） */
+function isLatestInteractiveMsg(index: number, msg: ChatMessageItem): boolean {
+  return (
+    index === messages.value.length - 1 &&
+    !busy.value &&
+    (!msg.pending && (msg.status !== 0 || msg.extData?.runMeta?.state === 'COMPLETED')) &&
+    msg.extData?.interaction?.status === 'PENDING'
+  )
+}
+
+/** 提交意图澄清交互卡答案：锁定本地原卡片并发起下一轮提问 */
+async function handleInteractionSubmit(msgIndex: number, answerText: string) {
+  if (busy.value || !answerText.trim()) return
+  const target = messages.value[msgIndex]
+  if (target?.extData?.interaction) {
+    target.extData = {
+      ...target.extData,
+      interaction: { ...target.extData.interaction, status: 'ANSWERED' }
+    }
+  }
+  await sendUserContent(answerText.trim())
+}
+
+/** 发送给定用户文本并流式消费助手响应 */
+async function sendUserContent(content: string) {
+  if (!content || busy.value) return
   submitting.value = true
   const token = ++activeToken
 
@@ -1035,9 +1084,12 @@ async function handleSend() {
       await reloadMessages()
     }
   } finally {
+    if (activeToken === token) {
+      submitting.value = false
+    }
     // 首条消息后后端自动生成了对话标题（首次提问内容，超50字截断补"..."），本地同步刷新左侧标题
     const session = sessionList.value.find((c) => c.id === sessionId)
-    if (session) {
+    if (session && messages.value.length <= 2) {
       const title = content.trim()
       session.title = title.length > 50 ? title.slice(0, 47) + '...' : title
     }
@@ -1102,7 +1154,8 @@ function hasTraceMeta(msg: ChatMessageItem): boolean {
       (ext.toolTraces && ext.toolTraces.length > 0) ||
       (ext.references && ext.references.length > 0) ||
       (ext.spans && ext.spans.length > 0) ||
-      (ext.artifacts && ext.artifacts.length > 0)
+      (ext.artifacts && ext.artifacts.length > 0) ||
+      Boolean(ext.interaction)
   )
 }
 

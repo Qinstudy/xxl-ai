@@ -38,6 +38,8 @@ export interface Agent {
   toolTypes?: string[]
   /** 记忆开关：0-关闭、1-开启 */
   memoryStatus?: number
+  /** 对话意图澄清追问开关：0-关闭、1-开启 */
+  askUserStatus?: number
   /** 模型采样温度：0.0~2.0，空表示默认 */
   temperature?: number
   /** 模型核采样：0.0~1.0，空表示默认 */
@@ -83,6 +85,7 @@ export type AgentForm = Pick<
   | 'autoDecomposeStatus'
   | 'toolTypes'
   | 'memoryStatus'
+  | 'askUserStatus'
   | 'temperature'
   | 'topP'
   | 'maxTokens'

@@ -41,6 +41,7 @@ public class AgentAdaptor {
         agent.setSubAgentIds(joinIds(dto.getSubAgentIds()));
         agent.setAutoDecomposeStatus(dto.getAutoDecomposeStatus());
         agent.setMemoryStatus(dto.getMemoryStatus());
+        agent.setAskUserStatus(dto.getAskUserStatus());
         agent.setTemperature(dto.getTemperature());
         agent.setTopP(dto.getTopP());
         agent.setMaxTokens(dto.getMaxTokens());
@@ -73,6 +74,7 @@ public class AgentAdaptor {
         dto.setSubAgentIds(splitIds(agent.getSubAgentIds()));
         dto.setAutoDecomposeStatus(agent.getAutoDecomposeStatus());
         dto.setMemoryStatus(agent.getMemoryStatus());
+        dto.setAskUserStatus(agent.getAskUserStatus());
         dto.setTemperature(agent.getTemperature());
         dto.setTopP(agent.getTopP());
         dto.setMaxTokens(agent.getMaxTokens());

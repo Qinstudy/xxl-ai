@@ -11,7 +11,9 @@ import com.xxl.ai.api.business.harness.runtime.RuntimeToolFactory;
 import com.xxl.ai.api.business.harness.runtime.SkillShellTracker;
 import com.xxl.ai.api.business.harness.session.SessionResultTool;
 import com.xxl.ai.api.business.harness.skill.SkillArtifactTool;
+import com.xxl.ai.api.business.harness.tool.AskUserTool;
 import com.xxl.ai.api.business.harness.tool.ObservableToolCallback;
+import com.xxl.ai.api.business.harness.tool.ToolApprovalGuard;
 import com.xxl.ai.api.business.harness.tool.ToolAssemblyTool;
 import com.xxl.ai.api.business.harness.tool.ToolCallEvent;
 import com.xxl.ai.api.business.harness.tool.ToolCallListener;
@@ -110,6 +112,8 @@ public class ChatStreamTool implements SmartLifecycle {
     public static final String EVENT_TRACE = "trace";
     /** 事件名：本轮新产生的交付物产物列表（JSON 数组，含 .sql/.html/.csv） */
     public static final String EVENT_ARTIFACT = "artifact";
+    /** 事件名：对话意图澄清追问交互卡（[FEAT-016] HITL P0） */
+    public static final String EVENT_INTERACTION = "interaction";
     /** 事件名：空闲心跳 */
     public static final String EVENT_PING = "ping";
     /** 事件名：终态（生成结束，内容为空） */
@@ -166,6 +170,8 @@ public class ChatStreamTool implements SmartLifecycle {
     private ChatContextWindowTool chatContextWindowTool;
     @Resource
     private SubAgentTool subAgentTool;
+    @Resource
+    private ToolApprovalGuard toolApprovalGuard;
 
     /** worker 线程数（单节点并发生成数） */
     @Value("${xxl-ai.chat.worker.count}")
@@ -1073,7 +1079,7 @@ public class ChatStreamTool implements SmartLifecycle {
     }
 
     /**
-     * 工具装配与可观测装饰：MCP 工具 + Skill 工具 + 终端/文件执行工具 + SubAgent 工具，统一包装为 ObservableToolCallback
+     * 工具装配与可观测装饰：MCP 工具 + Skill 工具 + 终端/文件执行工具 + SubAgent 工具 + 意图澄清工具，统一包装为带 P0.5 守卫的 ObservableToolCallback
      */
     private Object[] buildObservableTools(Agent agent,
                                           SkillShellTracker tracker,
@@ -1083,12 +1089,26 @@ public class ChatStreamTool implements SmartLifecycle {
                                           ToolCallListener onToolCall,
                                           AtomicBoolean cancelled,
                                           java.util.function.BiConsumer<String, String> eventConsumer) {
-        List<ObservableToolCallback.TaggedTool> taggedTools = new ArrayList<>(
-                toolAssemblyTool.buildTagged(agent, tracker, visitorId));
+        List<ObservableToolCallback.TaggedTool> taggedTools = new ArrayList<>();
+        if (agent != null && agent.getAskUserStatus() == 1) {
+            taggedTools.add(new ObservableToolCallback.TaggedTool("INTERACTION",
+                    AskUserTool.buildCallback(payload -> {
+                        if (traceCollector != null) {
+                            traceCollector.setInteraction(payload);
+                            int qCount = payload != null && payload.getQuestions() != null ? payload.getQuestions().size() : 0;
+                            traceCollector.addLog("INFO", "interaction", "发起意图澄清追问（" + qCount + " 题）");
+                        }
+                        if (eventConsumer != null && payload != null) {
+                            eventConsumer.accept(EVENT_INTERACTION, GsonTool.toJson(payload));
+                        }
+                    })));
+        }
+        taggedTools.addAll(toolAssemblyTool.buildTagged(agent, tracker, visitorId));
         for (Object subAgentToolItem : subAgentTool.buildTools(agent, traceCollector, cancelled, eventConsumer)) {
             taggedTools.add(new ObservableToolCallback.TaggedTool("SUBAGENT", subAgentToolItem));
         }
-        Object[] wrapped = ObservableToolCallback.wrapAll(taggedTools, traceCollector, onToolEvent, onToolCall);
+        Object[] wrapped = ObservableToolCallback.wrapAll(taggedTools, traceCollector, onToolEvent,
+                onToolCall, toolApprovalGuard, ToolApprovalGuard.AccessMode.PUBLIC_ANON);
         if (wrapped.length > 0 && traceCollector != null) {
             traceCollector.addLog("INFO", "context", "已挂载可观测工具 " + wrapped.length + " 个");
         }

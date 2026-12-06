@@ -99,6 +99,7 @@ public class ContentTool {
                                     TraceCollector traceCollector) {
         String systemPrompt = appendSubAgentDirective(agent,
                 StringTool.isNotBlank(agent.getSystemPrompt()) ? agent.getSystemPrompt().trim() : "");
+        systemPrompt = appendAskUserDirective(agent, systemPrompt);
 
         // 1、动态变量注入（[FEAT-010]）：解析 {{var:default}} 槽位并注入 session 变量
         if (variables != null || systemPrompt.contains("{{")) {
@@ -176,6 +177,21 @@ public class ContentTool {
         }
 
         sb.append("3. 综合提炼：收到各子智能体的执行报告后，请进行交叉核对与逻辑提炼，最终以统一、连贯的专业口吻回复用户，严禁机械堆砌各子智能体的原始回答。");
+        return sb.toString();
+    }
+
+    /**
+     * 具备意图澄清能力时自动追加追问交互规范（[FEAT-016] HITL P0）
+     */
+    private String appendAskUserDirective(Agent agent, String basePrompt) {
+        if (agent == null || agent.getAskUserStatus() != 1) {
+            return basePrompt;
+        }
+        StringBuilder sb = new StringBuilder(basePrompt == null ? "" : basePrompt);
+        sb.append("\n\n【意图澄清交互规范】\n");
+        sb.append("当用户需求存在歧义、缺少必要过滤条件（如时间范围、订单状态、维度口径）或存在多种可行处理方式时，请调用 `ask_user` 工具向用户发起 1~5 个简洁选择题进行澄清。\n");
+        sb.append("- 调用 `ask_user` 时必须单独调用，严禁在同一轮同时并发调用其他工具；\n");
+        sb.append("- 若用户意图已足够明确或已补充完参数，请直接执行或回答，切勿无意义重复追问。");
         return sb.toString();
     }
 

@@ -25,6 +25,7 @@ public class AgentDTO {
     private List<Long> subAgentIds; /* 关联SubAgent ID集合 */
     private int autoDecomposeStatus;/* 自主拆解子Agent：0-关闭、1-开启 */
     private int memoryStatus;       /* 记忆开关：0-关闭、1-开启 */
+    private int askUserStatus;      /* 对话意图澄清追问开关：0-关闭、1-开启 */
     private Double temperature;     /* 模型采样温度：0.0~2.0，空表示默认 */
     private Double topP;            /* 模型核采样：0.0~1.0，空表示默认 */
     private Integer maxTokens;      /* 单次生成最大Token数，空表示默认 */
@@ -159,6 +160,14 @@ public class AgentDTO {
 
     public void setMemoryStatus(int memoryStatus) {
         this.memoryStatus = memoryStatus;
+    }
+
+    public int getAskUserStatus() {
+        return askUserStatus;
+    }
+
+    public void setAskUserStatus(int askUserStatus) {
+        this.askUserStatus = askUserStatus;
     }
 
     public Double getTemperature() {

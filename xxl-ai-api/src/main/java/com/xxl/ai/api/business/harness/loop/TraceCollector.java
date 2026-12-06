@@ -50,6 +50,7 @@ public class TraceCollector {
     private final AtomicInteger toolSeq = new AtomicInteger(0);
     private volatile boolean firstTokenRecorded = false;
     private volatile int estimatedPromptTokens = 0; /* 输入上下文预估 Token 数（装配阶段计算） */
+    private volatile InteractionPayload interaction; /* 对话交互追问载荷（[FEAT-016] HITL P0） */
 
     public TraceCollector(long msgId, long sessionId, long agentId, String consumer) {
         this.runMeta.setRunId(msgId);
@@ -327,7 +328,31 @@ public class TraceCollector {
         root.put("spans", spans);
         root.put("logs", logs);
         root.put("artifacts", artifacts);
+        if (interaction != null) {
+            root.put("interaction", interaction);
+        }
         return GSON.toJson(root);
+    }
+
+    /**
+     * 设置对话交互追问载荷（[FEAT-016] HITL P0）
+     */
+    public void setInteraction(InteractionPayload interaction) {
+        this.interaction = interaction;
+    }
+
+    /**
+     * 获取对话交互追问载荷
+     */
+    public InteractionPayload getInteraction() {
+        return interaction;
+    }
+
+    /**
+     * 序列化当前对话交互追问载荷 JSON
+     */
+    public String toInteractionJson() {
+        return interaction == null ? "" : GSON.toJson(interaction);
     }
 
     /**
@@ -1078,6 +1103,90 @@ public class TraceCollector {
 
         public void setMessage(String message) {
             this.message = message;
+        }
+    }
+
+    /**
+     * 对话交互追问载荷（[FEAT-016] HITL P0）
+     */
+    public static class InteractionPayload {
+        private String type;                            /* 交互类型：ask_user */
+        private String status;                          /* 交互状态：PENDING / ANSWERED */
+        private List<InteractionQuestion> questions;    /* 追问问题列表（1~5题） */
+
+        public String getType() {
+            return type;
+        }
+
+        public void setType(String type) {
+            this.type = type;
+        }
+
+        public String getStatus() {
+            return status;
+        }
+
+        public void setStatus(String status) {
+            this.status = status;
+        }
+
+        public List<InteractionQuestion> getQuestions() {
+            return questions;
+        }
+
+        public void setQuestions(List<InteractionQuestion> questions) {
+            this.questions = questions;
+        }
+    }
+
+    /**
+     * 单个意图澄清问题项（[FEAT-016] HITL P0）
+     */
+    public static class InteractionQuestion {
+        private String questionId;      /* 问题标识（q1~q5） */
+        private String question;        /* 问题描述文本 */
+        private List<String> options;   /* 候选选项列表 */
+        private boolean multiSelect;    /* 是否允许多选 */
+        private boolean allowOther;     /* 是否允许补充其他说明 */
+
+        public String getQuestionId() {
+            return questionId;
+        }
+
+        public void setQuestionId(String questionId) {
+            this.questionId = questionId;
+        }
+
+        public String getQuestion() {
+            return question;
+        }
+
+        public void setQuestion(String question) {
+            this.question = question;
+        }
+
+        public List<String> getOptions() {
+            return options;
+        }
+
+        public void setOptions(List<String> options) {
+            this.options = options;
+        }
+
+        public boolean isMultiSelect() {
+            return multiSelect;
+        }
+
+        public void setMultiSelect(boolean multiSelect) {
+            this.multiSelect = multiSelect;
+        }
+
+        public boolean isAllowOther() {
+            return allowOther;
+        }
+
+        public void setAllowOther(boolean allowOther) {
+            this.allowOther = allowOther;
         }
     }
 

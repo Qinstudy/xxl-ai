@@ -58,10 +58,10 @@ export interface SubTaskTraceItem {
 export interface ToolTraceItem {
   callId: string
   toolName: string
-  toolType: 'MCP' | 'SKILL' | 'EXEC' | 'SUBAGENT' | 'SUBAGENT_MCP' | string
+  toolType: 'MCP' | 'SKILL' | 'EXEC' | 'SUBAGENT' | 'SUBAGENT_MCP' | 'INTERACTION' | string
   arguments?: string
   resultSummary?: string
-  status: 'RUNNING' | 'SUCCESS' | 'ERROR' | string
+  status: 'RUNNING' | 'SUCCESS' | 'ERROR' | 'CANCELLED' | 'BLOCKED' | string
   errorMsg?: string
   startTime: number
   endTime?: number
@@ -113,6 +113,22 @@ export interface ArtifactPreviewDTO {
   createdTime?: number
 }
 
+/** 单个意图澄清问题项（[FEAT-016] HITL P0） */
+export interface InteractionQuestion {
+  questionId: string
+  question: string
+  options?: string[]
+  multiSelect?: boolean
+  allowOther?: boolean
+}
+
+/** 对话交互追问载荷（[FEAT-016] HITL P0） */
+export interface InteractionPayload {
+  type: 'ask_user' | string
+  status: 'PENDING' | 'ANSWERED' | string
+  questions: InteractionQuestion[]
+}
+
 /** 助手消息 ext_json 反序列化后的结构化扩展对象 */
 export interface SessionMsgExt {
   runMeta?: RunMeta
@@ -122,6 +138,7 @@ export interface SessionMsgExt {
   spans?: TraceSpan[]
   logs?: TraceLogEntry[]
   artifacts?: ArtifactItem[]
+  interaction?: InteractionPayload
 }
 
 /**

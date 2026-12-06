@@ -39,6 +39,8 @@ public class ObservableToolCallback implements ToolCallback {
     private final TraceCollector traceCollector;
     private final Consumer<String> onToolEvent;
     private final ToolCallListener toolCallListener;
+    private final ToolApprovalGuard toolApprovalGuard;
+    private final ToolApprovalGuard.AccessMode accessMode;
 
     /**
      * 获取当前线程绑定的 ToolTrace（仅在工具调用执行期间有效）
@@ -51,7 +53,7 @@ public class ObservableToolCallback implements ToolCallback {
                                   String toolType,
                                   TraceCollector traceCollector,
                                   Consumer<String> onToolEvent) {
-        this(delegate, toolType, traceCollector, onToolEvent, null);
+        this(delegate, toolType, traceCollector, onToolEvent, null, null, null);
     }
 
     public ObservableToolCallback(ToolCallback delegate,
@@ -59,11 +61,32 @@ public class ObservableToolCallback implements ToolCallback {
                                   TraceCollector traceCollector,
                                   Consumer<String> onToolEvent,
                                   ToolCallListener toolCallListener) {
+        this(delegate, toolType, traceCollector, onToolEvent, toolCallListener, null, null);
+    }
+
+    public ObservableToolCallback(ToolCallback delegate,
+                                  String toolType,
+                                  TraceCollector traceCollector,
+                                  Consumer<String> onToolEvent,
+                                  ToolApprovalGuard toolApprovalGuard,
+                                  ToolApprovalGuard.AccessMode accessMode) {
+        this(delegate, toolType, traceCollector, onToolEvent, null, toolApprovalGuard, accessMode);
+    }
+
+    public ObservableToolCallback(ToolCallback delegate,
+                                  String toolType,
+                                  TraceCollector traceCollector,
+                                  Consumer<String> onToolEvent,
+                                  ToolCallListener toolCallListener,
+                                  ToolApprovalGuard toolApprovalGuard,
+                                  ToolApprovalGuard.AccessMode accessMode) {
         this.delegate = delegate;
         this.toolType = toolType;
         this.traceCollector = traceCollector;
         this.onToolEvent = onToolEvent;
         this.toolCallListener = toolCallListener;
+        this.toolApprovalGuard = toolApprovalGuard;
+        this.accessMode = accessMode;
     }
 
     /**
@@ -72,7 +95,7 @@ public class ObservableToolCallback implements ToolCallback {
     public static ToolCallback[] wrapAll(List<TaggedTool> taggedTools,
                                          TraceCollector traceCollector,
                                          Consumer<String> onToolEvent) {
-        return wrapAll(taggedTools, traceCollector, onToolEvent, null);
+        return wrapAll(taggedTools, traceCollector, onToolEvent, null, null, null);
     }
 
     /**
@@ -82,6 +105,29 @@ public class ObservableToolCallback implements ToolCallback {
                                          TraceCollector traceCollector,
                                          Consumer<String> onToolEvent,
                                          ToolCallListener toolCallListener) {
+        return wrapAll(taggedTools, traceCollector, onToolEvent, toolCallListener, null, null);
+    }
+
+    /**
+     * 将混合工具列表统一转换为带安全守卫的 ObservableToolCallback 数组（[FEAT-016] HITL P0.5）
+     */
+    public static ToolCallback[] wrapAll(List<TaggedTool> taggedTools,
+                                         TraceCollector traceCollector,
+                                         Consumer<String> onToolEvent,
+                                         ToolApprovalGuard toolApprovalGuard,
+                                         ToolApprovalGuard.AccessMode accessMode) {
+        return wrapAll(taggedTools, traceCollector, onToolEvent, null, toolApprovalGuard, accessMode);
+    }
+
+    /**
+     * 将混合工具列表统一包装为兼顾时间线事件桥接与安全守卫的 ObservableToolCallback 数组
+     */
+    public static ToolCallback[] wrapAll(List<TaggedTool> taggedTools,
+                                         TraceCollector traceCollector,
+                                         Consumer<String> onToolEvent,
+                                         ToolCallListener toolCallListener,
+                                         ToolApprovalGuard toolApprovalGuard,
+                                         ToolApprovalGuard.AccessMode accessMode) {
         List<ToolCallback> result = new ArrayList<>();
         if (taggedTools == null || taggedTools.isEmpty()) {
             return new ToolCallback[0];
@@ -93,13 +139,15 @@ public class ObservableToolCallback implements ToolCallback {
             Object raw = item.rawTool();
             String type = item.toolType();
             if (raw instanceof ToolCallback callback) {
-                result.add(new ObservableToolCallback(callback, type, traceCollector, onToolEvent, toolCallListener));
+                result.add(new ObservableToolCallback(callback, type, traceCollector, onToolEvent,
+                        toolCallListener, toolApprovalGuard, accessMode));
             } else {
                 // @Tool 注解 POJO（如 ShellTools / FileSystemTools / GlobTool / GrepTool / ListDirectoryTool）
                 ToolCallback[] extracted = ToolCallbacks.from(raw);
                 if (extracted != null) {
                     for (ToolCallback callback : extracted) {
-                        result.add(new ObservableToolCallback(callback, type, traceCollector, onToolEvent, toolCallListener));
+                        result.add(new ObservableToolCallback(callback, type, traceCollector, onToolEvent,
+                                toolCallListener, toolApprovalGuard, accessMode));
                     }
                 }
             }
@@ -128,7 +176,7 @@ public class ObservableToolCallback implements ToolCallback {
     }
 
     /**
-     * 统一拦截工具执行：开始埋点 → 实时推流 → 执行底层工具 → 结束埋点与截断保护 → 实时推流
+     * 统一拦截工具执行：开始埋点 → 实时推流 → [P0.5] 安全守卫物理直拒 → 执行底层工具 → 结束埋点与截断保护 → 实时推流
      */
     private String executeWithTrace(String toolInput, java.util.function.Supplier<String> invoker) {
         String toolName = delegate.getToolDefinition() != null ? delegate.getToolDefinition().name() : "unknown_tool";
@@ -139,6 +187,26 @@ public class ObservableToolCallback implements ToolCallback {
         emitToolEvent(toolTrace);
         emitTimelineEvent(toolTrace.getCallId(), toolName, ToolCallEvent.STATUS_RUNNING, label,
                 ToolTraceCallback.clip(toolInput), null, null, 0);
+
+        // [FEAT-016] HITL P0.5：调用底层 delegate.call 前执行免登高危物理直拒守卫
+        if (toolApprovalGuard != null) {
+            ToolApprovalGuard.GuardDecision decision = toolApprovalGuard.evaluate(toolName, toolType, toolInput, accessMode);
+            if (decision != null && !decision.allowed()) {
+                String deniedText = ToolApprovalGuard.formatDeniedMessage(toolName, decision);
+                String detail = decision.ruleCode() + ": " + decision.reason();
+                logger.warn("工具调用被守卫物理阻断, toolName={}, type={}, rule={}, accessMode={}",
+                        toolName, toolType, decision.ruleCode(), accessMode);
+                traceCollector.finishToolTrace(toolTrace, "BLOCKED", deniedText, detail);
+                traceCollector.finishSpan(span, "BLOCKED", detail);
+                traceCollector.addLog("WARN", "security",
+                        "高危工具调用已被物理阻断 [" + toolType + "] " + toolName + "：" + detail);
+                emitToolEvent(toolTrace);
+                // 同步终结上游时间线节点，避免前端 MessageTimeline 该工具节点长期停留在执行中
+                emitTimelineEvent(toolTrace.getCallId(), toolName, ToolCallEvent.STATUS_ERROR, label, null,
+                        ToolTraceCallback.clip(detail), null, toolTrace.getElapsedMs());
+                return deniedText;
+            }
+        }
 
         CURRENT_TOOL_TRACE.set(toolTrace);
         try {

@@ -8,6 +8,7 @@ import com.xxl.ai.api.business.harness.model.LlmChatTool;
 import com.xxl.ai.api.business.harness.mcp.McpToolFactory;
 import com.xxl.ai.api.business.harness.rag.RagTool;
 import com.xxl.ai.api.business.harness.tool.ObservableToolCallback;
+import com.xxl.ai.api.business.harness.tool.ToolApprovalGuard;
 import com.xxl.ai.api.business.supplier.model.SupplierRuntime;
 import com.xxl.ai.api.business.supplier.service.SupplierService;
 import com.xxl.tool.core.CollectionTool;
@@ -205,6 +206,8 @@ public class SubAgentTool implements DisposableBean {
     private RagTool ragTool;
     @Resource
     private LlmChatTool llmChatTool;
+    @Resource
+    private ToolApprovalGuard toolApprovalGuard;
 
     @Override
     public void destroy() {
@@ -653,7 +656,7 @@ public class SubAgentTool implements DisposableBean {
             }
             String contextualQuestion = ragTool.buildContextualQuestion(task, subReferences);
 
-            // 3、装配子智能体专属工具（一层隔离：仅装配 MCP 工具，包装为 ObservableToolCallback，绝不挂载 SubAgentTool）
+            // 3、装配子智能体专属工具（一层隔离：仅装配 MCP 工具，包装为 ObservableToolCallback 并挂载 P0.5 守卫，绝不挂载 SubAgentTool/AskUserTool）
             List<ObservableToolCallback.TaggedTool> taggedSubTools = new ArrayList<>();
             for (Object rawMcp : mcpToolFactory.buildTools(subAgent)) {
                 taggedSubTools.add(new ObservableToolCallback.TaggedTool("SUBAGENT_MCP", rawMcp));
@@ -662,7 +665,7 @@ public class SubAgentTool implements DisposableBean {
                 if (eventConsumer != null) {
                     eventConsumer.accept(ChatStreamTool.EVENT_TOOL, toolJson);
                 }
-            });
+            }, toolApprovalGuard, ToolApprovalGuard.AccessMode.PUBLIC_ANON);
 
             // 4、构建推理超参数（显式锁定子智能体模型代码，防覆盖）
             OpenAiChatOptions chatOptions = ChatStreamTool.buildChatOptions(subAgent, runtime.getModelName(), traceCollector);
@@ -869,7 +872,7 @@ public class SubAgentTool implements DisposableBean {
             }
             String contextualQuestion = ragTool.buildContextualQuestion(taskInput.getTaskPrompt(), subReferences);
 
-            // 3、继承主 Agent 的 MCP 工具并包装（严禁装配 SubAgentTool）
+            // 3、继承主 Agent 的 MCP 工具并包装 P0.5 守卫（严禁装配 SubAgentTool/AskUserTool）
             List<ObservableToolCallback.TaggedTool> taggedSubTools = new ArrayList<>();
             for (Object rawMcp : mcpToolFactory.buildTools(parentAgent)) {
                 taggedSubTools.add(new ObservableToolCallback.TaggedTool("SUBAGENT_MCP", rawMcp));
@@ -878,7 +881,7 @@ public class SubAgentTool implements DisposableBean {
                 if (eventConsumer != null) {
                     eventConsumer.accept(ChatStreamTool.EVENT_TOOL, toolJson);
                 }
-            });
+            }, toolApprovalGuard, ToolApprovalGuard.AccessMode.PUBLIC_ANON);
 
             // 4、构建推理超参数与系统指令
             OpenAiChatOptions chatOptions = ChatStreamTool.buildChatOptions(parentAgent, runtime.getModelName(), traceCollector);

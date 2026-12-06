@@ -197,6 +197,15 @@
         <el-form-item :label="t('business.agent.memoryStatus')" prop="memoryStatus">
           <el-switch v-model="formState.form.memoryStatus" :active-value="1" :inactive-value="0" />
         </el-form-item>
+        <el-form-item prop="askUserStatus">
+          <template #label>
+            <span>{{ t('business.agent.askUserStatus') }}</span>
+            <el-tooltip :content="t('business.agent.askUserStatusTip')" placement="top">
+              <el-icon style="margin-left: 4px; vertical-align: middle; cursor: pointer"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </template>
+          <el-switch v-model="formState.form.askUserStatus" :active-value="1" :inactive-value="0" />
+        </el-form-item>
         <el-divider content-position="left">
           <span style="font-weight: 500; font-size: 13px; color: var(--el-text-color-regular)">
             {{ t('business.agent.optionsTitle') }}
@@ -331,6 +340,7 @@ const table = ref<TableState<Agent>>({
 // 编辑表单默认值：新增初始值与每次重置共用
 const FORM_DEFAULTS: Readonly<AgentForm> = {
   memoryStatus: 0,
+  askUserStatus: 0,
   autoDecomposeStatus: 0,
   toolTypes: ['fs', 'shell'],
   kbIds: [],
@@ -550,6 +560,7 @@ async function openEditForm(row?: Agent) {
     autoDecomposeStatus: current.autoDecomposeStatus ?? 0,
     toolTypes: current.toolTypes ?? ['fs', 'shell'],
     memoryStatus: current.memoryStatus ?? 0,
+    askUserStatus: current.askUserStatus ?? 0,
     temperature: current.temperature,
     topP: current.topP,
     maxTokens: current.maxTokens
