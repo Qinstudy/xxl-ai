@@ -383,10 +383,12 @@ public class ChatStreamTool implements SmartLifecycle {
     private boolean settleStale(long msgId) {
         try {
             SessionMessage msg = sessionMessageMapper.load(msgId);
-            if (msg == null || !SessionMessageStatusEnum.RUNNING.getCode().equals(msg.getStatus()) || msg.getAddTime() == null) {
+            if (msg == null || !SessionMessageStatusEnum.RUNNING.getCode().equals(msg.getStatus())) {
                 return false;
             }
-            if (System.currentTimeMillis() - msg.getAddTime().getTime() < STALE_GENERATION_MILLIS) {
+            // 优先使用应用层写入的 startedAt，避免 DB NOW() 与 JVM 时区错位导致新消息误判超时
+            Date anchorTime = msg.getStartedAt() != null ? msg.getStartedAt() : msg.getAddTime();
+            if (anchorTime == null || System.currentTimeMillis() - anchorTime.getTime() < STALE_GENERATION_MILLIS) {
                 return false;
             }
             settleMessage(msg, sessionResultTool.failedNotice("生成超时"), SessionMessageStatusEnum.ERROR, SessionStatusEnum.FAILED);
