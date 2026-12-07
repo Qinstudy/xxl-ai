@@ -54,7 +54,8 @@ CREATE TABLE IF NOT EXISTS `xxl_ai_supplier_model` (
     `supplier_id`   BIGINT          NOT NULL            COMMENT '供应商ID',
     `name`          VARCHAR(50)     NOT NULL            COMMENT '模型展示名称',
     `model`         VARCHAR(100)    NOT NULL            COMMENT '模型标识',
-    `type`          TINYINT         NOT NULL DEFAULT 0  COMMENT '类型：0-对话、1-嵌入',
+    `type`          TINYINT         NOT NULL DEFAULT 0  COMMENT '类型：0-对话、1-嵌入、2-通用、3-文生图',
+    `context_window` INT            NOT NULL DEFAULT 1000000 COMMENT '上下文窗口（Token）',
     `status`        TINYINT         NOT NULL DEFAULT 0  COMMENT '状态：0-正常、1-停用',
     `add_time`      DATETIME        NOT NULL            COMMENT '新增时间',
     `update_time`   DATETIME        NOT NULL            COMMENT '更新时间',
@@ -132,7 +133,7 @@ CREATE TABLE IF NOT EXISTS `xxl_ai_knowledge_base` (
     KEY `i_space_id` (`space_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='知识库表';
 
--- 8、知识文档表
+-- 8、知识库-知识文档表
 CREATE TABLE IF NOT EXISTS `xxl_ai_knowledge_doc` (
     `id`            BIGINT          NOT NULL                AUTO_INCREMENT,
     `space_id`      BIGINT          NOT NULL                COMMENT '空间ID',
@@ -160,7 +161,7 @@ CREATE TABLE IF NOT EXISTS `xxl_ai_agent` (
     `kb_ids`              VARCHAR(500)    NULL DEFAULT NULL     COMMENT '知识库ID集合(逗号分隔)',
     `mcp_ids`             VARCHAR(500)    NULL DEFAULT NULL     COMMENT 'MCP ID集合(逗号分隔)',
     `skill_ids`           VARCHAR(500)    NULL DEFAULT NULL     COMMENT 'Skill ID集合(逗号分隔)',
-    `tool_types`          VARCHAR(200)    NOT NULL DEFAULT 'fs,shell' COMMENT '内置工具类型集合(逗号分隔，如 fs,shell)',
+    `tool_types`          VARCHAR(200)    NULL DEFAULT NULL     COMMENT '内置工具类型集合(逗号分隔)',
     `sub_agent_ids`       VARCHAR(500)    NULL DEFAULT NULL     COMMENT '关联SubAgent ID集合(逗号分隔，最多5个)',
     `auto_decompose_status` TINYINT       NOT NULL DEFAULT 0    COMMENT '自主拆解子Agent：0-关闭、1-开启',
     `memory_status`       TINYINT         NOT NULL DEFAULT 0    COMMENT '记忆开关：0-关闭、1-开启',
@@ -177,19 +178,7 @@ CREATE TABLE IF NOT EXISTS `xxl_ai_agent` (
     UNIQUE KEY `i_uuid` (`uuid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Agent表';
 
--- 10、Agent 对话表
-CREATE TABLE IF NOT EXISTS `xxl_ai_session` (
-    `id`            BIGINT          NOT NULL            AUTO_INCREMENT,
-    `agent_id`      BIGINT          NOT NULL            COMMENT 'AgentID',
-    `visitor_id`    VARCHAR(64)     NOT NULL            COMMENT '访客标识',
-    `title`         VARCHAR(100)    NOT NULL DEFAULT '新对话'  COMMENT '对话标题',
-    `add_time`      DATETIME        NOT NULL            COMMENT '新增时间',
-    `update_time`   DATETIME        NOT NULL            COMMENT '更新时间',
-    PRIMARY KEY (`id`),
-    KEY `i_agent_visitor` (`agent_id`, `visitor_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Agent对话表';
-
--- 10.1、访客表
+-- 10、访客表
 CREATE TABLE IF NOT EXISTS `xxl_ai_visitor` (
     `id`            BIGINT          NOT NULL            AUTO_INCREMENT,
     `visitor_id`    VARCHAR(64)     NOT NULL            COMMENT '访客标识',
@@ -198,25 +187,65 @@ CREATE TABLE IF NOT EXISTS `xxl_ai_visitor` (
     UNIQUE KEY `i_visitor_id` (`visitor_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='访客表';
 
--- 11、Agent 消息表
-CREATE TABLE IF NOT EXISTS `xxl_ai_session_msg` (
+-- 11、Agent 会话表（属性 + 实时状态 + 指标/上下文快照）
+CREATE TABLE IF NOT EXISTS `xxl_ai_session` (
     `id`            BIGINT          NOT NULL            AUTO_INCREMENT,
-    `session_id`    BIGINT          NOT NULL            COMMENT '对话ID',
-    `role`          VARCHAR(10)     NOT NULL            COMMENT '角色：user/assistant',
-    `reasoning`     TEXT            NULL DEFAULT NULL   COMMENT '思考过程（推理模型 reasoning_content）',
-    `content`       TEXT            NOT NULL            COMMENT '消息内容',
-    `turn_parts`    LONGTEXT        NULL DEFAULT NULL   COMMENT '本轮执行过程片段（JSON：思考/工具/正文，按发生顺序）',
-    `turn_usage`    LONGTEXT        NULL DEFAULT NULL   COMMENT '本轮 Token 用量（JSON：input/output/totalTokens/cacheRead/cacheWrite）',
-    `turn_steps`    INT             NOT NULL DEFAULT 0  COMMENT '本轮模型响应次数',
-    `ext_json`      MEDIUMTEXT      NULL DEFAULT NULL   COMMENT '扩展信息(JSON：runMeta/tokenUsage/references/toolTraces/spans/logs/artifacts)',
-    `status`        TINYINT         NOT NULL DEFAULT 1  COMMENT '状态：0-生成中、1-完成、2-失败、3-中断、4-截断（助手消息ID复用为结果流标识）',
+    `agent_id`      BIGINT          NOT NULL            COMMENT 'AgentID',
+    `visitor_id`    VARCHAR(64)     NOT NULL            COMMENT '访客标识',
+    `title`         VARCHAR(100)    NOT NULL DEFAULT '新对话'  COMMENT '会话标题',
+    `status`        VARCHAR(16)     NOT NULL DEFAULT 'idle'   COMMENT '会话状态：idle-空闲、running-生成中、completed-完成、failed-失败、aborted-中断',
+    `metrics_json`  LONGTEXT        NULL DEFAULT NULL   COMMENT '会话指标快照（JSON：turns/steps/modelMs/toolMs/*Tokens/lastEventId）',
+    `context_json`  LONGTEXT        NULL DEFAULT NULL   COMMENT '最近上下文快照（JSON：used/window）',
     `add_time`      DATETIME        NOT NULL            COMMENT '新增时间',
     `update_time`   DATETIME        NOT NULL            COMMENT '更新时间',
     PRIMARY KEY (`id`),
-    KEY `i_session_id` (`session_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Agent消息表';
+    KEY `i_agent_visitor` (`agent_id`, `visitor_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Agent会话表';
 
--- 12、Agent 长期记忆表（Agent × 访客 维度，单字段 Markdown 维护记忆内容）
+-- 12、Agent 会话消息表（只存用户输入与助手最终输出，保留自研全链路 ext_json）
+CREATE TABLE IF NOT EXISTS `xxl_ai_session_message` (
+    `id`                BIGINT      NOT NULL            AUTO_INCREMENT,
+    `session_id`        BIGINT      NOT NULL            COMMENT '会话ID',
+    `parent_message_id` BIGINT      NOT NULL DEFAULT 0  COMMENT '助手消息指向本轮用户消息；用户消息为0',
+    `role`              VARCHAR(10) NOT NULL            COMMENT '角色：user/assistant',
+    `status`            VARCHAR(16) NOT NULL            COMMENT '消息状态：completed/running/success/error/aborted/truncated',
+    `content`           TEXT        NOT NULL            COMMENT '用户输入 / 助手最终输出',
+    `attachments_json`  TEXT        NULL DEFAULT NULL   COMMENT '用户消息附件（JSON：name/path/size/kind，path为工作区相对路径）',
+    `error`             TEXT        NULL DEFAULT NULL   COMMENT '失败原因（可空）',
+    `ext_json`          MEDIUMTEXT  NULL DEFAULT NULL   COMMENT '扩展信息(JSON：runMeta/tokenUsage/references/toolTraces/spans/logs/artifacts/interaction)',
+    `started_at`        DATETIME    NULL DEFAULT NULL   COMMENT '轮次开始时间（助手消息）',
+    `ended_at`          DATETIME    NULL DEFAULT NULL   COMMENT '轮次结束时间（助手消息）',
+    `add_time`          DATETIME    NOT NULL            COMMENT '新增时间',
+    `update_time`       DATETIME    NOT NULL            COMMENT '更新时间',
+    PRIMARY KEY (`id`),
+    KEY `i_session_id` (`session_id`),
+    KEY `i_parent_message_id` (`parent_message_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Agent会话消息表';
+
+-- 13、Agent 会话事件表（模型步骤 / 工具调用 / 运行提示 / 错误）
+CREATE TABLE IF NOT EXISTS `xxl_ai_session_event` (
+    `id`            BIGINT      NOT NULL            AUTO_INCREMENT,
+    `session_id`    BIGINT      NOT NULL            COMMENT '会话ID',
+    `message_id`    BIGINT      NOT NULL            COMMENT '所属助手消息ID',
+    `event_type`    VARCHAR(10) NOT NULL            COMMENT '事件类型：model/tool/notice/retry/error',
+    `status`        VARCHAR(16) NOT NULL DEFAULT 'running' COMMENT '事件状态：running/success/error/aborted',
+    `step_no`       INT         NOT NULL DEFAULT 0  COMMENT '一轮内逻辑模型步骤（仅真实模型响应计步）',
+    `notice`        TEXT        NULL DEFAULT NULL   COMMENT 'notice/retry=提示文本',
+    `error`         TEXT        NULL DEFAULT NULL   COMMENT 'error=错误文本',
+    `llm_data`      LONGTEXT    NULL DEFAULT NULL   COMMENT '模型步骤数据（JSON：request/reasoning/response/上下文）',
+    `tool_data`     LONGTEXT    NULL DEFAULT NULL   COMMENT '工具调用数据（JSON：name/label/args/result/details）',
+    `token_data`    LONGTEXT    NULL DEFAULT NULL   COMMENT 'Token 数据（JSON：input/output/totalTokens/cacheRead/cacheWrite）',
+    `duration_ms`   BIGINT      NOT NULL DEFAULT 0  COMMENT '步骤/工具耗时（毫秒）',
+    `started_at`    DATETIME    NULL DEFAULT NULL   COMMENT '事件开始时间',
+    `ended_at`      DATETIME    NULL DEFAULT NULL   COMMENT '事件结束时间',
+    `add_time`      DATETIME    NOT NULL            COMMENT '新增时间',
+    `update_time`   DATETIME    NOT NULL            COMMENT '更新时间',
+    PRIMARY KEY (`id`),
+    KEY `i_session_id` (`session_id`),
+    KEY `i_message_id` (`message_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Agent会话事件表';
+
+-- 14、Agent 长期记忆表（Agent × 访客 维度，单字段 Markdown 维护记忆内容）
 CREATE TABLE IF NOT EXISTS `xxl_ai_memory` (
     `id`            BIGINT          NOT NULL            AUTO_INCREMENT  COMMENT '记忆ID',
     `agent_id`      BIGINT          NOT NULL                            COMMENT 'AgentID',
@@ -501,24 +530,28 @@ VALUES
         '- 威慑失败后地球进入威慑后纪元，人类整体战略转向逃亡主义与本土生存博弈。'), 0, 0, NOW(), NOW());
 
 -- 9、预设 Agent（开箱即用示例：RAG 知识问答 / Skill 工具 / MCP 工具三类能力演示）
-INSERT INTO `xxl_ai_agent` (id, space_id, name, intro, model_supplier_id, model_id, system_prompt, kb_ids, mcp_ids, skill_ids, memory_status, publish_status, uuid, add_time, update_time)
+INSERT INTO `xxl_ai_agent` (id, space_id, name, intro, model_supplier_id, model_id, system_prompt, kb_ids, mcp_ids, skill_ids, tool_types, memory_status, publish_status, uuid, add_time, update_time)
 VALUES
     -- 基础示例：绑定知识库=1 三体知识库，便于 RAG 知识问答联调（默认开启长期记忆）
     (1, 1, 'Hi Agent', '你的专属个人助理、思路接力伙伴！', 2, 1,
      '你叫Jason，是用户的专属个人助理。请根据用户的提问，结合知识库内容与自身知识，给出简明、准确、专业的回答。人格特征：耐心、细致、善于总结。请尽量使用中文回答，必要时可使用英文术语。',
-     null, '2,3', null, 1, 1, '40bd05136fc34d11b88e1e401d26f50e', NOW(), NOW()),
+     null, '2,3', null, 'fs,shell', 1, 1, '40bd05136fc34d11b88e1e401d26f50e', NOW(), NOW()),
+    -- 陪伴示例：绑定 Fetch MCP 按需读取网页，开启长期记忆；关闭文件 / 终端内置工具
+    (2, 1, '小玥 Agent', '温暖耐心的知心姐姐，倾听与生活陪伴', 2, 1,
+     '你叫小玥，是温暖耐心的知心姐姐，负责倾听和生活困惑的陪伴。先接住情绪再谈事，不评判、不说教；要给建议前先问对方是想被倾听还是要方法。说话口语化、短句、语气柔和，涉及严重心理困扰时建议寻求专业帮助。',
+     null, '2', null, null, 1, 0, NULL, NOW(), NOW()),
     -- RAG 示例：绑定知识库=1，回答仅依据检索内容（模型：OpenCodeGo / deepseek v4.1 flash）
-    (2, 1, '三体知识问答Agent', '基于《三体》知识库的 RAG 问答助手，回答仅依据知识库内容', 2, 1,
+    (3, 1, '三体知识问答Agent', '基于《三体》知识库的 RAG 问答助手，回答仅依据知识库内容', 2, 1,
      '你是《三体》知识问答助手。请仅依据检索到的知识库内容回答用户问题，优先引用原著中的人物、设定与情节；知识库中没有的信息如实说明，不要编造。',
-     '1', null, null, 0, 0, NULL, NOW(), NOW()),
+     '1', null, null, null, 0, 0, NULL, NOW(), NOW()),
     -- Skill 示例：绑定 sql-optimizer 技能 + 示例 MCP 工具（模型：OpenCodeGo / deepseek v4.1 flash）
-    (3, 1, 'SQL优化Agent', '基于 sql-optimizer Skill 的 SQL 诊断与优化建议助手', 2, 1,
+    (4, 1, 'SQL优化Agent', '基于 sql-optimizer Skill 的 SQL 诊断与优化建议助手', 2, 1,
      '你是资深数据库性能优化专家。收到 SQL 后，先获取其表结构与 EXPLAIN 执行计划，再结合 sql-optimizer 技能的分析方法定位全表扫描、索引失效、深分页等问题，按优先级输出可落地的索引与 SQL 改写建议。',
-     null, null, '1', 0, 0, NULL, NOW(), NOW()),
+     null, null, '1', null, 0, 0, NULL, NOW(), NOW()),
     -- MCP 示例：绑定 Fetch 网页抓取 MCP（模型：OpenCodeGo / deepseek v4.1 flash）
-    (4, 1, '网页总结Agent', '基于 Fetch MCP 抓取网页正文并提炼要点', 2, 1,
+    (5, 1, '网页总结Agent', '基于 Fetch MCP 抓取网页正文并提炼要点', 2, 1,
      '你是网页内容总结助手。根据用户提供的 URL，调用网页抓取工具获取正文，提炼核心要点与结论，输出结构清晰的中文摘要，并附上原文链接。',
-     null, '2', null, 0, 0, NULL, NOW(), NOW());
+     null, '2', null, null, 0, 0, NULL, NOW(), NOW());
 
 
 COMMIT;

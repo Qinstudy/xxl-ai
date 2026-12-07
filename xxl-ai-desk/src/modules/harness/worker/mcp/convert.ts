@@ -11,7 +11,7 @@
 
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import log from 'electron-log/main'
-import type { PermissionMode } from '@modules/common/shared/permission'
+import type { ResourcePermission } from '@modules/common/shared/resourcePermission'
 import type { McpRuntimeConfig } from '@modules/plugin/mcp/shared'
 import { translate } from '@modules/common/shared/i18n'
 import {
@@ -40,6 +40,8 @@ function buildToolDetails(
     return block
   })
   return {
+    /* 工具来源显式标记：落库与回放按类型区分，无需再猜测工具名 */
+    source: 'mcp',
     server: server.name,
     tool: tool.name,
     /* 工具标题：历史消息据此还原展示名，与运行态 label 保持一致 */
@@ -56,14 +58,14 @@ function buildToolDetails(
  */
 export async function createMcpTools(options: {
   servers: McpRuntimeConfig[]
-  permissionMode: PermissionMode
+  resourcePermission: ResourcePermission
   /* 应用语言：工具错误文案使用对应语言 */
   language: 'zh' | 'en'
   runtimePath: string
   /* 会话是否已被终止：创建阶段提前跳出，避免终止后仍等待连接 */
   isAborted?: () => boolean
 }): Promise<AgentTool[]> {
-  const { servers, permissionMode } = options
+  const { servers, resourcePermission } = options
   if (servers.length === 0) {
     return []
   }
@@ -101,7 +103,7 @@ export async function createMcpTools(options: {
 
     for (const tool of discovered) {
       /* 仅可查看：仅暴露显式声明只读的工具 */
-      if (permissionMode === 'read-only' && tool.annotations?.readOnlyHint !== true) {
+      if (resourcePermission === 'read-only' && tool.annotations?.readOnlyHint !== true) {
         continue
       }
 

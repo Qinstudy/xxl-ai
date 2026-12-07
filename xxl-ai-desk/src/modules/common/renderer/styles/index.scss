@@ -81,12 +81,12 @@ body.resizing-vertical {
 
 /* 图标悬浮提示（左侧图标栏 / 顶栏）：白底圆角卡片 + 细边框 + 柔和外阴影 */
 .desk-tooltip.el-popper {
-  padding: 8px 14px;
+  padding: 5px 12px;
   border: 1px solid var(--desk-border);
   border-radius: 6px;
   background: var(--desk-surface-elevated);
   font-size: var(--desk-font-sm);
-  line-height: 20px;
+  line-height: 18px;
   color: var(--desk-text);
   white-space: nowrap;
   box-shadow:
@@ -440,6 +440,59 @@ body.resizing-vertical {
   font-size: var(--desk-font-xs);
 }
 
+/* 工作区文件卡片：助手正文中的本地文件链接，点击另存为 */
+.markdown-body .md-file-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 320px;
+  margin: 0;
+  padding: 3px 7px 3px 3px;
+  border: 1px solid var(--desk-border);
+  border-radius: 6px;
+  background: var(--desk-segment-bg);
+  color: var(--desk-text-secondary);
+  font-size: var(--desk-font-xs);
+  line-height: 22px;
+  vertical-align: middle;
+}
+
+.markdown-body .md-file-card-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--desk-surface-elevated);
+  color: var(--desk-text-tertiary);
+  font-size: var(--desk-font-2xs);
+  font-weight: 600;
+}
+
+.markdown-body .md-file-card-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--desk-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markdown-body .md-file-card-action {
+  flex-shrink: 0;
+  color: var(--desk-text-secondary);
+  font-size: var(--desk-font-2xs);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.markdown-body .md-file-card-action:hover {
+  color: var(--desk-primary);
+}
+
 .markdown-body h1,
 .markdown-body h2,
 .markdown-body h3,
@@ -449,6 +502,7 @@ body.resizing-vertical {
   margin: 1em 0 0.5em;
   line-height: 1.4;
   font-weight: 600;
+  color: var(--desk-heading, var(--desk-text));
 }
 
 .markdown-body h1 {
@@ -470,7 +524,39 @@ body.resizing-vertical {
 .markdown-body h5,
 .markdown-body h6 {
   font-size: 1em;
-  color: var(--desk-text-secondary);
+}
+
+/* 标题按级别取主题色：MarkText 等主题会为 H1~H6 指定不同颜色 */
+.markdown-body h1 {
+  color: var(--desk-heading-1, var(--desk-heading, var(--desk-text)));
+}
+
+.markdown-body h2 {
+  color: var(--desk-heading-2, var(--desk-heading, var(--desk-text)));
+}
+
+.markdown-body h3 {
+  color: var(--desk-heading-3, var(--desk-heading, var(--desk-text)));
+}
+
+.markdown-body h4 {
+  color: var(--desk-heading-4, var(--desk-heading, var(--desk-text)));
+}
+
+.markdown-body h5 {
+  color: var(--desk-heading-5, var(--desk-heading, var(--desk-text)));
+}
+
+.markdown-body h6 {
+  color: var(--desk-heading-6, var(--desk-heading, var(--desk-text)));
+}
+
+.markdown-body strong {
+  color: var(--desk-strong, inherit);
+}
+
+.markdown-body em {
+  color: var(--desk-em, inherit);
 }
 
 .markdown-body ul,
@@ -587,10 +673,10 @@ body.resizing-vertical {
 .markdown-body blockquote {
   margin: 0.8em 0;
   padding: 0.3em 1em;
-  border-left: 3px solid var(--desk-border-strong);
+  border-left: 3px solid var(--desk-quote-border, var(--desk-border-strong));
   border-radius: 0 var(--desk-radius-sm) var(--desk-radius-sm) 0;
   background: var(--desk-panel-bg);
-  color: var(--desk-text-secondary);
+  color: var(--desk-quote, var(--desk-text-secondary));
 }
 
 .markdown-body blockquote > :first-child {
@@ -605,7 +691,7 @@ body.resizing-vertical {
   height: 0;
   margin: 1.1em 0;
   border: none;
-  border-top: 1px solid var(--desk-border);
+  border-top: 1px solid var(--desk-hr, var(--desk-border));
 }
 
 /* 表格：外层横向滚动，宽表不撑破对话区；对齐由 markdown-it 行内样式决定 */

@@ -9,7 +9,7 @@ import taskLists from 'markdown-it-task-lists'
 import footnote from 'markdown-it-footnote'
 import { t } from '@modules/common/renderer/i18n'
 import { mediaKindOf } from '@modules/common/shared/fileTypes'
-import { toLocalFileUrl } from '@modules/common/renderer/utils/localFileUrl'
+import { toLocalFileUrl, fromLocalFileUrl } from '@modules/common/renderer/utils/localFileUrl'
 import { sanitizeMarkdown } from '@modules/common/renderer/components/MarkdownBlock/sanitize'
 import {
   escapeHtml,
@@ -130,7 +130,7 @@ function safeDecode(value: string): string {
   }
 }
 
-/* 图片地址归一化：远程/内联直接使用；本地绝对路径与 file:// 转为本地文件协议；相对路径按基准目录解析 */
+/* 图片地址归一化：远程/内联直接使用；本地地址统一解析为绝对路径后转本地文件协议 */
 function normalizeImageSrc(src: string, baseDir?: string): string {
   const value = src.trim()
   if (!value) {
@@ -140,26 +140,20 @@ function normalizeImageSrc(src: string, baseDir?: string): string {
   if (/^(?:https?:|data:|blob:)/i.test(value)) {
     return value
   }
+  /* 已归一化的本地协议地址不再二次处理 */
+  if (/^desk-file:/i.test(value)) {
+    return value
+  }
   /* 协议相对地址按 https 处理 */
   if (value.startsWith('//')) {
     return `https:${value}`
   }
-  /* file:// 与本地绝对路径（POSIX / Windows 盘符 / UNC）统一走本地文件协议 */
-  if (/^file:\/\//i.test(value)) {
-    return toLocalFileUrl(safeDecode(value.replace(/^file:\/\//i, '')))
-  }
-  if (value.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(value) || value.startsWith('\\\\')) {
-    return toLocalFileUrl(value)
-  }
-  /* 相对路径：以传入的基准目录（项目根目录 / 当前文件所在目录）解析 */
-  if (baseDir) {
-    return toLocalFileUrl(`${baseDir.replace(/[\\/]+$/, '')}/${value}`)
-  }
-  return value
+  const path = resolveLocalPath(value, baseDir)
+  return path ? toLocalFileUrl(path) : value
 }
 
-/* 原始 HTML 音视频标签：markdown-it 不会处理 raw HTML 属性，需在消毒后归一地址并补控件 */
-const RAW_MEDIA_TAG = /<(?:video|audio|source|track)\b/i
+/* 原始 HTML 工作区标签：媒体需要归一地址并补控件，img/a 需要归一本地地址 */
+const RAW_WORKSPACE_TAG = /<(?:img|video|audio|source|track|a)\b/i
 
 /* 图片渲染：归一化地址并补充懒加载/异步解码，避免长文图片阻塞首屏 */
 md.renderer.rules.image = (tokens, index, _options, env) => {
@@ -213,7 +207,8 @@ md.core.ruler.push('media_link_player', (state) => {
     if (!kind) {
       continue
     }
-    const src = escapeHtml(href)
+    const baseDir = String((state.env as { baseDir?: string } | undefined)?.baseDir ?? '')
+    const src = escapeHtml(normalizeImageSrc(href, baseDir))
     const label = escapeHtml(text.content || href)
     const player =
       kind === 'video'
@@ -226,16 +221,83 @@ md.core.ruler.push('media_link_player', (state) => {
 })
 
 /*
- * 原始 HTML 的媒体地址归一：`<video>/<audio>/<source>` 的相对路径按基准目录转 desk-file；
- * 同时补齐 controls，避免手写标签漏掉控件导致无法播放。
+ * 工作区文件链接 → 文件卡片：
+ *   助手输出 `[报表.xlsx](tmp/报表.xlsx)` 时直接渲染为可下载卡片；
+ *   扩展名未知的本地链接与普通外链保持不变。
  */
-function normalizeMediaHtml(html: string, baseDir?: string): string {
-  if (!RAW_MEDIA_TAG.test(html)) {
+md.core.ruler.push('workspace_file_card', (state) => {
+  const baseDir = String((state.env as { baseDir?: string } | undefined)?.baseDir ?? '')
+  for (const token of state.tokens) {
+    if (token.type !== 'inline' || !token.children) {
+      continue
+    }
+    const children = token.children
+    for (let index = 0; index < children.length - 2; index += 1) {
+      const open = children[index]
+      const text = children[index + 1]
+      const end = children[index + 2]
+      if (open.type !== 'link_open' || text.type !== 'text' || end.type !== 'link_close') {
+        continue
+      }
+      const href = String(open.attrGet('href') ?? '').trim()
+      if (!href || /^(?:https?:|mailto:|tel:|data:|blob:|#)/i.test(href)) {
+        continue
+      }
+      const path = resolveLocalPath(href, baseDir)
+      if (!path) {
+        continue
+      }
+      const label = text.content || href
+      const name = path.split(/[\\/]/).pop() || label
+      const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : ''
+      const badge = escapeHtml((extension || 'FILE').toUpperCase().slice(0, 4))
+      const card =
+        `<span class="md-file-card" data-file-path="${escapeHtml(path)}" data-file-name="${escapeHtml(name)}">` +
+        `<span class="md-file-card-badge">${badge}</span>` +
+        `<span class="md-file-card-name">${escapeHtml(label)}</span>` +
+        `<span class="md-file-card-action" data-file-action="preview">${escapeHtml(t('common.preview'))}</span>` +
+        `<span class="md-file-card-action" data-file-action="download">${escapeHtml(t('common.download'))}</span>` +
+        '</span>'
+      const cardToken = new state.Token('html_inline', '', 0)
+      cardToken.content = card
+      children.splice(index, 3, cardToken)
+    }
+  }
+})
+
+/* 本地文件链接归一为绝对路径：相对路径按基准目录解析；无法解析返回空串 */
+function resolveLocalPath(href: string, baseDir = ''): string {
+  let value = safeDecode(href)
+  /* 已转换过的本地协议地址直接还原绝对路径 */
+  const localPath = fromLocalFileUrl(value)
+  if (localPath) {
+    return localPath
+  }
+  if (/^file:\/\//i.test(value)) {
+    value = safeDecode(value.replace(/^file:\/\//i, ''))
+  }
+  if (/^[a-zA-Z]:[\\/]/.test(value) || value.startsWith('/') || value.startsWith('\\\\')) {
+    return value
+  }
+  if (!baseDir) {
+    return ''
+  }
+  return `${baseDir.replace(/[\\/]+$/, '')}/${value}`
+}
+
+/*
+ * 原始 HTML 地址归一：
+ *   - img / video / audio / source / track 的 src、video 的 poster 按基准目录转 desk-file；
+ *   - a[href] 的本地路径同样转 desk-file，并写 data-local-path 供点击打开；
+ *   - 媒体补 controls，避免手写标签漏掉控件导致无法播放。
+ */
+function normalizeWorkspaceHtml(html: string, baseDir?: string): string {
+  if (!RAW_WORKSPACE_TAG.test(html)) {
     return html
   }
   const template = document.createElement('template')
   template.innerHTML = html
-  template.content.querySelectorAll<HTMLElement>('video, audio, source, track').forEach((el) => {
+  template.content.querySelectorAll<HTMLElement>('img, video, audio, source, track').forEach((el) => {
     const src = el.getAttribute('src')
     if (src) {
       el.setAttribute('src', normalizeImageSrc(src, baseDir))
@@ -249,6 +311,18 @@ function normalizeMediaHtml(html: string, baseDir?: string): string {
         el.setAttribute('poster', normalizeImageSrc(poster, baseDir))
       }
     }
+  })
+  template.content.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((el) => {
+    const href = el.getAttribute('href') ?? ''
+    if (!href || /^(?:https?:|mailto:|tel:|data:|blob:|#)/i.test(href)) {
+      return
+    }
+    const path = resolveLocalPath(href, baseDir)
+    if (!path) {
+      return
+    }
+    el.setAttribute('href', toLocalFileUrl(path))
+    el.setAttribute('data-local-path', path)
   })
   return template.innerHTML
 }
@@ -286,7 +360,7 @@ export function renderMarkdown(text: string, baseDir?: string): string {
   }
   let html: string
   try {
-    html = normalizeMediaHtml(sanitizeMarkdown(md.render(text, { baseDir })), baseDir)
+    html = normalizeWorkspaceHtml(sanitizeMarkdown(md.render(text, { baseDir })), baseDir)
   } catch {
     /* 解析/消毒异常时退化为纯文本，避免整块渲染失败导致界面空白 */
     html = `<pre class="md-render-fallback">${escapeHtml(text.slice(0, RENDER_CACHE_MAX_LENGTH))}</pre>`

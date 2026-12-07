@@ -11,16 +11,22 @@ package com.xxl.ai.api.business.harness.tool;
 public record ToolCallEvent(String id,
                             String name,
                             String status,
+                            String source,
                             String label,
                             String args,
                             String result,
                             String details,
                             long durationMs) {
 
+    /** 调用来源：内置工具（含技能） */
+    public static final String SOURCE_BUILTIN = "builtin";
+    /** 调用来源：MCP 工具 */
+    public static final String SOURCE_MCP = "mcp";
+
     /** 调用状态：执行中 */
     public static final String STATUS_RUNNING = "running";
     /** 调用状态：成功 */
-    public static final String STATUS_DONE = "done";
+    public static final String STATUS_SUCCESS = "success";
     /** 调用状态：失败 */
     public static final String STATUS_ERROR = "error";
 

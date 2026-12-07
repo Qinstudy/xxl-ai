@@ -36,7 +36,7 @@
     "logStatus": {
       "running": "In progress",
       "success": "Success",
-      "skip": "Failed skip",
+      "skipped": "Failed skip",
       "failed": "Failed"
     },
     "columns": {
@@ -64,7 +64,7 @@
       "ignore": "Ignore",
       "runOnce": "Run once",
       "ignoreTip": "Record the latest missed trigger without running it.",
-      "runOnceTip": "Run once immediately when a trigger is missed due to sleep or a lost timer (latest only). Missed runs while the app was closed are not backfilled."
+      "runOnceTip": "Run once immediately when a trigger is missed due to sleep, shutdown, or a lost timer (latest only). Missed runs while the app was closed are backfilled on the next launch."
     },
     "fields": {
       "name": "Task name",
@@ -77,18 +77,19 @@
       "provider": "Provider",
       "model": "Model",
       "reasoning": "Reasoning",
-      "permission": "Permission",
-      "permissionTip": "Scheduled runs are unattended: out-of-workspace writes and commands are denied automatically. Select \"Full access\" if the task needs a wider scope.",
-      "humanMode": "Human mode",
-      "humanModeFixedOff": "Scheduled runs never pause for human confirmation: out-of-scope operations are denied automatically, and questions are handled by the model.",
+      "resourcePermission": "Resource permission",
+      "resourcePermissionTip": "Scheduled runs are unattended: out-of-workspace writes and commands are denied automatically. Select \"Full access\" if the task needs a wider scope.",
+      "collaborationMode": "Human collaboration",
+      "collaborationFixedAutonomous": "Scheduled runs never pause for human confirmation: out-of-scope operations are denied automatically, and questions are handled by the model.",
       "timeout": "Task timeout",
       "timeoutNone": "No limit",
       "timeoutCustom": "Custom",
-      "timeoutTip": "The watchdog stops this run once it exceeds the limit in minutes. With no limit, runs are never stopped automatically.",
-      "enabled": "Enable task"
+      "timeoutTip": "The watchdog stops this run once it exceeds the limit in minutes. With no limit, runs are never stopped automatically."
     },
     "section": {
-      "session": "Session"
+      "model": "Model",
+      "session": "Session",
+      "advanced": "Advanced"
     },
     "rule": {
       "triggerTip": "Click to configure the schedule rule",
@@ -173,6 +174,7 @@
     "runNowFailed": "Failed to start task: {0}",
     "projectRequired": "Select a project",
     "agentRequired": "Select an Agent",
+    "providerRequired": "Select a provider",
     "modelRequired": "Select a model",
     "logs": {
       "taskFilter": "Task",

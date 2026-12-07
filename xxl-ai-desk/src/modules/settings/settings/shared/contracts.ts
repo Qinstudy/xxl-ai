@@ -5,7 +5,7 @@
 
 import type { QuickAction, ShortcutMap } from '@modules/common/shared/contracts/quickAction'
 import type { ReasoningLevel } from '@modules/common/shared/model'
-import type { PermissionMode } from '@modules/common/shared/permission'
+import type { ResourcePermission } from '@modules/common/shared/resourcePermission'
 
 /* 外观：浅色 / 深色 / 跟随系统 */
 export const APPEARANCES = ['light', 'dark', 'system'] as const
@@ -14,7 +14,7 @@ export type Appearance = (typeof APPEARANCES)[number]
 /* 主题配色预设（顺序即设置页展示顺序：中性 → 冷蓝 → 青绿 → 暖色 → 紫粉，第一套为安装默认） */
 export const THEME_PRESETS = [
   /* 中性（极简灰为安装默认） */
-  'github',
+  'minimal',
   'classic',
   /* 冷蓝色系 */
   'nord',
@@ -68,8 +68,8 @@ export interface SessionDefaults {
   modelId: string
   /* 上次选择的推理等级 */
   reasoningLevel: ReasoningLevel
-  /* 上次选择的权限模式 */
-  permissionMode: PermissionMode
+  /* 上次选择的资源权限 */
+  resourcePermission: ResourcePermission
 }
 
 /* 应用设置 */
@@ -80,7 +80,7 @@ export interface AppSettings {
   themePreset: ThemePreset
   /* 界面语言（不支持运行时切换，需重启生效） */
   language: 'zh' | 'en'
-  /* 新建会话默认配置（项目 / Agent / 模型 / 推理等级 / 权限模式） */
+  /* 新建会话默认配置（项目 / Agent / 模型 / 推理等级 / 资源权限） */
   sessionDefaults: SessionDefaults
   /* 个性化：应用名称（左上角 Logo 区域）与 Slogan（空态欢迎语） */
   appName: string
@@ -97,6 +97,8 @@ export interface AppSettings {
   runtimePythonPath: string
   /* 启动时自动检查客户端更新 */
   updateAutoCheck: boolean
+  /* 长期记忆：开启后全部项目启用记忆（生成与注入） */
+  memoryEnabled: boolean
   /* 开发者模式：控制工具面板是否展示「会话观测」入口（观测数据始终记录） */
   developerMode: boolean
   /* 定时任务：阻止系统睡眠（屏幕仍可关闭） */

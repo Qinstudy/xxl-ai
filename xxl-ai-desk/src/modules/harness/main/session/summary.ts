@@ -12,7 +12,7 @@ import { SESSION_SUMMARY_MAX_CHARS, isRuntimeSource } from '../../shared/session
 import { harnessDeps } from '../wiring'
 import { resolveFallbackTarget } from '../model/target'
 import { GENERATE_REQUEST_TIMEOUT, requestWorker } from '../runtime/host'
-import type { HarnessStoredMessage } from '../../shared/ports'
+import type { HistoryMessage } from '../../shared/ports'
 import type { SessionSummaryGenerateInput } from '../../shared/protocol'
 
 /* 上下文使用率触发阈值：达到 80% 即主动压缩 */
@@ -24,6 +24,9 @@ const SUMMARY_TURN_LIMIT = 20
 /* 压缩入参最大转录长度（字符）：超长从最旧内容截断，控制压缩请求成本 */
 const TRANSCRIPT_MAX_CHARS = 60_000
 
+/* 单个工具参数 / 结果的转录上限：保留动作与关键信息，不展开大段输出 */
+const TOOL_TEXT_MAX_CHARS = 400
+
 /* 生成中的会话：同一会话同时只跑一个摘要任务 */
 const compressingSessions = new Set<number>()
 
@@ -34,7 +37,7 @@ export interface SessionCompressionContext {
 }
 
 /* 提取消息正文：只取 text 块，排除 thinking 与工具调用 / 工具结果 */
-function extractMessageText(row: HarnessStoredMessage): string {
+function extractMessageText(row: HistoryMessage): string {
   if (!row.data) {
     return row.content.trim()
   }
@@ -55,16 +58,63 @@ function extractMessageText(row: HarnessStoredMessage): string {
   }
 }
 
-/* 拼接增量转录：只保留真实用户 / 助手正文，注入消息与工具结果不参与 */
-function buildTranscript(messages: HarnessStoredMessage[]): string {
-  const text = messages
-    .filter(
-      (row) => (row.role === 'user' || row.role === 'assistant') && !isRuntimeSource(row.source)
-    )
-    .map((row) => ({ role: row.role, text: extractMessageText(row) }))
-    .filter((row) => row.text)
-    .map((row) => `${row.role}: ${row.text}`)
-    .join('\n\n')
+/* 提取工具调用：工具名 + 参数，供摘要记录实际动作 */
+function extractToolCalls(row: HistoryMessage): string[] {
+  if (!row.data) {
+    return []
+  }
+  try {
+    const content = (JSON.parse(row.data) as { content?: unknown }).content
+    if (!Array.isArray(content)) {
+      return []
+    }
+    return content
+      .filter((part) => (part as { type?: string }).type === 'toolCall')
+      .map((part) => {
+        const block = part as { name?: string; arguments?: unknown }
+        let args = ''
+        try {
+          args = JSON.stringify(block.arguments ?? {})
+        } catch {
+          args = String(block.arguments ?? '')
+        }
+        const clipped = args.length > TOOL_TEXT_MAX_CHARS ? `${args.slice(0, TOOL_TEXT_MAX_CHARS)}…` : args
+        return `${block.name ?? 'tool'} ${clipped}`
+      })
+  } catch {
+    return []
+  }
+}
+
+/* 拼接增量转录：用户 / 助手正文 + 工具调用与结果，注入消息不参与 */
+function buildTranscript(messages: HistoryMessage[]): string {
+  const lines: string[] = []
+  for (const row of messages) {
+    if (isRuntimeSource(row.source)) {
+      continue
+    }
+    if (row.role === 'user' || row.role === 'assistant') {
+      const text = extractMessageText(row)
+      if (text) {
+        lines.push(`${row.role}: ${text}`)
+      }
+      if (row.role === 'assistant') {
+        const calls = extractToolCalls(row)
+        if (calls.length > 0) {
+          lines.push(`tool_call: ${calls.join(' | ')}`)
+        }
+      }
+      continue
+    }
+    if (row.role === 'toolResult') {
+      const text = extractMessageText(row) || row.content.trim()
+      if (text) {
+        const clipped = text.length > TOOL_TEXT_MAX_CHARS ? `${text.slice(0, TOOL_TEXT_MAX_CHARS)}…` : text
+        lines.push(`tool_result: ${clipped}`)
+      }
+    }
+  }
+  const text = lines.join('\n\n')
   return text.length > TRANSCRIPT_MAX_CHARS ? text.slice(-TRANSCRIPT_MAX_CHARS) : text
 }
 
@@ -112,7 +162,7 @@ export async function maybeCompressSession(context: SessionCompressionContext): 
   }
   const { data, store } = harnessDeps()
   const current = store.getSessionSummary(sessionId)
-  const messages = store.listMessagesAfter(sessionId, current.lastMessageId)
+  const messages = store.listHistoryMessagesAfter(sessionId, current.lastMessageId)
   if (messages.length === 0) {
     return
   }
@@ -139,7 +189,7 @@ export async function maybeCompressSession(context: SessionCompressionContext): 
     log.warn(`[session-summary] 跳过压缩：会话 ${sessionId} 未找到可用模型`)
     return
   }
-  const lastMessageId = messages[messages.length - 1].id
+  const lastMessageId = messages[messages.length - 1].messageId
   compressingSessions.add(sessionId)
   try {
     const content = await generateSummary({

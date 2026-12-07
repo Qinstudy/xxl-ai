@@ -4,7 +4,9 @@
 -->
 <script setup lang="ts">
 import { computed, onBeforeUpdate, onMounted, onUpdated, ref } from 'vue'
-import { ElImageViewer } from 'element-plus'
+import { ElImageViewer, ElMessage } from 'element-plus'
+import { api } from '@modules/common/renderer/api'
+import { ipcErrorMessage } from '@modules/common/renderer/utils/ipcError'
 import { renderMarkdown } from '@modules/common/renderer/components/MarkdownBlock/useMarkdown'
 import { onCodeBlockClick, restoreCodeBlockState } from '@modules/common/renderer/components/MarkdownBlock/useCodeBlock'
 import { onContentLinkClick } from '@modules/common/renderer/composables/useContentLink'
@@ -68,18 +70,58 @@ function openPreview(image: HTMLImageElement): void {
   preview.value = { urls, index: Math.max(0, images.indexOf(image)) }
 }
 
+/* 预览工作区文件：交给系统默认应用打开 */
+async function previewFileCard(path: string): Promise<void> {
+  if (!path) {
+    return
+  }
+  try {
+    await api.shell.openPath(path)
+  } catch (error) {
+    ElMessage.error(ipcErrorMessage(error))
+  }
+}
+
+/* 下载工作区文件卡片：数据属性由 Markdown 规则写入，路径已解析为绝对路径 */
+async function downloadFileCard(card: HTMLElement): Promise<void> {
+  const path = card.dataset.filePath ?? ''
+  if (!path) {
+    return
+  }
+  try {
+    await api.shell.saveFile(path, card.dataset.fileName)
+  } catch (error) {
+    ElMessage.error(ipcErrorMessage(error))
+  }
+}
+
 /*
- * 内容点击委托：链接 → 系统浏览器；代码块 → 复制/换行/展开；图片 → 预览。
+ * 内容点击委托：卡片操作（预览 / 下载）→ 链接 → 代码块 → 图片预览。
  * 均返回是否已消费点击，避免同一事件重复处理。
  */
 function handleClick(event: MouseEvent): void {
+  const target = event.target as HTMLElement | null
+  const action = target?.closest?.('[data-file-action]') as HTMLElement | null
+  if (action) {
+    event.preventDefault()
+    event.stopPropagation()
+    const card = action.closest('.md-file-card') as HTMLElement | null
+    if (!card) {
+      return
+    }
+    if (action.dataset.fileAction === 'preview') {
+      void previewFileCard(card.dataset.filePath ?? '')
+    } else {
+      void downloadFileCard(card)
+    }
+    return
+  }
   if (onContentLinkClick(event)) {
     return
   }
   if (onCodeBlockClick(event)) {
     return
   }
-  const target = event.target
   if (target instanceof HTMLImageElement && target.classList.contains('md-image')) {
     openPreview(target)
   }

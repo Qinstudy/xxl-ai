@@ -3,9 +3,11 @@ package com.xxl.ai.api.business.chat.service;
 import com.xxl.ai.api.business.agent.model.entity.Agent;
 import com.xxl.ai.api.business.session.model.dto.ArtifactDownloadDTO;
 import com.xxl.ai.api.business.session.model.dto.ArtifactPreviewDTO;
+import com.xxl.ai.api.business.session.model.dto.SessionAttachmentDTO;
 import com.xxl.tool.response.Response;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -38,14 +40,32 @@ public interface ChatService {
     Agent requireReadyAgentById(long agentId);
 
     /**
+     * 发起流式对话（支持附件与动态变量槽位注入）
+     */
+    SseEmitter send(String uuid, String visitorId, long sessionId, String content,
+                    List<SessionAttachmentDTO> attachments, Map<String, String> variables);
+
+    /**
      * 发起流式对话：校验会话 → 落库用户消息与助手占位 → 投递任务 → 打开 SSE 连接
      */
-    SseEmitter send(String uuid, String visitorId, long sessionId, String content);
+    default SseEmitter send(String uuid, String visitorId, long sessionId, String content,
+                            List<SessionAttachmentDTO> attachments) {
+        return send(uuid, visitorId, sessionId, content, attachments, null);
+    }
 
     /**
      * 发起流式对话（支持动态变量槽位注入）
      */
-    SseEmitter send(String uuid, String visitorId, long sessionId, String content, Map<String, String> variables);
+    default SseEmitter send(String uuid, String visitorId, long sessionId, String content, Map<String, String> variables) {
+        return send(uuid, visitorId, sessionId, content, null, variables);
+    }
+
+    /**
+     * 发起流式对话（兼容旧签名）
+     */
+    default SseEmitter send(String uuid, String visitorId, long sessionId, String content) {
+        return send(uuid, visitorId, sessionId, content, null, null);
+    }
 
     /**
      * 断线/刷新续传：校验访客归属，从结果流 {@code lastEventId} 之后继续转发，不重新生成

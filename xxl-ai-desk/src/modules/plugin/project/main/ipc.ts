@@ -9,11 +9,10 @@ import { getProjectsDir } from '@modules/common/main/config/paths'
 import type { IpcContext } from '@modules/common/main/ipc'
 import { t } from '@modules/common/main/i18n'
 import { PROJECT_IPC } from '../shared/ipc'
-import { createProject, deleteProject, getProject, listProjects, renameProject, setProjectMemoryEnabled } from './projectService'
+import { createProject, deleteProject, getProject, listProjects, renameProject } from './projectService'
 import { registerLocalFileRoot } from '@modules/common/main/utils/localFileRoots'
 import { deleteSession, listSessionIdsByProject } from '@modules/chat/main'
 import { onSessionRuntimeDiscard } from '@modules/harness'
-import { clearTraces } from '@modules/toolPanel/observation/main'
 
 export function registerProjectIpc(ipc: IpcContext): void {
   /* 项目目录加入本地文件协议允许根 */
@@ -42,7 +41,6 @@ export function registerProjectIpc(ipc: IpcContext): void {
     /* 先清会话与运行时，最后删项目：中途失败不会留下不可见的孤儿会话 */
     for (const sessionId of sessionIds) {
       await onSessionRuntimeDiscard(sessionId)
-      clearTraces(sessionId)
       deleteSession(sessionId)
     }
     deleteProject(id)
@@ -53,7 +51,4 @@ export function registerProjectIpc(ipc: IpcContext): void {
       shell.showItemInFolder(project.path)
     }
   })
-  ipc.handle(PROJECT_IPC.setMemoryEnabled, (_event, id: number, enabled: boolean) =>
-    setProjectMemoryEnabled(id, enabled)
-  )
 }

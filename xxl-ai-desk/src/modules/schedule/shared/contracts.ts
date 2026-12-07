@@ -4,7 +4,7 @@
  */
 
 import type { ReasoningLevel } from '@modules/common/shared/model'
-import type { PermissionMode } from '@modules/common/shared/permission'
+import type { ResourcePermission } from '@modules/common/shared/resourcePermission'
 import type { PageQuery } from '@modules/common/shared/contracts/pagination'
 import { DEFAULT_APP_SETTINGS } from '@modules/settings/settings/shared'
 
@@ -17,11 +17,11 @@ export type ScheduleSessionBlockPolicy = 'skip' | 'force'
 /* 调度过期策略：记录最近一次错过 / 错过时立即执行一次 */
 export type ScheduleExpiredPolicy = 'ignore' | 'runOnce'
 
-/* 上次运行结果：成功 / 失败 / 跳过（空串表示尚未运行） */
-export type ScheduleRunStatus = 'success' | 'failed' | 'skipped' | ''
+/* 上次运行结果：未运行 / 成功 / 失败 / 跳过 */
+export type ScheduleRunStatus = 'idle' | 'success' | 'failed' | 'skipped'
 
-/* 运行日志状态：进行中 / 成功 / 失败跳过 / 失败 */
-export type ScheduleLogStatus = 'running' | 'success' | 'skip' | 'failed'
+/* 运行日志状态：进行中 / 成功 / 跳过 / 失败 */
+export type ScheduleLogStatus = 'running' | 'success' | 'skipped' | 'failed'
 
 /* 日志触发方式：定时触发 / 立即运行 / 过期补偿 */
 export type ScheduleLogTrigger = 'schedule' | 'manual' | 'expired'
@@ -44,8 +44,8 @@ export interface ScheduledTaskDTO {
   handleModelId: string
   /* 执行属性：推理等级 */
   handleReasoningLevel: ReasoningLevel
-  /* 执行属性：权限模式 */
-  handlePermissionMode: PermissionMode
+  /* 执行属性：资源权限 */
+  handleResourcePermission: ResourcePermission
   /* 触发属性：Quartz 风格 7 段表达式「秒 分 时 日 月 周 年」，本地时区 */
   triggerExpression: string
   /* 执行属性：每次新建会话 / 复用上次会话 */
@@ -58,7 +58,7 @@ export interface ScheduledTaskDTO {
   handleTimeoutMinutes: number
   /* 触发属性：是否参与调度 */
   triggerEnabled: boolean
-  /* 触发属性：最后调度事件时刻（ISO，取计划时刻；运行 / 跳过 / 错过都写，手动运行不写） */
+  /* 触发属性：调度水位（ISO）：最近一次已处理计划时刻；新建 / 规则 / 启停变化时写当前时刻作为基线 */
   triggerLastAt: string
   /* 执行属性：上次触发结果 */
   handleLastStatus: ScheduleRunStatus
@@ -89,7 +89,7 @@ export interface ScheduledTaskInput {
   handleProviderId: number
   handleModelId: string
   handleReasoningLevel: ReasoningLevel
-  handlePermissionMode: PermissionMode
+  handleResourcePermission: ResourcePermission
   triggerExpression: string
   handleSessionMode: ScheduleSessionMode
   handleSessionBlockPolicy: ScheduleSessionBlockPolicy

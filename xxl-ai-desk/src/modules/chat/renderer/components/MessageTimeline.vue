@@ -7,6 +7,7 @@ import { computed, ref, watch, type ComponentPublicInstance } from 'vue'
 import { MarkdownBlock } from '@modules/common/renderer/components'
 import ThinkingTicker from '@modules/chat/renderer/components/ThinkingTicker.vue'
 import { toolArgsText, toolView } from '@modules/chat/renderer/composables/useToolView'
+import { stepTitle } from '@modules/chat/renderer/config/stepView'
 import { useNow } from '@modules/chat/renderer/composables/useNow'
 import { useChatStore } from '@modules/chat/renderer'
 import { useProjectStore } from '@modules/plugin/project/renderer'
@@ -36,11 +37,12 @@ function stepKey(kind: 'thinking' | 'tool', key: number | string): string {
   return `${kind}:${key}`
 }
 
-/* 最后一个非正文片段下标：完成后用于把分隔线放在过程明细与答复正文之间 */
+/* 最后一个过程片段下标：完成后用于把分隔线放在过程明细与答复正文之间 */
 const lastProcessIndex = computed(() => {
   const parts = props.message.parts
   for (let index = parts.length - 1; index >= 0; index--) {
-    if (parts[index].type !== 'text') {
+    const part = parts[index]
+    if (part.type !== 'text' || part.processOnly) {
       return index
     }
   }
@@ -59,13 +61,13 @@ function formatTurnDuration(ms: number): string {
   return t('chat.turnDurationMinSec', [Math.floor(totalSeconds / 60), totalSeconds % 60])
 }
 
-/* 运行中文案：实时展示本轮已用耗时（尾部带跳动省略号） */
+/* 运行中文案：实时展示本轮已用耗时（尾部带跳动省略号）；不足 1 秒按 1 秒计，避免起始显示 0 秒误导用户 */
 const pendingLabel = computed(() => {
   const { startedAt } = props.message
   if (!startedAt) {
     return t('chat.turnRunningNoTime')
   }
-  return t('chat.turnRunning', [formatTurnDuration(now.value - startedAt)])
+  return t('chat.turnRunning', [formatTurnDuration(Math.max(1000, now.value - startedAt))])
 })
 
 /* 本轮总耗时（仅流式轮次有时间戳，重载后不展示） */
@@ -78,7 +80,9 @@ const turnDuration = computed(() => {
 })
 
 /* 是否存在执行过程片段（思考/工具）；仅正文的轮次无需折叠 */
-const hasProcess = computed(() => props.message.parts.some((part) => part.type !== 'text'))
+const hasProcess = computed(() =>
+  props.message.parts.some((part) => part.type !== 'text' || part.processOnly)
+)
 
 /* 完成后过程明细是否展开（默认折叠，仅保留最终答复） */
 const processOpen = ref(false)
@@ -238,7 +242,7 @@ function toolDetailsText(tool: ToolCallState): string {
             <Cpu v-else />
           </el-icon>
           <span class="step-label">
-            {{ message.pending && isLastPart(index) ? t('chat.thinkingActive') : t('chat.thinkingDone') }}
+            {{ stepTitle('thinking') }}
           </span>
           <el-icon class="step-chevron" :class="{ open: thinkingExpanded(index) }">
             <ArrowDown />
@@ -297,9 +301,9 @@ function toolDetailsText(tool: ToolCallState): string {
 
       <!-- 正文片段：独立渲染块按内容缓存，仅该片段变化时重新解析与消毒 -->
       <MarkdownBlock
-        v-else-if="part.type === 'text'"
+        v-else-if="part.type === 'text' && (!part.processOnly || processVisible)"
         class="step step-text"
-        :class="{ 'is-error': part.error || (message.error && isLastPart(index)) }"
+        :class="{ 'is-error': part.error || (message.error && isLastPart(index)), 'is-retry': part.retry }"
         :content="part.text"
         :base-dir="baseDir"
       />
@@ -333,7 +337,7 @@ function toolDetailsText(tool: ToolCallState): string {
 
 /* 轮次摘要行：折叠时底部细线区分答复正文；展开时细线移到过程明细之后 */
 .turn-summary-row {
-  padding-bottom: 8px;
+  padding-bottom: 10px;
 }
 
 .turn-summary-row.with-divider {
@@ -343,7 +347,7 @@ function toolDetailsText(tool: ToolCallState): string {
 /* 过程明细与答复正文的分隔线：只在过程展开且后面还有正文时出现 */
 .process-divider {
   height: 1px;
-  margin: 2px 0;
+  margin: 6px 0 12px;
   background: var(--desk-border);
 }
 
@@ -427,12 +431,6 @@ function toolDetailsText(tool: ToolCallState): string {
   font-weight: 500;
 }
 
-/* 思考完成后弱化为次要文案 */
-.step-thinking:not(.active) .step-label {
-  color: var(--desk-text-tertiary);
-  font-weight: 400;
-}
-
 .step-tool .tool-detail {
   flex: 1;
   min-width: 0;
@@ -448,6 +446,7 @@ function toolDetailsText(tool: ToolCallState): string {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
+  margin-left: auto;
   font-size: var(--desk-font-sm);
 }
 
@@ -474,7 +473,6 @@ function toolDetailsText(tool: ToolCallState): string {
   flex-shrink: 0;
   font-size: var(--desk-font-xs);
   color: var(--desk-text-tertiary);
-  transition: transform 0.2s ease;
 }
 
 .step-chevron.open {
@@ -536,6 +534,10 @@ function toolDetailsText(tool: ToolCallState): string {
 
 .markdown-body.is-error {
   color: var(--desk-danger);
+}
+
+.markdown-body.is-retry {
+  color: var(--desk-warning);
 }
 
 /* 生成中的尾部活动指示：小三点 + 文案，常驻直至本轮结束 */

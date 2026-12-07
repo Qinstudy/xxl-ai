@@ -10,29 +10,31 @@ import type { BrowserWindow } from 'electron'
 import type { IpcContext } from '@modules/common/main/ipc'
 import { getSettings } from '@modules/settings/settings/main'
 import { getProvider } from '@modules/settings/provider/main'
-import { getProject, getProjectMemory, saveProjectMemory } from '@modules/plugin/project/main'
-import { getAgentById, getAgentMemory } from '@modules/plugin/agent/main'
+import { getProject } from '@modules/plugin/project/main'
+import { getMemoryState, saveMemory } from '@modules/plugin/memory/main'
+import { getAgentById } from '@modules/plugin/agent/main'
 import { listMcpRuntimeConfigs } from '@modules/plugin/mcp/main'
 import { listSkillsForRuntime } from '@modules/plugin/skill/main'
 import { buildMcpRuntimePath, buildRuntimePath } from '@modules/platform/main'
 import { getSkillsDir } from '@modules/common/main/config/paths'
 import {
   appendTurnMessages,
+  appendTurnNotice,
   countTurnsAfter,
   getSession,
   getSessionSummary,
   isSessionRemoved,
-  listMessages,
-  listMessagesAfter,
+  listHistoryMessages,
+  listHistoryMessagesAfter,
   listNewProjectMessages,
   replaceTurnMessages,
-  saveSessionContextBreakdown,
+  saveSessionContextUsage,
   saveSessionSummary,
   startTurn,
   updateSession,
   updateSessionStatus
 } from '@modules/chat/main'
-import { CHAT_IPC, resolveSessionHumanMode } from '@modules/chat/shared'
+import { CHAT_IPC, resolveSessionCollaborationMode } from '@modules/chat/shared'
 import {
   configureHarness,
   resolveUnattendedInteraction,
@@ -57,7 +59,7 @@ export function configureHarnessRuntime(
   setInteractionAutoResolver((sessionId, request) => {
     const session = getSession(sessionId)
     return session
-      ? resolveUnattendedInteraction(resolveSessionHumanMode(session), request)
+      ? resolveUnattendedInteraction(resolveSessionCollaborationMode(session), request)
       : null
   })
 
@@ -67,20 +69,10 @@ export function configureHarnessRuntime(
     getAgent: toAgentSnapshot,
     getProject: (projectId) => {
       const project = getProject(projectId)
-      return project
-        ? { id: project.id, path: project.path, memoryEnabled: project.memoryEnabled }
-        : null
+      return project ? { id: project.id, path: project.path } : null
     },
     getProvider: toProviderConfig,
-    getAgentMemory,
-    getProjectMemoryState: (projectId) => {
-      const memory = getProjectMemory(projectId)
-      return {
-        content: memory.content,
-        lastMessageTime: memory.lastMessageTime,
-        updateTime: memory.updateTime
-      }
-    },
+    getMemoryState,
     listSkills: listSkillsForRuntime,
     listMcpServers: listMcpRuntimeConfigs,
     getSettings,
@@ -95,20 +87,19 @@ export function configureHarnessRuntime(
       beginTurn: startTurn,
       replaceTurnMessages,
       appendTurnMessages,
+      appendTurnNotice,
       updateSessionStatus,
       updateSessionTitle: (sessionId, title) => {
         updateSession(sessionId, { title })
       },
-      saveContextBreakdown: saveSessionContextBreakdown,
+      saveContextUsage: saveSessionContextUsage,
       getSessionSummary,
-      listMessages,
-      listMessagesAfter,
+      listHistoryMessages,
+      listHistoryMessagesAfter,
       countTurnsAfter,
       saveSessionSummary,
       listNewProjectMessages,
-      saveAgentMemory: (projectId, content, lastMessageTime) => {
-        saveProjectMemory(projectId, content, lastMessageTime)
-      },
+      saveMemory,
       /* 进程内删除标记：事件高频路径只做内存判断，不查库 */
       isSessionActive: (sessionId) => !isSessionRemoved(sessionId)
     },
@@ -140,10 +131,7 @@ function toSessionSnapshot(sessionId: number): HarnessSessionSnapshot | null {
     providerId: session.providerId,
     modelId: session.modelId,
     reasoningLevel: session.reasoningLevel,
-    permissionMode: session.permissionMode,
-    humanMode: session.humanMode,
-    effectiveHumanMode: resolveSessionHumanMode(session),
-    triggerType: session.triggerType
+    resourcePermission: session.resourcePermission
   }
 }
 

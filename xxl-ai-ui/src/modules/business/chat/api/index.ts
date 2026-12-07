@@ -6,10 +6,15 @@
  */
 import { request } from '@/utils/request'
 import type { Response } from '@/types'
-import type { AgentChatInfo } from '../types'
-import type { ArtifactPreviewDTO, Session, SessionMsg } from '@/modules/business/session/types'
+import type { AgentChatInfo, WorkspaceFileEntry } from '../types'
+import type { ArtifactPreviewDTO, Session, SessionAttachment, SessionMessage } from '@/modules/business/session/types'
 
 const BASE = import.meta.env.VITE_APP_BASE_API ?? ''
+
+/** 工作区文件挂载地址前缀：{BASE}/chat/file/{uuid}/{visitorId}/ */
+function buildWorkspaceFileBase(uuid: string, visitorId: string): string {
+  return `${BASE}/chat/file/${encodeURIComponent(uuid)}/${encodeURIComponent(visitorId)}/`
+}
 
 /** 公开对话 API，调用方式：chatApi.sendStream(...) */
 export const chatApi = {
@@ -56,6 +61,18 @@ export const chatApi = {
   },
 
   /**
+   * 查询会话详情（公开观测：指标与上下文快照）
+   */
+  loadSessionDetail(sessionId: number): Promise<Response<Session>> {
+    return request({
+      url: '/chat/session/detail',
+      method: 'get',
+      // 加时间戳避免浏览器 / 代理缓存轮询结果
+      params: { sessionId, _t: Date.now() }
+    })
+  },
+
+  /**
    * 修改对话标题
    *
    * @param sessionId 对话主键
@@ -93,11 +110,11 @@ export const chatApi = {
    * @param visitorId 访客标识
    * @returns 消息列表
    */
-  listMsg(sessionId: number, visitorId: string): Promise<Response<SessionMsg[]>> {
+  listMsg(sessionId: number, visitorId?: string): Promise<Response<SessionMessage[]>> {
     return request({
       url: '/chat/session/msgList',
       method: 'get',
-      params: { sessionId, visitorId }
+      params: visitorId ? { sessionId, visitorId } : { sessionId }
     })
   },
 
@@ -134,25 +151,90 @@ export const chatApi = {
   },
 
   /**
+   * 上传会话文件：落到当前 Agent×访客工作区 tmp 目录
+   */
+  uploadFile(uuid: string, visitorId: string, file: File): Promise<Response<SessionAttachment>> {
+    const formData = new FormData()
+    formData.append('file', file)
+    return request({
+      url: '/chat/file/upload',
+      method: 'post',
+      params: { uuid, visitorId },
+      data: formData,
+      timeout: 60000,
+      headers: { repeatSubmit: false }
+    })
+  },
+
+  /**
+   * 删除待发送附件：仅允许工作区 tmp 目录
+   */
+  deleteFile(uuid: string, visitorId: string, path: string): Promise<Response<string>> {
+    return request({
+      url: '/chat/file/delete',
+      method: 'post',
+      params: { uuid, visitorId, path }
+    })
+  },
+
+  /**
+   * 工作区文件树：列出目录直接子项
+   */
+  listWorkspaceFiles(uuid: string, visitorId: string, path = ''): Promise<Response<WorkspaceFileEntry[]>> {
+    return request({
+      url: '/chat/file/list',
+      method: 'get',
+      params: { uuid, visitorId, path }
+    })
+  },
+
+  /**
+   * 工作区文件访问地址（相对站点根，含 BASE，供 img / video / 新标签页 / 下载使用）
+   *
+   * 服务端按真实类型返回文件，展示还是下载由调用方决定。
+   */
+  workspaceFileBase(uuid: string, visitorId: string): string {
+    return buildWorkspaceFileBase(uuid, visitorId)
+  },
+
+  /**
+   * 工作区文件访问地址：逐段编码，避免整段编码把分隔符转成 %2F 被服务端拒绝
+   */
+  workspaceFileUrl(uuid: string, visitorId: string, path: string): string {
+    return buildWorkspaceFileBase(uuid, visitorId) + path.split('/').map(encodeURIComponent).join('/')
+  },
+
+  /**
    * 发送消息（SSE 流式）
    *
    * 经原生 fetch 拉取流，返回可读流 reader 由调用方逐行解析。
+   *
+   * @param uuid Agent 发布 UUID
+   * @param visitorId 访客标识
+   * @param sessionId 对话主键
+   * @param content 消息内容
+   * @param attachments 用户附件（path 由服务端重新校验）
+   * @param variables 提示词动态变量映射
+   * @param signal 中断信号
+   * @returns 可读流 reader
    */
   async sendStream(
     uuid: string,
     visitorId: string,
     sessionId: number,
     content: string,
+    attachments: SessionAttachment[] = [],
     variables?: Record<string, string>,
     signal?: AbortSignal
   ): Promise<ReadableStreamDefaultReader<Uint8Array> | null> {
     const token = localStorage.getItem('xxl-ai-visitor-token')
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
     if (token) headers['X-Visitor-Token'] = token
+    if (visitorId) headers['X-Visitor-Id'] = visitorId
     const response = await fetch(`${BASE}/chat/send`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ uuid, visitorId, sessionId, content, variables }),
+      body: JSON.stringify({ uuid, visitorId, sessionId, content, attachments, variables }),
       signal
     })
     if (!response.ok || !response.body) {

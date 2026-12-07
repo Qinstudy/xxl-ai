@@ -22,7 +22,7 @@ import {
 import { DEFAULT_APP_SETTINGS, DEFAULT_SESSION_DEFAULTS } from '@modules/settings/settings/shared/defaults'
 import { DEFAULT_SHORTCUTS } from '@modules/common/shared/contracts/quickAction'
 import { normalizeReasoningLevel } from '@modules/common/shared/model'
-import { normalizePermissionMode } from '@modules/common/shared/permission'
+import { normalizeResourcePermission } from '@modules/common/shared/resourcePermission'
 
 /* 外观取值集合（用于配置合法性校验） */
 const APPEARANCE_VALUES = new Set<string>(APPEARANCES)
@@ -161,7 +161,7 @@ function parseSessionDefaults(map: Map<string, string>): SessionDefaults {
     modelId:
       typeof stored.modelId === 'string' ? stored.modelId : DEFAULT_SESSION_DEFAULTS.modelId,
     reasoningLevel: normalizeReasoningLevel(stored.reasoningLevel),
-    permissionMode: normalizePermissionMode(stored.permissionMode)
+    resourcePermission: normalizeResourcePermission(stored.resourcePermission)
   }
 }
 
@@ -183,6 +183,7 @@ export function getSettings(): AppSettings {
     runtimeNodePath: map.get('runtimeNodePath') ?? DEFAULT_APP_SETTINGS.runtimeNodePath,
     runtimePythonPath: map.get('runtimePythonPath') ?? DEFAULT_APP_SETTINGS.runtimePythonPath,
     updateAutoCheck: readBoolean(map, 'updateAutoCheck'),
+    memoryEnabled: readBoolean(map, 'memoryEnabled'),
     developerMode: readBoolean(map, 'developerMode'),
     scheduleKeepAwake: readBoolean(map, 'scheduleKeepAwake'),
     scheduleMaxConcurrency: normalizeScheduleNumber(

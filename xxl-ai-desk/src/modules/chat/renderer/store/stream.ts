@@ -181,6 +181,7 @@ export function createChatStream(context: ChatStreamContext) {
           const tool: ToolCallState = {
             id: event.toolCallId ?? uid(),
             name: event.toolName ?? 'tool',
+            source: event.toolSource,
             toolLabel: event.toolLabel,
             status: 'running',
             args: event.args,
@@ -204,16 +205,6 @@ export function createChatStream(context: ChatStreamContext) {
         }
         break
       }
-      case 'usage': {
-        /* 最近一次模型响应结束：更新当前会话的上下文占用 */
-        const used = Number(event.used) || 0
-        const assistant = streamAssistant(sessionId)
-        if (assistant && used > 0) {
-          assistant.contextTokens = used
-          assistant.contextWindow = Number(event.window) || undefined
-        }
-        break
-      }
       case 'notice': {
         /* 非致命异常：写入异常备注并标记该段为 error，本轮继续执行 */
         flushBuffers(sessionId)
@@ -224,6 +215,22 @@ export function createChatStream(context: ChatStreamContext) {
             type: 'text',
             text: note,
             error: true
+          })
+          refreshContent(assistant)
+        }
+        break
+      }
+      case 'retry': {
+        /* 失败重试：作为过程片段展示，不进入最终正文 */
+        flushBuffers(sessionId)
+        const assistant = streamAssistant(sessionId)
+        const note = event.message ?? ''
+        if (assistant && note) {
+          appendPart(assistant, {
+            type: 'text',
+            text: note,
+            retry: true,
+            processOnly: true
           })
           refreshContent(assistant)
         }

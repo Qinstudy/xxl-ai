@@ -1,21 +1,25 @@
 package com.xxl.ai.api.business.chat.controller;
 
+import com.xxl.ai.api.business.chat.model.adaptor.ChatSessionAdaptor;
+import com.xxl.ai.api.business.chat.model.dto.ChatSessionDTO;
+import com.xxl.ai.api.business.chat.model.dto.ChatSessionMessageDTO;
 import com.xxl.ai.api.business.session.model.entity.Session;
-import com.xxl.ai.api.business.session.model.entity.SessionMsg;
+import com.xxl.ai.api.business.session.model.vo.SessionConversation;
 import com.xxl.ai.api.business.session.service.SessionService;
+import com.xxl.ai.api.framework.util.I18nUtil;
+import com.xxl.ai.api.framework.util.VisitorSecurityTool;
 import com.xxl.sso.core.annotation.XxlSso;
+import com.xxl.tool.core.StringTool;
 import com.xxl.tool.response.Response;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-
-import com.xxl.ai.api.framework.util.VisitorSecurityTool;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * 对话会话公开访问 Controller（C端）：免管理端登录态，按访问 URL（UUID）直接访问
@@ -40,16 +44,20 @@ public class ChatSessionController {
      */
     @RequestMapping("/create")
     @XxlSso(login = false)
-    public Response<Session> create(HttpServletRequest request,
-                                    HttpServletResponse response,
-                                    @RequestParam("uuid") String uuid,
-                                    @RequestParam("visitorId") String visitorId,
-                                    String title) {
+    public Response<ChatSessionDTO> create(HttpServletRequest request,
+                                           HttpServletResponse response,
+                                           @RequestParam("uuid") String uuid,
+                                           @RequestParam("visitorId") String visitorId,
+                                           String title) {
         Response<String> check = visitorSecurityTool.validateAndRefreshToken(request, response, visitorId);
         if (!check.isSuccess()) {
             return Response.ofFail(check.getMsg());
         }
-        return sessionService.create(uuid, visitorId, title);
+        Response<Session> sessionResp = sessionService.create(uuid, visitorId, title);
+        if (!sessionResp.isSuccess()) {
+            return Response.ofFail(sessionResp.getMsg());
+        }
+        return Response.ofSuccess(ChatSessionAdaptor.adapt(sessionResp.getData()));
     }
 
     /**
@@ -57,15 +65,19 @@ public class ChatSessionController {
      */
     @RequestMapping("/list")
     @XxlSso(login = false)
-    public Response<List<Session>> list(HttpServletRequest request,
-                                        HttpServletResponse response,
-                                        @RequestParam("uuid") String uuid,
-                                        @RequestParam("visitorId") String visitorId) {
+    public Response<List<ChatSessionDTO>> list(HttpServletRequest request,
+                                               HttpServletResponse response,
+                                               @RequestParam("uuid") String uuid,
+                                               @RequestParam("visitorId") String visitorId) {
         Response<String> check = visitorSecurityTool.validateAndRefreshToken(request, response, visitorId);
         if (!check.isSuccess()) {
             return Response.ofFail(check.getMsg());
         }
-        return sessionService.list(uuid, visitorId);
+        Response<List<Session>> listResp = sessionService.list(uuid, visitorId);
+        if (!listResp.isSuccess()) {
+            return Response.ofFail(listResp.getMsg());
+        }
+        return Response.ofSuccess(ChatSessionAdaptor.adaptSessions(listResp.getData()));
     }
 
     /**
@@ -100,18 +112,65 @@ public class ChatSessionController {
     }
 
     /**
+     * 会话详情（公开观测，强校验访客令牌与归属）：返回指标与上下文快照
+     */
+    @RequestMapping("/detail")
+    @XxlSso(login = false)
+    public Response<ChatSessionDTO> detail(HttpServletRequest request,
+                                           HttpServletResponse response,
+                                           @RequestParam("sessionId") long sessionId,
+                                           @RequestParam(value = "visitorId", required = false) String visitorId) {
+        String effectiveVisitorId = resolveVisitorId(request, visitorId);
+        Response<String> check = visitorSecurityTool.validateVisitor(request, effectiveVisitorId);
+        if (!check.isSuccess()) {
+            return Response.ofFail(check.getMsg());
+        }
+        // 会话观测按 3s 轮询：禁用浏览器 / 代理缓存，保证每次读取最新快照
+        response.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+        response.setHeader("Pragma", "no-cache");
+        try {
+            sessionService.requireVisitorSession(sessionId, effectiveVisitorId);
+        } catch (IllegalArgumentException e) {
+            return Response.ofFail(e.getMessage());
+        }
+        sessionService.ensureMetrics(sessionId);
+        Session session = sessionService.load(sessionId);
+        if (session == null) {
+            return Response.ofFail(I18nUtil.getString("chat_error_session_missing"));
+        }
+        return Response.ofSuccess(ChatSessionAdaptor.adapt(session));
+    }
+
+    /**
      * 消息列表（公开，强校验访客与会话归属）
      */
     @RequestMapping("/msgList")
     @XxlSso(login = false)
-    public Response<List<SessionMsg>> msgList(HttpServletRequest request,
-                                              @RequestParam("sessionId") long sessionId,
-                                              @RequestParam(value = "visitorId", required = false) String visitorId) {
-        Response<String> check = visitorSecurityTool.validateVisitor(request, visitorId);
+    public Response<List<ChatSessionMessageDTO>> msgList(HttpServletRequest request,
+                                                         @RequestParam("sessionId") long sessionId,
+                                                         @RequestParam(value = "visitorId", required = false) String visitorId) {
+        String effectiveVisitorId = resolveVisitorId(request, visitorId);
+        Response<String> check = visitorSecurityTool.validateVisitor(request, effectiveVisitorId);
         if (!check.isSuccess()) {
             return Response.ofFail(check.getMsg());
         }
-        return sessionService.msgList(sessionId, visitorId);
+        try {
+            sessionService.requireVisitorSession(sessionId, effectiveVisitorId);
+        } catch (IllegalArgumentException e) {
+            return Response.ofFail(e.getMessage());
+        }
+        Response<SessionConversation> resp = sessionService.conversation(sessionId);
+        if (!resp.isSuccess()) {
+            return Response.ofFail(resp.getMsg());
+        }
+        return Response.ofSuccess(ChatSessionAdaptor.adaptConversation(resp.getData()));
+    }
+
+    /**
+     * 解析访客标识（优先请求参数，缺失时回退 X-Visitor-Id 请求头）
+     */
+    private String resolveVisitorId(HttpServletRequest request, String visitorId) {
+        return StringTool.isNotBlank(visitorId) ? visitorId.trim() : request.getHeader(VisitorSecurityTool.HEADER_VISITOR_ID);
     }
 
     /**

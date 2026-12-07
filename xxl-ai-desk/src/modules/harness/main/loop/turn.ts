@@ -11,6 +11,7 @@ import { createHash } from 'crypto'
 import log from 'electron-log/main'
 import { translate } from '@modules/common/shared/i18n'
 import type { ContextBreakdown } from '@modules/common/shared/model'
+import type { WorkspaceFile } from '@modules/common/shared/fileTypes'
 import type { SessionStatus } from '../../shared/session'
 import type { HarnessEventPayload, HostEvent, RunAgentInput } from '../../shared/protocol'
 import type { HarnessProviderConfig } from '../../shared/ports'
@@ -21,7 +22,7 @@ import { resolveRuntimeTarget } from '../model/target'
 import { resolveSkills } from '../skill'
 import { setSessionStatus } from '../session/status'
 import { maybeCompressSession } from '../session/summary'
-import { maybeGenerateAgentMemory } from '../memory/trigger'
+import { maybeGenerateMemory } from '../memory/trigger'
 import {
   abortAgent,
   clearSessionPermissions,
@@ -136,10 +137,11 @@ function sessionAlive(sessionId: number): boolean {
  * 成功后以完整上下文覆盖落库；失败则落库可读提示并下发。
  */
 export async function runTurn(
-  input: { sessionId: number; text: string },
+  input: { sessionId: number; text: string; attachments?: WorkspaceFile[] },
   observer?: (payload: HarnessEventPayload) => void
 ): Promise<void> {
   const { sessionId, text } = input
+  const attachments = input.attachments ?? []
   const { data, store } = harnessDeps()
   /* 事件出口：渲染层统一由组合根下发；调用方（如定时任务）可额外观察本轮事件 */
   const push = (payload: HarnessEventPayload): void => {
@@ -168,8 +170,7 @@ export async function runTurn(
   let turnId = 0
   /* 本轮最后一次上下文用量：对话结束后用于判断是否触发会话压缩 */
   let roundUsage: { used: number; window: number } | null = null
-  /* 本轮最后一次上下文分项：结束时写入会话表 */
-  let roundBreakdown: ContextBreakdown | null = null
+
   /* 本轮已完成的运行时消息快照（checkpoint 回传） */
   let roundSnapshot: unknown[] = []
   /* 当前流式回复的草稿片段：只有正文 / 思考，不含未完成的工具调用 */
@@ -251,12 +252,18 @@ export async function runTurn(
     if (event.type === 'usage') {
       const { systemTokens, toolTokens, messageTokens } = event
       roundUsage = { used: event.used, window: event.window }
-      roundBreakdown =
+      const breakdown: ContextBreakdown | null =
         typeof systemTokens === 'number' &&
         typeof toolTokens === 'number' &&
         typeof messageTokens === 'number'
           ? { systemTokens, toolTokens, messageTokens }
           : null
+      /* 上下文按步骤落库：usage 事件即更新会话快照 */
+      store.saveContextUsage(sessionId, event.used, event.window, breakdown)
+    }
+    /* 运行提示 / 重试提示落库：会话观测按步骤展示，不单独计步 */
+    if ((event.type === 'notice' || event.type === 'retry') && turnId) {
+      store.appendTurnNotice(sessionId, turnId, event.message, event.type)
     }
     /* 用户已终止：错误事件转成正常结束，避免弹出「调用失败」 */
     if (event.type === 'error' && abortRequested.has(sessionId)) {
@@ -276,8 +283,6 @@ export async function runTurn(
   /* 失败兜底：把可读错误提示落到本轮并下发，避免重载/切换会话后提示丢失 */
   const fail = (raw: string): void => {
     const tip = contextReady ? describeError(raw, providerName, modelId, language) : raw
-    /* 失败前已产生用量：仍保留最近一次分项，避免面板回退成无数据 */
-    store.saveContextBreakdown(sessionId, roundBreakdown)
     setStatus('failed')
     if (!committed && turnId) {
       /* 先把已输出的草稿落库，再追加可读错误提示 */
@@ -298,13 +303,16 @@ export async function runTurn(
     }
     /* 首次对话立即以提问作为会话标题并落库：不等到生成结束，避免侧栏长时间停留在「新对话」 */
     if (!session.title.trim()) {
-      store.updateSessionTitle(sessionId, text.slice(0, 24))
+      const title = text.trim() ? text.slice(0, 24) : attachments[0]?.name ?? ''
+      if (title) {
+        store.updateSessionTitle(sessionId, title)
+      }
     }
     /*
      * 提问先落库，再进入模型执行：长轮次或进程异常退出时，
      * 用户已发送的内容与后续消息快照都能在重载后恢复。
      */
-    turnId = store.beginTurn(sessionId, text, startedAt)
+    turnId = store.beginTurn(sessionId, text, attachments, startedAt)
     /*
      * 轮次开始：手动发送与定时任务统一走此事件。
      * 渲染层发起的轮次已本地占位（streamingIds 去重）；主进程发起的轮次据此补建消息并接入流式。
@@ -324,7 +332,7 @@ export async function runTurn(
     modelId = target.modelId
     contextReady = true
 
-    /* 权限模式与文件沙箱边界：会话必须绑定有效项目，禁止回退主目录造成沙箱扩大 */
+    /* 资源权限与文件沙箱边界：会话必须绑定有效项目，禁止回退主目录造成沙箱扩大 */
     const project = session.projectId ? data.getProject(session.projectId) : null
     if (!project) {
       fail(translate(language, 'runtime.projectMissing'))
@@ -342,9 +350,9 @@ export async function runTurn(
     /* 技能 / MCP 清单：只取当前 Agent 选中的资源，摘要随系统提示下发，正文由 read_skill 按需读取 */
     const skills = resolveSkills(data.listSkills(), agent.skillIds)
     const mcpServers = data.listMcpServers().filter((item) => agent.mcpIds.includes(item.id))
-    /* Agent 记忆：项目开启记忆时注入，作为可能过时的历史事实，冲突以当前指令为准 */
+    /* 长期记忆：全局开关开启时注入，作为可能过时的历史事实，冲突以当前指令为准 */
     /* 注意：系统提示词在会话 Agent 创建时固化，以下来源统一计入运行时指纹，变化后下一轮自动重建 */
-    const memory = project.memoryEnabled ? data.getAgentMemory(project.id) : ''
+    const memory = settings.memoryEnabled ? data.getMemoryState(project.id).content : ''
     /* 会话摘要：历史轮次压缩后的结论；已有摘要时只传摘要与上次摘要后的增量消息 */
     const summary = data.getSessionSummary(sessionId)
     const systemPrompt = buildSystemPrompt({
@@ -354,14 +362,14 @@ export async function runTurn(
       summary: summary.summary,
       skills,
       mcpServers,
-      permissionMode: session.permissionMode,
+      resourcePermission: session.resourcePermission,
       tools: agent.tools
     })
     /* 历史消息不携带 system 提示：系统指令始终取当前设置，保证旧对话也随设置变更生效 */
     /* 模型上下文与完整历史分离：无摘要时取最近窗口，有摘要时取上次摘要后的全部增量 */
     const historyRows = summary.summary
-      ? store.listMessagesAfter(sessionId, summary.lastMessageId)
-      : store.listMessages(sessionId)
+      ? store.listHistoryMessagesAfter(sessionId, summary.lastMessageId)
+      : store.listHistoryMessages(sessionId)
     const history = buildHistory(historyRows, language, Boolean(summary.summary))
 
     /*
@@ -375,7 +383,7 @@ export async function runTurn(
           modelId,
           reasoningLevel: session.reasoningLevel,
           systemPrompt,
-          permissionMode: session.permissionMode,
+          resourcePermission: session.resourcePermission,
           rootDir,
           mcpServers,
           skills,
@@ -396,7 +404,7 @@ export async function runTurn(
       systemPrompt,
       messages: history,
       language,
-      permissionMode: session.permissionMode,
+      resourcePermission: session.resourcePermission,
       rootDir,
       runtimeFingerprint,
       runtimePath: data.getRuntimePath(),
@@ -457,14 +465,12 @@ export async function runTurn(
     )
     setStatus('completed')
     committed = true
-    /* 会话只保留最近一次分项：不写入消息原始数据，切会话 / 重启后由会话表还原 */
-    store.saveContextBreakdown(sessionId, roundBreakdown)
     /* 会话压缩异步执行：满足无摘要 / 上下文 ≥80% / 摘要后轮次 ≥20 才真正压缩，失败不阻断对话 */
     void maybeCompressSession({ sessionId, usage: roundUsage }).catch((error) => {
       log.warn(`[chat] 会话摘要生成异常 session=${sessionId}`, error)
     })
     /* 记忆生成异步执行：失败只记日志（保留旧记忆） */
-    void maybeGenerateAgentMemory(session).catch((error) => {
+    void maybeGenerateMemory(session).catch((error) => {
       log.warn(`[chat] 记忆生成异常 session=${sessionId}`, error)
     })
   } catch (error) {

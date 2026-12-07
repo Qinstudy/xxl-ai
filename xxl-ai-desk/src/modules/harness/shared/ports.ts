@@ -7,35 +7,21 @@
  * @author xuxueli 2026-11-29
  */
 
-import type { ContextBreakdown, ModelDescriptor, ReasoningLevel } from '@modules/common/shared/model'
+import type { ContextBreakdown, ReasoningLevel } from '@modules/common/shared/model'
 import type { AppLanguage } from '@modules/common/shared/i18n'
-import type { PermissionMode } from '@modules/common/shared/permission'
+import type { ResourcePermission } from '@modules/common/shared/resourcePermission'
+import type { WorkspaceFile } from '@modules/common/shared/fileTypes'
 import type { AgentToolSwitches } from '@modules/plugin/agent/shared'
 import type { ChatInteractionPrompt } from './interaction'
 import type { MessageSource, SessionStatus } from './session'
 import type { McpRuntimeConfig } from '@modules/plugin/mcp/shared'
+import type { MemoryState } from '@modules/plugin/memory/shared'
 import type { SkillRuntimeConfig } from '@modules/plugin/skill/shared'
 import type { HarnessEventPayload } from './protocol'
+import type { HarnessProviderConfig } from './provider'
 
-/* 供应商运行时配置：主进程解密后交给 Harness（与 Pi Models 构建入参一致） */
-export interface HarnessProviderConfig {
-  /* 供应商主键 */
-  id: number
-  /* 供应商名 */
-  name: string
-  /* 接口基址 */
-  baseUrl: string
-  /* 解密后的访问密钥 */
-  apiKey: string
-  /* 附加请求头 */
-  headers: Record<string, string>
-  /* 是否启用（停用的供应商不可用于运行） */
-  enabled: boolean
-  /* 可选模型列表 */
-  models: ModelDescriptor[]
-  /* 关联会话 ID（供 {session} 占位替换） */
-  sessionId?: number
-}
+/* 供应商运行时配置由 Harness 单一定义，这里保持端口出口 */
+export type { HarnessProviderConfig } from './provider'
 
 /* 会话快照：Harness 运行一轮所需的会话属性 */
 export interface HarnessSessionSnapshot {
@@ -46,11 +32,7 @@ export interface HarnessSessionSnapshot {
   providerId: number
   modelId: string
   reasoningLevel: ReasoningLevel
-  permissionMode: PermissionMode
-  humanMode: 'on' | 'off'
-  /* 实际生效的人机模式（定时任务会话固定关闭） */
-  effectiveHumanMode: 'on' | 'off'
-  triggerType: 'manual' | 'schedule' | 'resume'
+  resourcePermission: ResourcePermission
 }
 
 /* Agent 快照：只保留运行所需字段 */
@@ -63,16 +45,16 @@ export interface HarnessAgentSnapshot {
   tools: AgentToolSwitches
 }
 
-/* 项目快照：沙箱根与记忆开关 */
+/* 项目快照：沙箱根 */
 export interface HarnessProjectSnapshot {
   id: number
   path: string
-  memoryEnabled: boolean
 }
 
 /* Harness 读取设置的子集 */
 export interface HarnessSettings {
   language: AppLanguage
+  memoryEnabled: boolean
   sessionDefaults: {
     providerId: number
     modelId: string
@@ -86,9 +68,11 @@ export interface HarnessSummary {
 }
 
 /* 已持久化消息（内容只保留正文预览，data 为 Pi 原始 JSON） */
-export interface HarnessStoredMessage {
+export interface HistoryMessage {
   id: number
   sessionId: number
+  /* 所属持久化消息 ID：摘要游标使用 */
+  messageId: number
   role: string
   source: MessageSource | null
   content: string
@@ -106,9 +90,22 @@ export interface HarnessTurnMessage {
 }
 
 /* 项目内按会话分组的增量消息（记忆生成用） */
-export interface HarnessProjectMessages {
-  sessions: Array<{ sessionId: number; title: string; messages: HarnessStoredMessage[] }>
+export interface ProjectMessageGroup {
+  /* 会话 ID（记忆写入前校验来源会话是否仍存在） */
+  sessionId: number
+  /* 会话标题 */
+  title: string
+  /* 晚于游标的消息 */
+  messages: HistoryMessage[]
+}
+
+/* 项目增量消息集合 */
+export interface ProjectMessages {
+  /* 按会话分组 */
+  sessions: ProjectMessageGroup[]
+  /* 总消息数 */
   total: number
+  /* 本次读取到的最新消息时间（下次生成游标） */
   lastMessageTime: string
 }
 
@@ -119,12 +116,7 @@ export interface HarnessDataSource {
   getAgent(agentId: number): HarnessAgentSnapshot | null
   getProject(projectId: number): HarnessProjectSnapshot | null
   getProvider(providerId: number): HarnessProviderConfig | null
-  getAgentMemory(projectId: number): string
-  getProjectMemoryState(projectId: number): {
-    content: string
-    lastMessageTime: string
-    updateTime: string
-  }
+  getMemoryState(projectId: number): MemoryState
   listSkills(): SkillRuntimeConfig[]
   listMcpServers(): McpRuntimeConfig[]
   getSettings(): HarnessSettings
@@ -135,26 +127,42 @@ export interface HarnessDataSource {
 
 /* 写入侧会话存储 */
 export interface HarnessSessionStore {
-  beginTurn(sessionId: number, text: string, startedAt: number): number
+  beginTurn(
+    sessionId: number,
+    text: string,
+    attachments: WorkspaceFile[],
+    startedAt: number
+  ): number
   replaceTurnMessages(sessionId: number, turnId: number, messages: HarnessTurnMessage[]): void
   appendTurnMessages(sessionId: number, turnId: number, messages: HarnessTurnMessage[]): void
+  appendTurnNotice(
+    sessionId: number,
+    turnId: number,
+    text: string,
+    eventType?: 'notice' | 'retry'
+  ): void
   updateSessionStatus(sessionId: number, status: SessionStatus): void
   updateSessionTitle(sessionId: number, title: string): void
-  saveContextBreakdown(sessionId: number, breakdown: ContextBreakdown | null): void
+  saveContextUsage(
+    sessionId: number,
+    used: number,
+    window: number,
+    breakdown: ContextBreakdown | null
+  ): void
   getSessionSummary(sessionId: number): HarnessSummary
-  listMessages(sessionId: number): HarnessStoredMessage[]
-  listMessagesAfter(sessionId: number, afterId: number): HarnessStoredMessage[]
+  listHistoryMessages(sessionId: number): HistoryMessage[]
+  listHistoryMessagesAfter(sessionId: number, afterId: number): HistoryMessage[]
   countTurnsAfter(sessionId: number, afterId: number): number
   saveSessionSummary(sessionId: number, summary: string, lastMessageId: number): void
-  listNewProjectMessages(projectId: number, since: string): HarnessProjectMessages
-  saveAgentMemory(projectId: number, content: string, lastMessageTime: string): void
+  listNewProjectMessages(projectId: number, since: string): ProjectMessages
+  saveMemory(projectId: number, content: string, lastMessageTime: string): void
   isSessionActive(sessionId: number): boolean
 }
 
 /* 事件出口：渲染层展示与交互 */
 export interface HarnessEventSink {
   event(payload: HarnessEventPayload): void
-  /* 推送交互面板；无可用窗口时返回 false，由 Harness 直接按拒绝结算 */
+  /* 推送交互面板；无可用窗口时返回 false，由 Harness 直接按取消结算 */
   interactionRequest(prompt: ChatInteractionPrompt): boolean
   interactionCancel(requestId: string): void
 }
@@ -165,4 +173,3 @@ export interface HarnessDeps {
   store: HarnessSessionStore
   events: HarnessEventSink
 }
-

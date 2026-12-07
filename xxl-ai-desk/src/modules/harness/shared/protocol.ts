@@ -6,49 +6,35 @@
  * @author xuxueli 2026-11-29
  */
 
-import type { PermissionMode } from '@modules/common/shared/permission'
-import type { ModelDescriptor, ReasoningLevel } from '@modules/common/shared/model'
+import type { ResourcePermission } from '@modules/common/shared/resourcePermission'
+import type { ReasoningLevel } from '@modules/common/shared/model'
 import type { McpRuntimeConfig, McpTestResult, McpToolMeta } from '@modules/plugin/mcp/shared'
 import type { SkillRuntimeConfig } from '@modules/plugin/skill/shared'
 import type { AgentToolSwitches } from '@modules/plugin/agent/shared'
 import type { BrowserAction, BrowserActionResult } from '@modules/toolPanel/browser/shared'
-import type { ChatEvent } from './event'
+import type { ChatEvent, HostEvent } from './event'
 import type { InteractionRequest, InteractionResult } from './interaction'
-import type { LlmTraceInput } from '@modules/toolPanel/observation/shared'
+import type { ProviderModelConfig } from './provider'
 
-/* 供应商运行时配置（主进程解密后传给运行时，与 Pi Models 构建入参一致） */
-export interface ProviderModelConfig {
-  /* 供应商主键 */
-  id: number
-  /* 供应商名 */
-  name: string
-  /* 接口基址 */
-  baseUrl: string
-  /* 解密后的访问密钥 */
-  apiKey: string
-  /* 附加请求头 */
-  headers: Record<string, string>
-  /* 可选模型列表 */
-  models: ModelDescriptor[]
-  /* 关联会话 ID（供 {session} 占位替换） */
-  sessionId?: number
+/* 事件与工具来源由事件契约定，运行时协议这里保持出口 */
+export type { HostEvent, ToolSource } from './event'
+
+/* 供应商运行时配置由 Harness 单一定义，这里保持协议出口 */
+export type { ProviderModelConfig } from './provider'
+
+/* 一次模型请求的技术信息：随助手消息携带，落库后写入 llm_data */
+export interface ModelRequestTrace {
+  providerId: number
+  modelId: string
+  contextWindow: number
+  /* 请求上下文（systemPrompt + messages）的 JSON 文本 */
+  request: string
+  /* 上下文分项估算 */
+  contextBreakdown?: unknown
 }
-
-/* 运行时进程向主进程推送的对话流式事件 */
-export type HostEvent =
-  | { type: 'delta'; text: string } /* 增量文本 */
-  | { type: 'thinking'; text: string } /* 思考文本 */
-  | { type: 'tool_start'; toolCallId: string; toolName: string; toolLabel?: string; args: unknown } /* 工具开始（toolLabel 为工具展示名，MCP 用于展示真实服务与工具名） */
-  | { type: 'tool_end'; toolCallId: string; toolName: string; isError: boolean; result?: string; details?: unknown; durationMs?: number } /* 工具结束 */
-  | { type: 'usage'; used: number; window: number; systemTokens?: number; toolTokens?: number; messageTokens?: number } /* 上下文用量（每次模型响应结束后回传；分项为估算值） */
-  | { type: 'checkpoint'; messages: unknown[] } /* 本轮已完成消息快照（每条消息结束时回传，供主进程增量落库） */
-  | { type: 'notice'; message: string } /* 非致命异常提示（继续执行） */
-  | { type: 'done' } /* 本轮完成 */
-  | { type: 'error'; message: string } /* 出错（结束） */
 
 /* 越界访问动作类型（文案区分用）：command 表示 shell 命令访问目录外路径 */
 export type PathAction = 'read' | 'write' | 'command'
-
 
 /* 一次对话运行入参 */
 export interface RunAgentInput {
@@ -68,8 +54,8 @@ export interface RunAgentInput {
   messages: unknown[]
   /* 应用语言：运行期异常备注使用对应语言 */
   language: 'zh' | 'en'
-  /* 权限模式（仅可查看 / 工作区内修改 / 完全权限） */
-  permissionMode: PermissionMode
+  /* 资源权限（仅可查看 / 工作区内修改 / 完全权限） */
+  resourcePermission: ResourcePermission
   /* 项目根目录（文件沙箱根） */
   rootDir: string
   /* 运行时装配指纹：配置变化时由运行时按指纹重建会话 Agent */
@@ -90,7 +76,7 @@ export interface RunAgentInput {
   text: string
 }
 
-/* Agent 记忆生成入参（主进程组装提示词，运行时进程只调用模型） */
+/* 长期记忆生成入参（主进程组装提示词，运行时进程只调用模型） */
 export interface MemoryGenerateInput {
   /* 请求标识（结果回传关联） */
   requestId: string
@@ -136,7 +122,7 @@ export type WorkerRequest =
   | { type: 'interaction-response'; requestId: string; result: InteractionResult } /* 回传用户交互结果 */
   | { type: 'mcp-test'; requestId: string; server: McpRuntimeConfig; runtimePath: string; language: 'zh' | 'en' } /* 连通测试（临时连接） */
   | { type: 'mcp-tools'; requestId: string; server: McpRuntimeConfig; runtimePath: string; language: 'zh' | 'en' } /* 列举工具（复用连接缓存） */
-  | { type: 'memory-generate'; input: MemoryGenerateInput } /* 生成 Agent 记忆 */
+  | { type: 'memory-generate'; input: MemoryGenerateInput } /* 生成长期记忆 */
   | { type: 'summary-generate'; input: SessionSummaryGenerateInput } /* 生成会话压缩摘要 */
   | { type: 'browser-action-result'; requestId: string; result: BrowserActionResult } /* 页面动作结果回传 */
 
@@ -153,7 +139,6 @@ export type WorkerMessage =
   | { type: 'memory-result'; requestId: string; ok: boolean; content?: string; message?: string } /* 记忆生成结果 */
   | { type: 'summary-result'; requestId: string; ok: boolean; content?: string; message?: string } /* 会话摘要生成结果 */
   | { type: 'mcp-result-error'; requestId: string; message: string } /* MCP 操作失败 */
-  | { type: 'llm-trace'; sessionId: number; trace: LlmTraceInput } /* 模型通讯 trace */
 
-/* 主进程下发给渲染层的对话事件：轮次 / 状态事件或运行时事件 */
-export type HarnessEventPayload = ChatEvent | ({ sessionId: number } & HostEvent)
+/* 主进程下发给渲染层的对话事件：轮次 / 状态事件与运行时事件共用同一判别联合 */
+export type HarnessEventPayload = ChatEvent

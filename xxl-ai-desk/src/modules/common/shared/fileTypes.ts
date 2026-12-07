@@ -1,10 +1,26 @@
 /*
- * 文件类型单一来源：图片 / 音视频 / 字幕的扩展名、MIME 与类别判定。
- * 供渲染层预览与主进程 `desk-file` 响应共用；只收录 Chromium 原生可处理的格式。
+ * 文件类型单一来源：图片 / 音视频 / 字幕的扩展名、MIME 与类别判定，
+ * 以及工作区文件引用（上传 / 消息附件 / 文件卡片）的分类与结构。
+ * 供渲染层预览、消息展示与主进程 `desk-file` 响应共用。
  */
 
 /* 媒体类别 */
 export type MediaKind = 'video' | 'audio'
+
+/* 工作区文件分类：用于文件卡片图标与展示 */
+export type FileKind = 'image' | 'audio' | 'video' | 'text' | 'markdown' | 'pdf' | 'word' | 'excel' | 'ppt' | 'other'
+
+/* 工作区文件引用：上传结果、消息附件与 Markdown 文件卡片共用 */
+export interface WorkspaceFile {
+  /* 文件名（含扩展名） */
+  name: string
+  /* 工作区内绝对路径 */
+  path: string
+  /* 字节数 */
+  size: number
+  /* 分类 */
+  kind: FileKind
+}
 
 /* 扩展名 → 图片 MIME */
 const IMAGE_TYPES: Record<string, string> = {
@@ -30,6 +46,7 @@ const MEDIA_TYPES: Record<string, { kind: MediaKind; mime: string }> = {
   '.webm': { kind: 'video', mime: 'video/webm' },
   '.ogv': { kind: 'video', mime: 'video/ogg' },
   '.mov': { kind: 'video', mime: 'video/quicktime' },
+  '.mkv': { kind: 'video', mime: 'video/x-matroska' },
   '.mp3': { kind: 'audio', mime: 'audio/mpeg' },
   '.wav': { kind: 'audio', mime: 'audio/wav' },
   '.ogg': { kind: 'audio', mime: 'audio/ogg' },
@@ -52,6 +69,67 @@ function extensionOf(value: string): string {
   const clean = value.split(/[?#]/)[0] ?? ''
   const dot = clean.lastIndexOf('.')
   return dot >= 0 ? clean.slice(dot).toLowerCase() : ''
+}
+
+/* 文本 / 代码类扩展名：按纯文本卡片展示 */
+const TEXT_EXTENSIONS = [
+  '.txt',
+  '.log',
+  '.csv',
+  '.json',
+  '.xml',
+  '.yaml',
+  '.yml',
+  '.html',
+  '.htm',
+  '.css',
+  '.scss',
+  '.less',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.ts',
+  '.tsx',
+  '.jsx',
+  '.vue',
+  '.py',
+  '.java',
+  '.go',
+  '.rs',
+  '.sql',
+  '.sh',
+  '.bat',
+  '.ps1',
+  '.ini',
+  '.toml',
+  '.conf',
+  '.properties'
+]
+
+/* 工作区文件分类 → 扩展名单一来源：分类判定与上传允许列表共用 */
+export const FILE_KIND_EXTENSIONS: Record<Exclude<FileKind, 'other'>, string[]> = {
+  image: IMAGE_EXTENSIONS,
+  audio: Object.keys(MEDIA_TYPES).filter((extension) => MEDIA_TYPES[extension].kind === 'audio'),
+  video: Object.keys(MEDIA_TYPES).filter((extension) => MEDIA_TYPES[extension].kind === 'video'),
+  markdown: ['.md', '.markdown'],
+  text: TEXT_EXTENSIONS,
+  pdf: ['.pdf'],
+  word: ['.doc', '.docx', '.rtf', '.odt'],
+  excel: ['.xls', '.xlsx', '.ods'],
+  ppt: ['.ppt', '.pptx', '.odp']
+}
+
+/* 扩展名 → 分类：由 FILE_KIND_EXTENSIONS 反向生成，避免两份清单 */
+const KIND_BY_EXTENSION = new Map<string, FileKind>()
+for (const [kind, extensions] of Object.entries(FILE_KIND_EXTENSIONS)) {
+  for (const extension of extensions) {
+    KIND_BY_EXTENSION.set(extension, kind as FileKind)
+  }
+}
+
+/* 文件名 → 工作区文件分类：未知类型统一归入 other */
+export function fileKindOf(value: string): FileKind {
+  return KIND_BY_EXTENSION.get(extensionOf(value)) ?? 'other'
 }
 
 /* 图片 MIME（非图片返回空串） */

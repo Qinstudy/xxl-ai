@@ -12,7 +12,7 @@ import { getAgentById } from '@modules/plugin/agent/main'
 import { getProject } from '@modules/plugin/project/main'
 import { getProvider } from '@modules/settings/provider/main'
 import { getSettings } from '@modules/settings/settings/main'
-import { DEFAULT_PERMISSION_MODE, normalizePermissionMode } from '@modules/common/shared/permission'
+import { DEFAULT_RESOURCE_PERMISSION, normalizeResourcePermission } from '@modules/common/shared/resourcePermission'
 import {
   DEFAULT_REASONING_LEVEL,
   isSessionModel,
@@ -62,7 +62,7 @@ function normalizeTimeoutMinutes(value: unknown): number {
 
 /* 运行结果归一：只保留已知结果，其余视为未运行 */
 function normalizeRunStatus(value: unknown): ScheduleRunStatus {
-  return value === 'success' || value === 'failed' || value === 'skipped' ? value : ''
+  return value === 'success' || value === 'failed' || value === 'skipped' ? value : 'idle'
 }
 
 /* 下次触发时间：规则无未来时间（如年份已过）时返回 null */
@@ -117,7 +117,7 @@ function toDTO(row: ScheduledTaskRow): ScheduledTaskDTO {
     handleProviderId: row.handleProviderId,
     handleModelId: row.handleModelId,
     handleReasoningLevel: normalizeReasoningLevel(row.handleReasoningLevel),
-    handlePermissionMode: normalizePermissionMode(row.handlePermissionMode),
+    handleResourcePermission: normalizeResourcePermission(row.handleResourcePermission),
     triggerExpression,
     handleSessionMode: normalizeSessionMode(row.handleSessionMode),
     handleSessionBlockPolicy: normalizeSessionBlockPolicy(row.handleSessionBlockPolicy),
@@ -186,7 +186,10 @@ export function saveScheduledTask(input: ScheduledTaskInput): ScheduledTaskDTO {
     throw new Error(t('runtime.error.scheduleTaskMissing'))
   }
   const handleSessionMode = normalizeSessionMode(input.handleSessionMode)
-  /* 规则或启停变化后旧的触发水位失效，重置后由下次装载重新建立，避免误判错过 */
+  /*
+   * 规则或启停变化后旧的触发水位失效，重置为当前时刻作为新基线：
+   * 保留空串会让「从未运行过」的任务永远无法判定错过，导致关机 / 休眠错过既不执行也不记账。
+   */
   const slotReset =
     !existing ||
     existing.triggerExpression !== triggerExpression ||
@@ -202,8 +205,8 @@ export function saveScheduledTask(input: ScheduledTaskInput): ScheduledTaskDTO {
     handleReasoningLevel: normalizeReasoningLevel(
       input.handleReasoningLevel ?? DEFAULT_REASONING_LEVEL
     ),
-    handlePermissionMode: normalizePermissionMode(
-      input.handlePermissionMode ?? DEFAULT_PERMISSION_MODE
+    handleResourcePermission: normalizeResourcePermission(
+      input.handleResourcePermission ?? DEFAULT_RESOURCE_PERMISSION
     ),
     triggerExpression,
     handleSessionMode,
@@ -215,8 +218,8 @@ export function saveScheduledTask(input: ScheduledTaskInput): ScheduledTaskDTO {
     triggerExpiredPolicy: normalizeExpiredPolicy(input.triggerExpiredPolicy),
     handleTimeoutMinutes: normalizeTimeoutMinutes(input.handleTimeoutMinutes),
     triggerEnabled: (input.triggerEnabled ?? true) ? 1 : 0,
-    triggerLastAt: slotReset ? '' : (existing?.triggerLastAt ?? ''),
-    handleLastStatus: existing?.handleLastStatus ?? '',
+    triggerLastAt: slotReset ? now : (existing?.triggerLastAt ?? ''),
+    handleLastStatus: existing?.handleLastStatus ?? 'idle',
     handleLastError: existing?.handleLastError ?? '',
     handleLastSessionId: existing?.handleLastSessionId ?? 0,
     addTime: existing?.addTime ?? now,
@@ -233,7 +236,7 @@ export function saveScheduledTask(input: ScheduledTaskInput): ScheduledTaskDTO {
       existing.handleProviderId !== record.handleProviderId ||
       existing.handleModelId !== record.handleModelId ||
       existing.handleReasoningLevel !== record.handleReasoningLevel ||
-      existing.handlePermissionMode !== record.handlePermissionMode)
+      existing.handleResourcePermission !== record.handleResourcePermission)
   ) {
     record.handleLastSessionId = 0
   }
@@ -254,15 +257,21 @@ export function saveScheduledTask(input: ScheduledTaskInput): ScheduledTaskDTO {
   return toDTO({ id: inserted.id, ...record })
 }
 
-/* 启停：仅影响后续调度，不终止正在运行的实例 */
+/* 启停：仅影响后续调度，不终止正在运行的实例；启停切换同时刷新触发水位 */
 export function setScheduledTaskEnabled(id: number, enabled: boolean): void {
   const db = getDb()
   const existing = findRow(id)
   if (!existing) {
     throw new Error(t('runtime.error.scheduleTaskMissing'))
   }
+  const now = new Date().toISOString()
   db.update(scheduledTaskTable)
-    .set({ triggerEnabled: enabled ? 1 : 0, updateTime: new Date().toISOString() })
+    .set({
+      triggerEnabled: enabled ? 1 : 0,
+      /* 停用期间的计划时刻不算错过：以切换时刻作为新基线 */
+      triggerLastAt: now,
+      updateTime: now
+    })
     .where(eq(scheduledTaskTable.id, id))
     .run()
 }

@@ -50,7 +50,7 @@ public class AgentSkillExecutionTest {
     private com.xxl.ai.api.business.mcp.mapper.McpMapper mcpMapper;
 
     @Resource
-    private com.xxl.ai.api.business.session.mapper.SessionMsgMapper chatMsgMapper;
+    private com.xxl.ai.api.business.session.mapper.SessionMessageMapper chatMsgMapper;
 
     @Test
     @DisplayName("检查 Agent 7 配置与模型连通性")
@@ -209,9 +209,9 @@ public class AgentSkillExecutionTest {
         SupplierRuntime runtime = runtimeResp.getData();
         logger.info("SupplierRuntime: baseUrl={}, modelName={}", runtime.getBaseUrl(), runtime.getModelName());
 
-        List<com.xxl.ai.api.business.session.model.entity.SessionMsg> msgList = chatMsgMapper.listBySessionId(16L);
+        List<com.xxl.ai.api.business.session.model.entity.SessionMessage> msgList = chatMsgMapper.listBySessionId(16L);
         logger.info("=== 对话 16 消息记录 (共 {} 条) ===", msgList.size());
-        for (com.xxl.ai.api.business.session.model.entity.SessionMsg msg : msgList) {
+        for (com.xxl.ai.api.business.session.model.entity.SessionMessage msg : msgList) {
             String content = msg.getContent() != null ? msg.getContent() : "";
             long durationMs = msg.getUpdateTime() != null && msg.getAddTime() != null 
                     ? msg.getUpdateTime().getTime() - msg.getAddTime().getTime() : 0;
@@ -220,9 +220,6 @@ public class AgentSkillExecutionTest {
             if (content.length() > 0) {
                 int start = Math.max(0, content.length() - 300);
                 logger.info("  Content 末尾 300 字符: >>>{}<<<", content.substring(start));
-            }
-            if (msg.getReasoning() != null && !msg.getReasoning().isBlank()) {
-                logger.info("  Reasoning Length: {}", msg.getReasoning().length());
             }
         }
     }

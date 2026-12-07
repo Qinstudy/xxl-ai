@@ -1,7 +1,7 @@
 /* 渲染进程 UI 类型 */
 
-import type { UsageLike } from '@modules/common/shared/model'
-import type { MessageStatus } from '@modules/chat/shared'
+import type { MessageStatus, ToolSource } from '@modules/chat/shared'
+import type { WorkspaceFile } from '@modules/common/shared/fileTypes'
 
 /* 工具调用状态（含入参、结果与耗时，供执行过程时间线渲染） */
 export interface ToolCallState {
@@ -9,6 +9,8 @@ export interface ToolCallState {
   id: string
   /* 工具名称 */
   name: string
+  /* 工具来源：内置工具 / MCP 工具 */
+  source?: ToolSource
   /* 工具展示名（MCP 为「服务名 · 工具标题」；历史消息由结构化结果回填） */
   toolLabel?: string
   /* 调用状态：执行中 / 成功 / 失败 */
@@ -28,12 +30,11 @@ export interface ToolCallState {
 
 /*
  * 助手消息的有序片段：思考 / 正文 / 工具调用。
- * 按模型实际发生顺序记录（思考 → 工具 → 正文 交错），据此渲染成"执行过程"，
- * 避免把所有思考、工具堆在一起再用最终结果一次性吐出。
+ * processOnly 片段来自执行事件，只在过程展开时展示，不进入最终消息正文。
  */
 export type MessagePart =
   | { type: 'thinking'; text: string }
-  | { type: 'text'; text: string; error?: boolean }
+  | { type: 'text'; text: string; error?: boolean; retry?: boolean; processOnly?: boolean }
   | { type: 'tool'; tool: ToolCallState }
 
 /* 对话消息（UI 渲染用） */
@@ -44,6 +45,8 @@ export interface UiMessage {
   content: string
   /* 助手消息的有序片段（用户消息为空） */
   parts: MessagePart[]
+  /* 用户消息附件：上传到工作区的文件引用；助手消息为空数组 */
+  attachments: WorkspaceFile[]
   /* 消息落库时间（ISO 字符串） */
   addTime: string
   /* 助手消息是否仍在生成中（展示光标与禁用操作） */
@@ -56,14 +59,4 @@ export interface UiMessage {
   startedAt?: number
   /* 助手消息本轮结束时间戳 */
   endedAt?: number
-  /* 最近一次模型响应的已用上下文 token（顶栏占用展示） */
-  contextTokens?: number
-  /* 最近一次模型响应的上下文窗口（实时事件携带，历史消息回退默认值） */
-  contextWindow?: number
-  /* 本轮全部模型响应的用量累加（会话 Token 用量统计） */
-  usage?: UsageLike
-  /* 本轮全部模型响应的请求耗时累加（毫秒，会话模型用时统计） */
-  modelMs?: number
-  /* 本轮模型响应次数（会话步数统计） */
-  steps?: number
 }

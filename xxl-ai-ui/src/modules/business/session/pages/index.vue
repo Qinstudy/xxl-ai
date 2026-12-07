@@ -102,7 +102,7 @@
         </div>
 
         <div class="session-detail-msgs">
-          <div v-for="(msg, index) in drawer.messages" :key="index" class="detail-msg" :class="msg.role">
+          <div v-for="(msg, index) in drawer.messages" :key="msg.id" class="detail-msg" :class="msg.role">
             <div class="detail-msg-role">{{ msg.role === 'user' ? t('business.chat.roleUser') : t('business.chat.roleAssistant') }}</div>
             <div class="detail-msg-bubble">
               <!-- 1、RAG 知识库引用折叠卡片 -->
@@ -158,17 +158,8 @@
                 </div>
               </div>
 
-              <!-- 3、思考过程：可折叠展示 -->
-              <div v-if="msg.reasoning" class="detail-msg-reasoning">
-                <div class="detail-msg-reasoning-toggle" @click="toggleThinking(index)">
-                  <el-icon class="reasoning-icon"><MagicStick /></el-icon>
-                  <span>{{ msg.showThinking ? t('business.chat.hideThinking') : t('business.chat.thinking') }}</span>
-                  <el-icon class="reasoning-arrow" :class="{ open: msg.showThinking }"><ArrowDown /></el-icon>
-                </div>
-                <div v-if="msg.showThinking" class="detail-msg-reasoning-body">{{ msg.reasoning }}</div>
-              </div>
-              <!-- 助手内容 Markdown 渲染（净化防XSS），用户内容保持纯文本 -->
-              <MarkdownView v-if="msg.role === 'assistant'" class="detail-msg-content" :content="msg.content" />
+              <!-- 3、助手：执行过程（思考 / 工具 / 正文 / 提示）；用户：纯文本 -->
+              <MessageTimeline v-if="msg.role === 'assistant'" :message="msg" collapsible-answer />
               <span v-else class="detail-msg-content">{{ msg.content }}</span>
               <!-- 3.2、对话意图澄清交互卡片（后台历史只读展示，[FEAT-016] HITL P0） -->
               <ChatInteractionCard
@@ -250,19 +241,56 @@ import ArtifactCards from '@/modules/business/chat/components/ArtifactCards.vue'
 import ArtifactPreviewDialog from '@/modules/business/chat/components/ArtifactPreviewDialog.vue'
 import ChatInteractionCard from '@/modules/business/chat/components/ChatInteractionCard.vue'
 import { useAgentOptions } from '@/modules/business/agent/composables/useAgentOptions'
-import MarkdownView from '@/modules/business/chat/components/MarkdownView.vue'
 import TraceInspectorDrawer from '@/modules/business/chat/components/TraceInspectorDrawer.vue'
-import { parseSessionMsgExt, type SessionDTO, type SessionMsg, type SessionMsgExt, type SessionQuery, type SubTaskTraceItem } from '../types'
+import MessageTimeline from '@/modules/business/chat/components/MessageTimeline.vue'
+import { buildMessageView } from '@/modules/business/chat/utils/turnSteps'
+import { parseSessionMsgExt, type SessionDTO, type SessionMessage, type SessionMsgExt, type SessionQuery, type SubTaskTraceItem } from '../types'
+import type { ChatMessage } from '@/modules/business/chat/types'
 import type { FormInstance } from 'element-plus'
 import type { TableState } from '@/types'
 
 const route = useRoute()
 
-/** 对话消息（含前端折叠状态与解析后的全链路可观测数据） */
-interface SessionMsgItem extends SessionMsg {
-  showThinking?: boolean
+/** 对话消息（兼容 MessageTimeline 与全链路可观测扩展字段） */
+interface SessionMsgItem extends ChatMessage {
   showReferences?: boolean
+  extJson?: string
   extData?: SessionMsgExt
+}
+
+/** 解析时间文本为毫秒：兼容 yyyy-MM-dd HH:mm:ss 与 ISO */
+function parseTimestamp(value?: string): number | undefined {
+  if (!value) return undefined
+  const direct = new Date(value).getTime()
+  if (!Number.isNaN(direct)) return direct
+  const fallback = new Date(value.replace(/-/g, '/').replace('T', ' ').replace(/\.\d+/, '')).getTime()
+  return Number.isNaN(fallback) ? undefined : fallback
+}
+
+/** 会话消息 → 渲染消息（事件按发生顺序重建执行过程，同时解析 extJson 全链路数据） */
+function toChatMessage(msg: SessionMessage): SessionMsgItem {
+  const running = msg.status === 'running'
+  const view = buildMessageView(msg, msg.events)
+  return {
+    id: msg.id,
+    sessionId: msg.sessionId,
+    parentMessageId: msg.parentMessageId,
+    role: msg.role,
+    status: msg.status,
+    content: msg.content,
+    error: msg.error,
+    parts: view.parts,
+    steps: view.steps,
+    addTime: msg.addTime,
+    updateTime: msg.updateTime,
+    pending: running,
+    failed: msg.status === 'error' || msg.status === 'truncated',
+    startedAt: parseTimestamp(msg.startedAt ?? msg.addTime),
+    endedAt: running ? undefined : parseTimestamp(msg.endedAt ?? msg.updateTime),
+    extJson: msg.extJson,
+    showReferences: false,
+    extData: parseSessionMsgExt(msg.extJson)
+  }
 }
 
 // ---------------------- 响应式数据 ----------------------
@@ -370,23 +398,12 @@ function loadMessages() {
       pageSize: drawer.value.pageSize
     })
     .then((response) => {
-      drawer.value.messages = response.data.data.map((msg) => ({
-        ...msg,
-        showThinking: false,
-        showReferences: false,
-        extData: parseSessionMsgExt(msg.extJson)
-      }))
+      drawer.value.messages = response.data.data.map(toChatMessage)
       drawer.value.total = response.data.total
     })
     .finally(() => {
       drawer.value.loading = false
     })
-}
-
-/** 展开/收起思考过程 */
-function toggleThinking(index: number) {
-  const msg = drawer.value.messages[index]
-  if (msg) msg.showThinking = !msg.showThinking
 }
 
 /** 展开/收起 RAG 引用来源 */
@@ -727,44 +744,4 @@ getList()
   opacity: 0.85;
 }
 
-/* 思考过程：可折叠 */
-.detail-msg-reasoning {
-  margin-bottom: 8px;
-  border: 1px dashed #dfcfa6;
-  background: #faf6ec;
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.detail-msg-reasoning-toggle {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #a0884f;
-  cursor: pointer;
-  user-select: none;
-}
-
-.reasoning-arrow {
-  font-size: 11px;
-  transition: transform 0.2s;
-}
-
-.reasoning-arrow.open {
-  transform: rotate(180deg);
-}
-
-.detail-msg-reasoning-body {
-  margin: 0 10px 8px;
-  padding-top: 6px;
-  border-top: 1px dashed #eadfcb;
-  font-size: 12.5px;
-  color: #8a8370;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
 </style>

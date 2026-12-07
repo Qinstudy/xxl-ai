@@ -2,15 +2,19 @@ package com.xxl.ai.api.business.chat.service.impl;
 
 import com.xxl.ai.api.business.agent.mapper.AgentMapper;
 import com.xxl.ai.api.business.agent.model.entity.Agent;
+import com.xxl.ai.api.business.chat.service.ChatFileService;
 import com.xxl.ai.api.business.chat.service.ChatService;
+import com.xxl.ai.api.business.harness.content.ContentTool;
 import com.xxl.ai.api.business.harness.loop.ChatStreamTool;
 import com.xxl.ai.api.business.session.mapper.SessionMapper;
-import com.xxl.ai.api.business.session.mapper.SessionMsgMapper;
+import com.xxl.ai.api.business.session.mapper.SessionMessageMapper;
 import com.xxl.ai.api.business.session.model.dto.ArtifactDownloadDTO;
 import com.xxl.ai.api.business.session.model.dto.ArtifactPreviewDTO;
+import com.xxl.ai.api.business.session.model.dto.SessionAttachmentDTO;
 import com.xxl.ai.api.business.session.model.entity.Session;
-import com.xxl.ai.api.business.session.model.entity.SessionMsg;
+import com.xxl.ai.api.business.session.model.entity.SessionMessage;
 import com.xxl.ai.api.business.session.service.SessionService;
+import com.xxl.ai.api.framework.util.I18nUtil;
 import com.xxl.tool.core.StringTool;
 import com.xxl.tool.response.Response;
 import jakarta.annotation.Resource;
@@ -19,6 +23,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -41,9 +46,13 @@ public class ChatServiceImpl implements ChatService {
     @Resource
     private SessionMapper sessionMapper;
     @Resource
-    private SessionMsgMapper sessionMsgMapper;
+    private SessionMessageMapper sessionMessageMapper;
     @Resource
     private ChatStreamTool chatStreamTool;
+    @Resource
+    private ChatFileService chatFileService;
+    @Resource
+    private ContentTool contentTool;
 
     /**
      * Load Agent 基础信息（仅已发布、正常的 Agent）
@@ -63,7 +72,7 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public Agent requireReadyAgent(String uuid) {
         if (StringTool.isBlank(uuid)) {
-            throw new IllegalArgumentException("访问地址无效");
+            throw new IllegalArgumentException(I18nUtil.getString("chat_error_agent_invalid_addr"));
         }
         return checkReady(agentMapper.loadByUuid(uuid));
     }
@@ -81,10 +90,10 @@ public class ChatServiceImpl implements ChatService {
      */
     private Agent checkReady(Agent agent) {
         if (agent == null) {
-            throw new IllegalArgumentException("Agent 不存在或已删除");
+            throw new IllegalArgumentException(I18nUtil.getString("chat_error_agent_missing"));
         }
         if (agent.getPublishStatus() != 1) {
-            throw new IllegalArgumentException("Agent 未发布，暂不可访问");
+            throw new IllegalArgumentException(I18nUtil.getString("chat_error_agent_unpublished"));
         }
         return agent;
     }
@@ -92,39 +101,42 @@ public class ChatServiceImpl implements ChatService {
     /**
      * 发起对话：校验会话 → 落库用户消息与助手占位 → 投递任务 → 打开 SSE 连接
      */
-     @Override
-     public SseEmitter send(String uuid, String visitorId, long sessionId, String content) {
-         return send(uuid, visitorId, sessionId, content, null);
-     }
-
-     @Override
-     public SseEmitter send(String uuid, String visitorId, long sessionId, String content, Map<String, String> variables) {
-         try {
-             if (StringTool.isBlank(content)) {
-                 throw new IllegalArgumentException("请输入内容");
-             }
-             Agent agent = requireReadyAgent(uuid);
-             Session session = sessionService.require(agent.getId(), sessionId);
-             if (StringTool.isBlank(visitorId)
-                     || StringTool.isBlank(session.getVisitorId())
-                     || !session.getVisitorId().equals(visitorId.trim())) {
-                 throw new IllegalArgumentException("无权访问该对话");
-             }
-             long msgId = sessionService.openRound(session, content);
-             try {
-                 // 任务队列属系统内部流转，使用 agent_id（uuid 仅用于 C 端投放入口）
-                 chatStreamTool.submit(msgId, agent.getId(), sessionId, content, variables);
-             } catch (Exception submitError) {
-                 // 投递失败：占位消息回填失败态，避免永远停留在生成中（无任务可消费）
-                 sessionService.fail(msgId, sessionId);
-                 throw submitError;
-             }
-             return chatStreamTool.open(msgId, null);
-         } catch (Exception e) {
-             logger.warn("Agent 对话提交失败, uuid={}, err={}", uuid, e.getMessage());
-             return chatStreamTool.error(e.getMessage());
-         }
-     }
+    /**
+     * 发起对话：校验会话与访客归属 → 附件规范化 → 落库用户消息与助手占位 → 投递任务 → 打开 SSE 连接
+     */
+    @Override
+    public SseEmitter send(String uuid, String visitorId, long sessionId, String content,
+                           List<SessionAttachmentDTO> attachments, Map<String, String> variables) {
+        try {
+            if (StringTool.isBlank(content) && (attachments == null || attachments.isEmpty())) {
+                throw new IllegalArgumentException(I18nUtil.getString("chat_error_content_empty"));
+            }
+            Agent agent = requireReadyAgent(uuid);
+            Session session = sessionService.require(agent.getId(), sessionId);
+            if (StringTool.isBlank(visitorId)
+                    || StringTool.isBlank(session.getVisitorId())
+                    || !session.getVisitorId().equals(visitorId.trim())) {
+                throw new IllegalArgumentException("无权访问该对话");
+            }
+            // 附件只信任 path：由服务端按会话访客重新校验工作区范围、真实文件、体积与分类
+            List<SessionAttachmentDTO> normalizedAttachments = chatFileService.normalize(agent, visitorId.trim(), attachments);
+            long msgId = sessionService.openRound(session, content, normalizedAttachments);
+            // 当前轮模型上下文：原始输入 + 附件路径块；消息正文仍只存原始输入
+            String turnContent = contentTool.buildUserContent(content, normalizedAttachments);
+            try {
+                // 任务队列属系统内部流转，使用 agent_id（uuid 仅用于 C 端投放入口）
+                chatStreamTool.submit(msgId, agent.getId(), sessionId, turnContent, variables);
+            } catch (Exception submitError) {
+                // 投递失败：占位消息回填失败态，避免永远停留在生成中（无任务可消费）
+                sessionService.fail(msgId, sessionId);
+                throw submitError;
+            }
+            return chatStreamTool.open(msgId, null);
+        } catch (Exception e) {
+            logger.warn("Agent 对话提交失败, uuid={}, err={}", uuid, e.getMessage());
+            return chatStreamTool.error(e.getMessage());
+        }
+    }
 
     /**
      * 断线/刷新续传：校验访客归属，从既有结果流的 {@code lastEventId} 之后继续转发，不重新生成
@@ -132,12 +144,12 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public SseEmitter resume(long msgId, String visitorId, String lastEventId) {
         if (msgId <= 0) {
-            return chatStreamTool.error("无效的会话流标识");
+            return chatStreamTool.error(I18nUtil.getString("chat_error_stream_invalid"));
         }
         if (StringTool.isBlank(visitorId)) {
             return chatStreamTool.error("访客标识不能为空");
         }
-        SessionMsg msg = sessionMsgMapper.load(msgId);
+        SessionMessage msg = sessionMessageMapper.load(msgId);
         if (msg == null) {
             return chatStreamTool.error("会话消息不存在");
         }
@@ -155,7 +167,7 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public Response<String> stop(long sessionId, String visitorId) {
         if (sessionId <= 0) {
-            return Response.ofFail("无效的会话标识");
+            return Response.ofFail(I18nUtil.getString("chat_error_session_invalid"));
         }
         if (StringTool.isBlank(visitorId)) {
             return Response.ofFail("访客标识不能为空");

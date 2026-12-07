@@ -8,53 +8,56 @@ export type {
   HarnessDataSource,
   HarnessDeps,
   HarnessEventSink,
-  HarnessProjectMessages,
   HarnessProjectSnapshot,
   HarnessProviderConfig,
   HarnessSessionSnapshot,
   HarnessSessionStore,
   HarnessSettings,
-  HarnessStoredMessage,
   HarnessSummary,
-  HarnessTurnMessage
+  HarnessTurnMessage,
+  HistoryMessage,
+  ProjectMessageGroup,
+  ProjectMessages
 } from './ports'
 export type {
+  ApprovalInteractionRequest,
   ChatInteractionCancel,
   ChatInteractionPrompt,
-  ChoiceInteractionRequest,
   InteractionOption,
   InteractionPermission,
   InteractionRequest,
   InteractionResult,
-  PermissionInteractionRequest
+  QuestionInteractionRequest
 } from './interaction'
 export type { ChatEvent } from './event'
 export type {
   MessageSource,
-  SessionHumanMode,
-  SessionLoopMode,
+  SessionCollaborationMode,
+  SessionRunMode,
   SessionStatus,
   SessionTriggerType
 } from './session'
 export {
-  DEFAULT_SESSION_HUMAN_MODE,
-  DEFAULT_SESSION_LOOP_MODE,
-  SESSION_HUMAN_MODES,
-  SESSION_LOOP_MODES,
+  DEFAULT_SESSION_COLLABORATION_MODE,
+  DEFAULT_SESSION_RUN_MODE,
+  SESSION_COLLABORATION_MODES,
+  SESSION_RUN_MODES,
   SESSION_STATUSES,
   SESSION_SUMMARY_MAX_CHARS,
   SESSION_TRIGGER_TYPES,
   isRuntimeSource,
-  normalizeSessionHumanMode,
-  normalizeSessionLoopMode,
+  normalizeSessionCollaborationMode,
+  normalizeSessionRunMode,
   normalizeSessionStatus,
   normalizeSessionTriggerType,
-  resolveSessionHumanMode
+  resolveSessionCollaborationMode
 } from './session'
 export type {
   HarnessEventPayload,
   HostEvent,
   PathAction,
+  ToolSource,
+  ModelRequestTrace,
   MemoryGenerateInput,
   RunAgentInput,
   SessionSummaryGenerateInput,

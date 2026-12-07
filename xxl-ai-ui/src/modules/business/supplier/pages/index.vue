@@ -64,9 +64,9 @@
       <el-table v-loading="table.loading" :data="table.list" @selection-change="syncSelection">
         <el-table-column type="selection" width="45" align="center" />
         <el-table-column :label="t('common.id')" align="center" prop="id" width="80" />
-        <el-table-column :label="t('business.supplier.name')" align="center" prop="name" min-width="120" :show-overflow-tooltip="true" />
-        <el-table-column :label="t('business.supplier.baseUrl')" align="center" prop="baseUrl" min-width="180" :show-overflow-tooltip="true" />
-        <el-table-column :label="t('business.supplier.apiKey')" align="center" width="180">
+        <el-table-column :label="t('business.supplier.name')" align="left" prop="name" min-width="120" :show-overflow-tooltip="true" />
+        <el-table-column :label="t('business.supplier.baseUrl')" align="left" prop="baseUrl" min-width="180" :show-overflow-tooltip="true" />
+        <el-table-column :label="t('business.supplier.apiKey')" align="left" width="180">
           <template #default="scope">
             <span>{{ scope.row.apiKey ? scope.row.apiKey.replace(/^(.{4}).*$/, '$1****') : '-' }}</span>
           </template>
@@ -80,7 +80,7 @@
         </el-table-column>
         <el-table-column :label="t('common.operation')" align="center" width="220" class-name="small-padding fixed-width">
           <template #default="scope">
-            <el-button link type="primary" icon="Cpu" @click="goModel(scope.row)">{{ t('business.supplier.model') }}</el-button>
+            <el-button link type="primary" icon="Cpu" @click="goModel(scope.row)">{{ t('business.supplier.modelList') }}</el-button>
             <el-button link type="primary" icon="Edit" @click="openEditForm(scope.row)" v-hasPermi="['supplier:default']">{{
               t('common.modify')
             }}</el-button>

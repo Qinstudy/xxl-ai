@@ -116,7 +116,11 @@ service.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     config.headers['xxl-space-id'] = currentSpaceId
   }
 
-  // 3. 访客令牌注入：若本地存有访客凭证，自动注入 X-Visitor-Token（[SEC-001] IDOR 防护）
+  // 3. 访客凭证注入：若本地存有访客标识或令牌，自动注入 X-Visitor-Id / X-Visitor-Token（[SEC-001] IDOR 防护）
+  const visitorId = localStorage.getItem('xxl-ai-agent-visitor')
+  if (visitorId) {
+    config.headers['X-Visitor-Id'] = visitorId
+  }
   const visitorToken = localStorage.getItem('xxl-ai-visitor-token')
   if (visitorToken) {
     config.headers['X-Visitor-Token'] = visitorToken

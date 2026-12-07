@@ -3,11 +3,16 @@ package com.xxl.ai.api.business.harness.model;
 import com.google.gson.Gson;
 import com.xxl.ai.api.business.harness.loop.TraceCollector;
 import com.xxl.ai.api.business.harness.tool.ObservableToolCallback;
+import com.xxl.ai.api.business.harness.tool.ToolBinding;
+import com.xxl.ai.api.business.harness.tool.ToolCallEvent;
 import com.xxl.ai.api.business.harness.tool.ToolCallListener;
 import com.xxl.ai.api.business.harness.tool.ToolTraceCallback;
 import com.xxl.ai.api.business.supplier.model.SupplierRuntime;
+import com.xxl.ai.api.framework.util.I18nUtil;
 import com.xxl.tool.core.StringTool;
 import jakarta.annotation.Resource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -37,7 +42,7 @@ import java.util.function.Consumer;
 
 /**
  * LLM 对话工具（harness，spring-ai）
- *
+ * <p>
  * 只负责「按给定模型与消息执行一次流式对话」：接收已装配好的系统指令、历史消息、工具与 Advisor，
  * 经 ChatClient 流式对话，增量通过回调输出（传输层由调用方决定：SSE / Redis Stream）。
  * 不含 Agent 装配、上下文构建、会话校验等业务编排（一律由上层业务 Service 负责）。
@@ -47,7 +52,11 @@ import java.util.function.Consumer;
 @Component
 public class LlmChatTool {
 
-    /** 思考过程元数据键（spring-ai OpenAI 推理模型 reason_content） */
+    private static final Logger logger = LoggerFactory.getLogger(LlmChatTool.class);
+
+    /**
+     * 思考过程元数据键（spring-ai OpenAI 推理模型 reason_content）
+     */
     private static final String KEY_REASONING = "reasoningContent";
 
     private static final Gson GSON = new Gson();
@@ -56,7 +65,7 @@ public class LlmChatTool {
     private LlmModelFactory llmModelFactory;
 
     /**
-     * 流式对话（兼容原有简化签名）
+     * 流式对话（兼容简化签名）
      */
     public ChatText chat(SupplierRuntime runtime,
                          String systemPrompt,
@@ -69,29 +78,30 @@ public class LlmChatTool {
                          Consumer<String> onThinking,
                          Consumer<String> onContent) {
         return chat(runtime, systemPrompt, roleList, contentList, content,
-                tools, advisorObjects, sessionId, null, onThinking, onContent, null, null, null, null);
+                toToolBindings(tools), advisorObjects, sessionId, null, onThinking, onContent, null, null, null, null, null);
     }
 
     /**
-     * 流式对话（上游 1.8.1 签名，支持 ToolCallListener）
+     * 流式对话（上游 1.9.1 签名：支持 ToolBinding、ToolCallListener 与 ModelStepListener）
      */
     public ChatText chat(SupplierRuntime runtime,
                          String systemPrompt,
                          List<String> roleList,
                          List<String> contentList,
                          String content,
-                         Object[] tools,
+                         List<ToolBinding> tools,
                          List<Object> advisorObjects,
                          String sessionId,
                          Consumer<String> onThinking,
                          Consumer<String> onContent,
-                         ToolCallListener onToolCall) {
+                         ToolCallListener onToolCall,
+                         ModelStepListener onModelStep) {
         return chat(runtime, systemPrompt, roleList, contentList, content,
-                tools, advisorObjects, sessionId, null, onThinking, onContent, onToolCall, null, null, null);
+                tools, advisorObjects, sessionId, null, onThinking, onContent, onToolCall, onModelStep, null, null, null);
     }
 
     /**
-     * 流式对话（兼容无 ChatOptions 签名）
+     * 流式对话（兼容 Object[] + TraceCollector 签名）
      */
     public ChatText chat(SupplierRuntime runtime,
                          String systemPrompt,
@@ -106,11 +116,11 @@ public class LlmChatTool {
                          TraceCollector traceCollector,
                          Consumer<String> onUsageEvent) {
         return chat(runtime, systemPrompt, roleList, contentList, content,
-                tools, advisorObjects, sessionId, null, onThinking, onContent, null, traceCollector, onUsageEvent, null);
+                toToolBindings(tools), advisorObjects, sessionId, null, onThinking, onContent, null, null, traceCollector, onUsageEvent, null);
     }
 
     /**
-     * 流式对话（带推理超参数 Options、全链路可观测 TraceCollector 与 Usage 回调）
+     * 流式对话（带推理超参数 Options、TraceCollector 与 Usage 回调）
      */
     public ChatText chat(SupplierRuntime runtime,
                          String systemPrompt,
@@ -125,12 +135,12 @@ public class LlmChatTool {
                          Consumer<String> onContent,
                          TraceCollector traceCollector,
                          Consumer<String> onUsageEvent) {
-        return chat(runtime, systemPrompt, roleList, contentList, content, tools, advisorObjects,
-                sessionId, chatOptions, onThinking, onContent, null, traceCollector, onUsageEvent, null);
+        return chat(runtime, systemPrompt, roleList, contentList, content, toToolBindings(tools), advisorObjects,
+                sessionId, chatOptions, onThinking, onContent, null, null, traceCollector, onUsageEvent, null);
     }
 
     /**
-     * 流式对话（支持取消信号，无独立 ToolCallListener）
+     * 流式对话（支持取消信号与 Object[] 工具数组）
      */
     public ChatText chat(SupplierRuntime runtime,
                          String systemPrompt,
@@ -146,12 +156,12 @@ public class LlmChatTool {
                          TraceCollector traceCollector,
                          Consumer<String> onUsageEvent,
                          BooleanSupplier cancelled) {
-        return chat(runtime, systemPrompt, roleList, contentList, content, tools, advisorObjects,
-                sessionId, chatOptions, onThinking, onContent, null, traceCollector, onUsageEvent, cancelled);
+        return chat(runtime, systemPrompt, roleList, contentList, content, toToolBindings(tools), advisorObjects,
+                sessionId, chatOptions, onThinking, onContent, null, null, traceCollector, onUsageEvent, cancelled);
     }
 
     /**
-     * 流式对话（全量融合入口：推理超参数 + ToolCallListener + TraceCollector + 取消信号）
+     * 流式对话（兼容 Object[] 工具数组 + 完整回调集）
      */
     public ChatText chat(SupplierRuntime runtime,
                          String systemPrompt,
@@ -165,6 +175,29 @@ public class LlmChatTool {
                          Consumer<String> onThinking,
                          Consumer<String> onContent,
                          ToolCallListener onToolCall,
+                         TraceCollector traceCollector,
+                         Consumer<String> onUsageEvent,
+                         BooleanSupplier cancelled) {
+        return chat(runtime, systemPrompt, roleList, contentList, content, toToolBindings(tools), advisorObjects,
+                sessionId, chatOptions, onThinking, onContent, onToolCall, null, traceCollector, onUsageEvent, cancelled);
+    }
+
+    /**
+     * 流式对话（全量融合入口：推理超参数 + ToolCallListener + ModelStepListener + TraceCollector + 取消信号）
+     */
+    public ChatText chat(SupplierRuntime runtime,
+                         String systemPrompt,
+                         List<String> roleList,
+                         List<String> contentList,
+                         String content,
+                         List<ToolBinding> tools,
+                         List<Object> advisorObjects,
+                         String sessionId,
+                         ChatOptions chatOptions,
+                         Consumer<String> onThinking,
+                         Consumer<String> onContent,
+                         ToolCallListener onToolCall,
+                         ModelStepListener onModelStep,
                          TraceCollector traceCollector,
                          Consumer<String> onUsageEvent,
                          BooleanSupplier cancelled) {
@@ -186,19 +219,18 @@ public class LlmChatTool {
             }
         }
 
-        // 附加工具（ToolCallback / ToolCallbackProvider / @Tool 对象）：
-        // 若调用方传入 ToolCallListener 且工具尚未被 ObservableToolCallback/ToolTraceCallback 包装，则自动包装
-        if (tools != null && tools.length > 0) {
+        // 需要轨迹时逐个归一为 ToolCallback 并包装，已是可观测回调则防二次套壳；否则沿用 ChatClient 原生装配
+        if (tools != null && !tools.isEmpty()) {
             if (onToolCall != null) {
                 List<ToolCallback> traced = new ArrayList<>();
-                for (Object tool : tools) {
-                    addTracedCallbacks(traced, tool, onToolCall);
+                for (ToolBinding binding : tools) {
+                    addTracedCallbacks(traced, binding.tool(), binding.source(), onToolCall);
                 }
                 if (!traced.isEmpty()) {
                     spec = spec.toolCallbacks(traced);
                 }
             } else {
-                spec = spec.tools(tools);
+                spec = spec.tools(tools.stream().map(ToolBinding::tool).toArray());
             }
         }
 
@@ -215,25 +247,47 @@ public class LlmChatTool {
             }
         }
 
-        // 流式对话并经回调输出：思考过程增量 / 回复内容增量 / Token Usage 采集
-        return stream(spec, onThinking, onContent, traceCollector, onUsageEvent, cancelled);
+        // 流式对话并经回调输出：思考过程增量 / 回复内容增量 / 模型步骤 / 全链路 Trace
+        return stream(sessionId, spec, onThinking, onContent, onModelStep, traceCollector, onUsageEvent, cancelled);
+    }
+
+    /**
+     * Object[] 兼容转换：供既有调用方直接复用新版 List<ToolBinding> 入口
+     */
+    public static List<ToolBinding> toToolBindings(Object[] tools) {
+        if (tools == null || tools.length == 0) {
+            return List.of();
+        }
+        List<ToolBinding> bindings = new ArrayList<>(tools.length);
+        for (Object item : tools) {
+            if (item == null) {
+                continue;
+            }
+            if (item instanceof ToolBinding binding) {
+                bindings.add(binding);
+            } else {
+                bindings.add(new ToolBinding(item, ToolCallEvent.SOURCE_BUILTIN));
+            }
+        }
+        return bindings;
     }
 
     /**
      * 工具归一化：已是可观测回调则直接复用防二次套壳，其余按需包装为 ToolTraceCallback
      */
-    private static void addTracedCallbacks(List<ToolCallback> traced, Object tool, ToolCallListener listener) {
+    private static void addTracedCallbacks(List<ToolCallback> traced, Object tool, String source,
+                                           ToolCallListener listener) {
         if (tool instanceof ObservableToolCallback || tool instanceof ToolTraceCallback) {
             traced.add((ToolCallback) tool);
         } else if (tool instanceof ToolCallback callback) {
-            traced.add(new ToolTraceCallback(callback, listener));
+            traced.add(new ToolTraceCallback(callback, source, listener));
         } else if (tool instanceof ToolCallbackProvider provider) {
             for (ToolCallback callback : provider.getToolCallbacks()) {
-                traced.add(new ToolTraceCallback(callback, listener));
+                traced.add(new ToolTraceCallback(callback, source, listener));
             }
         } else {
             for (ToolCallback callback : ToolCallbacks.from(tool)) {
-                traced.add(new ToolTraceCallback(callback, listener));
+                traced.add(new ToolTraceCallback(callback, source, listener));
             }
         }
     }
@@ -264,14 +318,16 @@ public class LlmChatTool {
     }
 
     /**
-     * 流式对话并经回调输出：思考过程增量 / 回复内容增量 / Token 消耗与轮次统计
-     *
-     * 同步消费流式响应：回调抛出（如会话终止）或取消信号触发时由循环直接中断。
+     * 流式对话并经回调输出：思考过程增量 / 回复内容增量 / 模型步骤与全链路用量采集
+     * <p>
+     * 同步消费流式响应：回调抛出（如会话终止）或取消/中断信号触发时由循环直接中断。
      * 增量仅判空、不判空白——模型会单独下发换行（如 "\n"），用 isNotBlank 会吞掉换行。
      */
-    private ChatText stream(ChatClient.ChatClientRequestSpec spec,
+    private ChatText stream(String sessionId,
+                            ChatClient.ChatClientRequestSpec spec,
                             Consumer<String> onThinking,
                             Consumer<String> onContent,
+                            ModelStepListener onModelStep,
                             TraceCollector traceCollector,
                             Consumer<String> onUsageEvent,
                             BooleanSupplier cancelled) {
@@ -286,6 +342,12 @@ public class LlmChatTool {
         Flux<ChatResponse> chatResponses = spec.stream().chatResponse();
         StringBuilder fullText = new StringBuilder();
         StringBuilder thinkText = new StringBuilder();
+
+        // 耗时与空闲观测：区分「整轮超时」与「长时间收不到数据」
+        long startedAt = System.currentTimeMillis();
+        long lastChunkAt = startedAt;
+
+        // 思考过程增量计算：与上轮累积内容比较，取首现差异子串；无变化返回 null
         String prevReasoning = "";
 
         // 实测 TraceCollector 多轮实时累加去重
@@ -296,32 +358,38 @@ public class LlmChatTool {
 
         // 上游 turn_usage / turn_steps / truncated 按 finishReason 边界结算
         Usage pendingUsage = null;
-        int promptTokens = 0;
-        int completionTokens = 0;
-        long cacheReadTokens = 0;
-        long cacheWriteTokens = 0;
+        UsageTotals totals = new UsageTotals();
         int steps = 0;
         boolean truncated = false;
+        /* 是否已收到模型结束原因：用于忽略流尾连接异常，避免把完整响应误判为失败 */
+        boolean completed = false;
+        /* 是否命中明确失败结束原因：即使已有正文也必须重试，不能按截断放过 */
+        boolean finishFailed = false;
+        /* 是否已收到任意结束原因：收到后中断不再视为「半截正文」，交由结束原因分类处理 */
+        boolean finishBoundary = false;
+        /* 当前步骤已收到结束原因：等待可能尾随的 usage 块后再结算 */
+        boolean stepFinished = false;
+        StepState step = new StepState();
 
+        // 逐条消费流式响应
         try {
             checkCancelled(cancelled);
             for (ChatResponse chatResponse : chatResponses.toIterable()) {
                 checkCancelled(cancelled);
+                lastChunkAt = System.currentTimeMillis();
                 if (chatResponse == null) {
                     continue;
                 }
 
-                // 1、取用量元数据：同时喂给 TraceCollector 实时推送与上游 pendingUsage 轮次结算
-                ChatResponseMetadata metadata = chatResponse.getMetadata();
-                if (metadata != null && metadata.getUsage() != null) {
-                    Usage frameUsage = metadata.getUsage();
-                    pendingUsage = frameUsage;
+                // 1、取用量：Spring AI 无用量时返回 EmptyUsage（非 null、各项为 0），只接受有效用量
+                Usage usage = chatResponse.getMetadata() == null ? null : chatResponse.getMetadata().getUsage();
+                if (hasUsage(usage)) {
+                    pendingUsage = usage;
                     if (traceCollector != null) {
-                        int prompt = frameUsage.getPromptTokens() != null ? frameUsage.getPromptTokens() : 0;
-                        int completion = frameUsage.getCompletionTokens() != null ? frameUsage.getCompletionTokens() : 0;
-                        int total = frameUsage.getTotalTokens() != null ? frameUsage.getTotalTokens() : (prompt + completion);
-                        if ((prompt > 0 || completion > 0 || total > 0)
-                                && (prompt != lastPromptTokens || completion != lastCompletionTokens || total != lastTotalTokens)) {
+                        int prompt = nullSafe(usage.getPromptTokens());
+                        int completion = nullSafe(usage.getCompletionTokens());
+                        int total = usage.getTotalTokens() != null ? usage.getTotalTokens() : (prompt + completion);
+                        if (prompt != lastPromptTokens || completion != lastCompletionTokens || total != lastTotalTokens) {
                             lastPromptTokens = prompt;
                             lastCompletionTokens = completion;
                             lastTotalTokens = total;
@@ -336,98 +404,160 @@ public class LlmChatTool {
                     }
                 }
 
-                // 2、获取生成结果
+                // 2、获取生成结果（包含思考过程与回复内容）
                 Generation generation = chatResponse.getResult();
                 String finishReason = generation == null || generation.getMetadata() == null
                         ? null : generation.getMetadata().getFinishReason();
+                /* 明确失败才转异常交上层重试；其余结束原因放过，仅终止边界可忽略流尾异常 */
+                if (StringTool.isNotBlank(finishReason)) {
+                    finishBoundary = true;
+                    FinishReasonCategory category = generation.getMetadata().getFinishReasonCategory();
+                    ChatFinishReasonEnum reason = ChatFinishReasonEnum.of(category);
+                    if (ChatFinishReasonEnum.isFailure(finishReason, category)) {
+                        finishFailed = true;
+                        throw new IllegalStateException(I18nUtil.getString("chat_finish_reason_failed")
+                                .replace("{0}", finishReason));
+                    }
+                    completed = reason.isTerminal();
+                }
                 if (generation == null || generation.getOutput() == null) {
+                    // 无生成结果但已到一个响应边界：结算用量与步数
                     if (StringTool.isNotBlank(finishReason)) {
                         steps++;
-                        if (pendingUsage != null) {
-                            promptTokens += nullSafe(pendingUsage.getPromptTokens());
-                            completionTokens += nullSafe(pendingUsage.getCompletionTokens());
-                            cacheReadTokens += nullSafe(pendingUsage.getCacheReadInputTokens());
-                            cacheWriteTokens += nullSafe(pendingUsage.getCacheWriteInputTokens());
-                            pendingUsage = null;
-                        }
+                        step.finishReason = finishReason;
+                        totals.absorb(step, pendingUsage);
+                        pendingUsage = null;
+                        stepFinished = true;
                     }
                     continue;
+                }
+                /* 上一轮已结束又来新内容：先结算上一轮，再开启新步骤 */
+                if (stepFinished) {
+                    totals.absorb(step, pendingUsage);
+                    pendingUsage = null;
+                    step.end(onModelStep);
+                    stepFinished = false;
                 }
                 Message output = generation.getOutput();
                 Object reasoningObj = output.getMetadata().get(KEY_REASONING);
                 String reasoning = reasoningObj instanceof String value ? value : null;
 
-                // 3、思考过程增量输出
+                // 思考过程增量输出
                 String delta = computeReasoningDelta(prevReasoning, reasoning);
                 if (StringTool.isNotEmpty(delta)) {
                     if (traceCollector != null) {
                         traceCollector.markFirstToken();
                     }
+                    step.start(onModelStep);
                     prevReasoning = reasoning;
                     thinkText.append(delta);
+                    step.addThinking(delta);
                     if (onThinking != null) {
                         onThinking.accept(delta);
                     }
                 }
 
-                // 4、回复内容增量输出
+                // 回复内容增量输出
                 String chunk = output.getText();
                 if (StringTool.isNotEmpty(chunk)) {
                     if (traceCollector != null) {
                         traceCollector.markFirstToken();
                     }
+                    step.start(onModelStep);
                     fullText.append(chunk);
+                    step.addContent(chunk);
                     if (onContent != null) {
                         onContent.accept(chunk);
                     }
                 }
 
-                // 5、响应结束边界：结算用量、步数与截断标记
+                // 响应结束边界：结算用量、步数与截断标记
                 if (StringTool.isNotBlank(finishReason)) {
+                    finishBoundary = true;
                     steps++;
-                    if (generation.getMetadata().getFinishReasonCategory() == FinishReasonCategory.TRUNCATED) {
+                    step.finishReason = finishReason;
+                    if (ChatFinishReasonEnum.of(generation.getMetadata().getFinishReasonCategory())
+                            == ChatFinishReasonEnum.TRUNCATED) {
                         truncated = true;
                     }
-                    if (pendingUsage != null) {
-                        promptTokens += nullSafe(pendingUsage.getPromptTokens());
-                        completionTokens += nullSafe(pendingUsage.getCompletionTokens());
-                        cacheReadTokens += nullSafe(pendingUsage.getCacheReadInputTokens());
-                        cacheWriteTokens += nullSafe(pendingUsage.getCacheWriteInputTokens());
-                        pendingUsage = null;
-                    }
+                    totals.absorb(step, pendingUsage);
+                    pendingUsage = null;
+                    stepFinished = true;
                 }
             }
-
-            // 兜底：未上报 finishReason 的供应商，按有内容记 1 步
-            if (steps == 0 && (fullText.length() > 0 || thinkText.length() > 0)) {
-                steps = 1;
+        } catch (RuntimeException e) {
+            if (isCancelled(cancelled) || e instanceof CancellationException) {
+                if (traceCollector != null) {
+                    traceCollector.finishSpanIfRunning(llmSpan, "ERROR", "流式推理已取消或超时中断");
+                }
+                step.fail(onModelStep);
+                throw e;
             }
-            // 未结算的尾部用量
-            if (pendingUsage != null) {
-                promptTokens += nullSafe(pendingUsage.getPromptTokens());
-                completionTokens += nullSafe(pendingUsage.getCompletionTokens());
-                cacheReadTokens += nullSafe(pendingUsage.getCacheReadInputTokens());
-                cacheWriteTokens += nullSafe(pendingUsage.getCacheWriteInputTokens());
+            /* 中断观测：整轮耗时、距最后一条增量的空闲时长、根因，便于区分本地超时与链路断流 */
+            long now = System.currentTimeMillis();
+            long elapsedMs = now - startedAt;
+            long idleMs = now - lastChunkAt;
+            String rootCause = rootCauseMessage(e);
+            if (finishFailed) {
+                /* 明确失败结束原因：无论是否已有正文都收敛步骤并交由上层重试 */
+                logger.error("Chat 流明确失败, sessionId={}, elapsedMs={}, idleMs={}, contentChars={}, err={}, rootCause={}",
+                        sessionId, elapsedMs, idleMs, fullText.length(), e.getMessage(), rootCause, e);
+                totals.absorb(step, pendingUsage);
+                step.fail(onModelStep);
+                if (traceCollector != null) {
+                    traceCollector.finishSpanIfRunning(llmSpan, "ERROR", e.getMessage());
+                }
+                throw e;
+            } else if (completed) {
+                // 已收到结束原因：忽略流尾异常，按完整响应处理
+                logger.warn("Chat 流已结束，忽略尾部异常, sessionId={}, elapsedMs={}, idleMs={}, err={}, rootCause={}",
+                        sessionId, elapsedMs, idleMs, e.getMessage(), rootCause);
+                logger.debug("Chat 流尾部异常明细, sessionId={}", sessionId, e);
+            } else if (!finishBoundary && fullText.length() > 0) {
+                /* 未收到任何结束原因的传输中断：保留已生成内容，按截断结束，不整轮重试 */
+                truncated = true;
+                totals.absorb(step, pendingUsage);
+                logger.warn("Chat 流中断，按截断结束, sessionId={}, elapsedMs={}, idleMs={}, contentChars={}, err={}, rootCause={}",
+                        sessionId, elapsedMs, idleMs, fullText.length(), e.getMessage(), rootCause);
+                logger.debug("Chat 流中断明细, sessionId={}", sessionId, e);
+            } else {
+                /* 明确失败、已过结束边界的中断或无正文的未完成：收尾步骤并交由上层重试 */
+                logger.error("Chat 流在完成前异常, sessionId={}, elapsedMs={}, idleMs={}, contentChars={}, err={}, rootCause={}",
+                        sessionId, elapsedMs, idleMs, fullText.length(), e.getMessage(), rootCause, e);
+                totals.absorb(step, pendingUsage);
+                step.fail(onModelStep);
+                if (traceCollector != null) {
+                    traceCollector.finishSpanIfRunning(llmSpan, "ERROR", e.getMessage());
+                }
+                throw e;
             }
-
-            if (traceCollector != null) {
-                traceCollector.incrementRoundIfNoUsage(usageRecorded);
-                int rounds = traceCollector.getTokenUsage().getRounds();
-                int totalTokens = traceCollector.getTokenUsage().getTotalTokens();
-                traceCollector.finishSpanIfRunning(llmSpan, "SUCCESS",
-                        "推理 " + rounds + " 轮，Token " + totalTokens + "，生成字符 " + fullText.length());
-            }
-
-            String usage = buildUsage(promptTokens, completionTokens, cacheReadTokens, cacheWriteTokens);
-            return new ChatText(fullText.toString(), thinkText.toString(), truncated, usage, steps);
-        } catch (Throwable e) {
-            if (traceCollector != null) {
-                boolean cancelledFlag = isCancelled(cancelled) || e instanceof CancellationException;
-                traceCollector.finishSpanIfRunning(llmSpan, "ERROR",
-                        cancelledFlag ? "流式推理已取消或超时中断" : e.getMessage());
-            }
-            throw e;
         }
+
+        /*
+         * 尾随 usage 块：Spring AI 工具轮次会把上一轮累计用量补发在结束后的 usage-only 响应里，
+         * 必须并入当前步骤后再结算，否则步骤用量会丢失（表现为 Token 全 0）。
+         */
+        totals.absorb(step, pendingUsage);
+        pendingUsage = null;
+        if (step.active() || stepFinished) {
+            // 兜底：未上报 finishReason 的供应商，按有内容记 1 步
+            if (!stepFinished) {
+                steps++;
+            }
+            step.end(onModelStep);
+        }
+        if (steps == 0 && (fullText.length() > 0 || thinkText.length() > 0)) {
+            steps = 1;
+        }
+        if (traceCollector != null) {
+            traceCollector.incrementRoundIfNoUsage(usageRecorded);
+            int rounds = traceCollector.getTokenUsage().getRounds();
+            int totalTokens = traceCollector.getTokenUsage().getTotalTokens();
+            traceCollector.finishSpanIfRunning(llmSpan, "SUCCESS",
+                    "推理 " + rounds + " 轮，Token " + totalTokens + "，生成字符 " + fullText.length());
+        }
+        String usage = totals.toJson();
+        return new ChatText(fullText.toString(), thinkText.toString(), truncated, usage, steps);
     }
 
     /**
@@ -441,6 +571,132 @@ public class LlmChatTool {
 
     private boolean isCancelled(BooleanSupplier cancelled) {
         return (cancelled != null && cancelled.getAsBoolean()) || Thread.currentThread().isInterrupted();
+    }
+
+    /**
+     * 模型步骤累积器：把一次模型响应的思考、正文与用量归并后一次性回调
+     */
+    private static final class StepState {
+
+        private boolean active;
+        private long startedAt;
+        private final StringBuilder thinking = new StringBuilder();
+        private final StringBuilder content = new StringBuilder();
+        private String finishReason;
+        private int promptTokens;
+        private int completionTokens;
+        private long cacheReadTokens;
+        private long cacheWriteTokens;
+
+        private boolean active() {
+            return active;
+        }
+
+        private void start(ModelStepListener listener) {
+            if (active) {
+                return;
+            }
+            active = true;
+            startedAt = System.currentTimeMillis();
+            if (listener != null) {
+                listener.onStepStart();
+            }
+        }
+
+        private void addThinking(String delta) {
+            thinking.append(delta);
+        }
+
+        private void addContent(String delta) {
+            content.append(delta);
+        }
+
+        private void addUsage(Usage usage) {
+            if (usage == null) {
+                return;
+            }
+            promptTokens += nullSafe(usage.getPromptTokens());
+            completionTokens += nullSafe(usage.getCompletionTokens());
+            cacheReadTokens += nullSafe(usage.getCacheReadInputTokens());
+            cacheWriteTokens += nullSafe(usage.getCacheWriteInputTokens());
+        }
+
+        private void end(ModelStepListener listener) {
+            if (!active) {
+                start(listener);
+            }
+            if (listener != null) {
+                listener.onStepEnd(result());
+            }
+            reset();
+        }
+
+        private void fail(ModelStepListener listener) {
+            if (!active) {
+                return;
+            }
+            if (listener != null) {
+                listener.onStepError(result());
+            }
+            reset();
+        }
+
+        private ModelStepListener.ModelStep result() {
+            return new ModelStepListener.ModelStep(
+                    thinking.toString(),
+                    content.toString(),
+                    finishReason,
+                    buildUsage(promptTokens, completionTokens, cacheReadTokens, cacheWriteTokens),
+                    Math.max(System.currentTimeMillis() - startedAt, 0));
+        }
+
+        private void reset() {
+            active = false;
+            startedAt = 0;
+            thinking.setLength(0);
+            content.setLength(0);
+            finishReason = null;
+            promptTokens = 0;
+            completionTokens = 0;
+            cacheReadTokens = 0;
+            cacheWriteTokens = 0;
+        }
+
+    }
+
+    /**
+     * 整轮用量合计：同时累加到当前步骤与整轮汇总，保证步骤事件与 ChatText 口径一致
+     */
+    private static final class UsageTotals {
+
+        private int promptTokens;
+        private int completionTokens;
+        private long cacheReadTokens;
+        private long cacheWriteTokens;
+
+        private void absorb(StepState step, Usage usage) {
+            if (usage == null) {
+                return;
+            }
+            promptTokens += nullSafe(usage.getPromptTokens());
+            completionTokens += nullSafe(usage.getCompletionTokens());
+            cacheReadTokens += nullSafe(usage.getCacheReadInputTokens());
+            cacheWriteTokens += nullSafe(usage.getCacheWriteInputTokens());
+            step.addUsage(usage);
+        }
+
+        private String toJson() {
+            return buildUsage(promptTokens, completionTokens, cacheReadTokens, cacheWriteTokens);
+        }
+
+    }
+
+    /**
+     * 是否为有效用量：Spring AI 无用量时返回 EmptyUsage（非 null、各项为 0）
+     */
+    private static boolean hasUsage(Usage usage) {
+        return usage != null
+                && nullSafe(usage.getPromptTokens()) + nullSafe(usage.getCompletionTokens()) > 0;
     }
 
     /**
@@ -459,19 +715,38 @@ public class LlmChatTool {
 
     /**
      * 本轮用量汇总为 JSON（无用量返回 null）
+     * <p>
+     * 供应商上报的 promptTokens 已包含缓存读写部分，「未缓存输入」需扣除缓存命中 / 写入。
      */
     private static String buildUsage(int promptTokens, int completionTokens, long cacheReadTokens, long cacheWriteTokens) {
         int totalTokens = promptTokens + completionTokens;
         if (totalTokens <= 0) {
             return null;
         }
+        long cachedTokens = Math.min((long) promptTokens, cacheReadTokens + cacheWriteTokens);
+        long inputTokens = Math.max((long) promptTokens - cachedTokens, 0);
         Map<String, Object> usage = new LinkedHashMap<>();
-        usage.put("input", promptTokens);
+        usage.put("input", inputTokens);
         usage.put("output", completionTokens);
         usage.put("totalTokens", totalTokens);
         usage.put("cacheRead", cacheReadTokens);
         usage.put("cacheWrite", cacheWriteTokens);
         return GSON.toJson(usage);
+    }
+
+    /**
+     * 异常链最深原因：SDK 常把真实网络错误包成 Stream failed，这里补出根因
+     */
+    private static String rootCauseMessage(Throwable failure) {
+        Throwable current = failure;
+        String message = null;
+        while (current != null) {
+            if (StringTool.isNotBlank(current.getMessage())) {
+                message = current.getMessage();
+            }
+            current = current.getCause();
+        }
+        return message;
     }
 
     /**
@@ -494,7 +769,7 @@ public class LlmChatTool {
 
         private String content;         /* 回复内容 */
         private String thinking;        /* 思考过程（推理模型，可为空） */
-        private boolean truncated;      /* 是否因输出长度上限被截断 */
+        private boolean truncated;      /* 是否被截断：输出长度上限或连接关闭 */
         private String usage;           /* 本轮 Token 用量（JSON，可空） */
         private int steps;              /* 本轮模型响应次数 */
 

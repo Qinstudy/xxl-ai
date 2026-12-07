@@ -9,9 +9,18 @@ import MarkdownView from './MarkdownView.vue'
 import ThinkingTicker from './ThinkingTicker.vue'
 import { useNow } from '../composables/useNow'
 import { toolArgsText, toolView } from '../composables/useToolView'
+import { stepTitle } from '../config/stepView'
 import type { ChatMessage, ToolCallState } from '../types'
 
-const props = defineProps<{ message: ChatMessage }>()
+const props = defineProps<{
+  message: ChatMessage
+  fileLinkBase?: string
+  /** 管理端明细：助手正文默认折叠，点击「查看正文」展开 */
+  collapsibleAnswer?: boolean
+}>()
+
+/** 管理端正文展开态 */
+const answerOpen = ref(false)
 
 /** 生成中：共享秒级时钟，实时刷新耗时展示 */
 const now = useNow(() => Boolean(props.message.pending))
@@ -28,7 +37,8 @@ function stepKey(kind: 'thinking' | 'tool', key: number | string): string {
 const lastProcessIndex = computed(() => {
   const parts = props.message.parts
   for (let index = parts.length - 1; index >= 0; index--) {
-    if (parts[index].type !== 'text') return index
+    const part = parts[index]
+    if (part.type !== 'answer' || part.processOnly) return index
   }
   return -1
 })
@@ -36,20 +46,24 @@ const lastProcessIndex = computed(() => {
 /** 最后一个片段下标（流式尾段判断） */
 const lastIndex = computed(() => props.message.parts.length - 1)
 
-/** 轮次耗时：按「秒 / 分秒」展示，与折叠摘要文案保持一致 */
-function formatTurnDuration(ms: number): string {
-  const totalSeconds = Math.max(0, Math.round(ms / 1000))
+/** 时长文案：按「秒 / 分秒」展示，与折叠摘要文案保持一致 */
+function formatSeconds(totalSeconds: number): string {
   if (totalSeconds < 60) {
     return t('business.chat.turnDurationSec', [totalSeconds])
   }
   return t('business.chat.turnDurationMinSec', [Math.floor(totalSeconds / 60), totalSeconds % 60])
 }
 
-/** 运行中文案：实时展示本轮已用耗时（尾部带跳动省略号） */
+/** 轮次耗时：四舍五入到秒 */
+function formatTurnDuration(ms: number): string {
+  return formatSeconds(Math.max(0, Math.round(ms / 1000)))
+}
+
+/** 运行中文案：实时展示本轮已用耗时；不足 1 秒按 1 秒计，避免起始显示 0 秒误导用户 */
 const pendingLabel = computed(() => {
   const { startedAt } = props.message
   if (!startedAt) return t('business.chat.turnRunningNoTime')
-  return t('business.chat.turnRunning', [formatTurnDuration(now.value - startedAt)])
+  return t('business.chat.turnRunning', [formatSeconds(Math.max(1, Math.round((now.value - startedAt) / 1000)))])
 })
 
 /** 本轮总耗时（仅流式轮次有时间戳，重载后按消息时间推算） */
@@ -59,8 +73,17 @@ const turnDuration = computed(() => {
   return formatTurnDuration(endedAt - startedAt)
 })
 
-/** 是否存在执行过程片段（思考/工具）；仅正文的轮次无需折叠 */
-const hasProcess = computed(() => props.message.parts.some((part) => part.type !== 'text'))
+/** 是否存在执行过程片段（思考 / 工具 / 过程正文 / 提示）；仅有最终正文时无需折叠 */
+const hasProcess = computed(() =>
+  props.message.parts.some((part) => part.type !== 'answer' || part.processOnly)
+)
+
+/** 是否存在正文 */
+const hasAnswer = computed(() =>
+  props.message.parts.some((part) => part.type === 'answer' && !part.processOnly)
+)
+
+
 
 /** 完成后过程明细是否展开（默认折叠，仅保留最终答复） */
 const processOpen = ref(false)
@@ -68,25 +91,33 @@ const processOpen = ref(false)
 /** 过程明细可见性：生成中始终平铺，完成后按展开态决定 */
 const processVisible = computed(() => props.message.pending || !hasProcess.value || processOpen.value)
 
+/** 轮次摘要文案前缀：管理端使用「耗时」文案 */
+const turnSummaryScope = computed(() => (props.collapsibleAnswer ? 'business.session' : 'business.chat'))
+
 /** 轮次完成摘要：按落库状态区分已完成 / 已中断 / 已失败 / 已截断，并带本轮耗时 */
 const turnSummary = computed(() => {
   const duration = turnDuration.value
   const status = props.message.status
-  if (status === 3) {
-    return duration ? t('business.chat.turnAborted', [duration]) : t('business.chat.turnAbortedNoTime')
+  const scope = turnSummaryScope.value
+  if (status === 'aborted') {
+    return duration ? t(`${scope}.turnAborted`, [duration]) : t(`${scope}.turnAbortedNoTime`)
   }
-  if (status === 4) {
-    return duration ? t('business.chat.turnTruncated', [duration]) : t('business.chat.turnTruncatedNoTime')
+  if (status === 'truncated') {
+    return duration ? t(`${scope}.turnTruncated`, [duration]) : t(`${scope}.turnTruncatedNoTime`)
   }
-  if (status === 2 || props.message.error) {
-    return duration ? t('business.chat.turnFailed', [duration]) : t('business.chat.turnFailedNoTime')
+  if (status === 'error' || props.message.failed) {
+    return duration ? t(`${scope}.turnFailed`, [duration]) : t(`${scope}.turnFailedNoTime`)
   }
-  return duration ? t('business.chat.turnDone', [duration]) : t('business.chat.turnDoneNoTime')
+  return duration ? t(`${scope}.turnDone`, [duration]) : t(`${scope}.turnDoneNoTime`)
 })
 
 /** 切换过程明细的展开/收起 */
 function toggleProcess() {
   processOpen.value = !processOpen.value
+  /* 过程展开时，已展开的思考区同步吸底 */
+  if (processOpen.value) {
+    void nextTick(scrollOpenThinking)
+  }
 }
 
 /** 是否最后一段（用于流式尾段的活动标记） */
@@ -102,7 +133,12 @@ function thinkingExpanded(index: number): boolean {
 /** 切换指定思考片段：展开时自动收起其它步骤 */
 function toggleThinking(index: number) {
   const key = stepKey('thinking', index)
-  openStep.value = openStep.value === key ? '' : key
+  const opening = openStep.value !== key
+  openStep.value = opening ? key : ''
+  /* 展开完成态思考：渲染后直接吸底 */
+  if (opening) {
+    void nextTick(() => scrollThinkingToBottom(index))
+  }
 }
 
 /** 思考正文容器：索引 → 元素（生成中吸底用） */
@@ -120,6 +156,22 @@ function bindThinkingBody(index: number, el: Element | ComponentPublicInstance |
 function onThinkingScroll(index: number, event: Event) {
   const el = event.target as HTMLElement
   thinkingSticky.set(index, el.scrollHeight - el.scrollTop - el.clientHeight < 24)
+}
+
+/** 思考区吸底：展开后让用户直接看到最新内容 */
+function scrollThinkingToBottom(index: number) {
+  const el = thinkingBodies.get(index)
+  if (!el) return
+  el.scrollTop = el.scrollHeight
+  thinkingSticky.set(index, true)
+}
+
+/** 过程展开时，同步滚动当前已展开的思考区 */
+function scrollOpenThinking() {
+  const [kind, key] = openStep.value.split(':')
+  if (kind !== 'thinking') return
+  const index = Number(key)
+  if (Number.isFinite(index)) scrollThinkingToBottom(index)
 }
 
 /** 生成中思考区吸底：内容增长时始终展示最新一行（用户上翻时不打扰） */
@@ -184,12 +236,10 @@ function toolDuration(tool: ToolCallState): string {
             <Loading v-if="message.pending && isLastPart(index)" class="spin" />
             <Cpu v-else />
           </el-icon>
-          <span class="step-label">
-            {{ message.pending && isLastPart(index) ? t('business.chat.thinkingActive') : t('business.chat.thinkingDone') }}
-          </span>
+          <span class="step-label">{{ stepTitle('thinking') }}</span>
+          <el-icon class="step-chevron" :class="{ open: thinkingExpanded(index) }"><ArrowDown /></el-icon>
           <!-- 思考进行中：标题右侧单行跑马灯，滚动展示最近的思考内容 -->
           <ThinkingTicker v-if="message.pending && isLastPart(index) && part.text.trim()" :text="part.text" />
-          <el-icon class="step-chevron" :class="{ open: thinkingExpanded(index) }"><ArrowDown /></el-icon>
         </button>
         <div
           v-show="thinkingExpanded(index)"
@@ -229,19 +279,44 @@ function toolDuration(tool: ToolCallState): string {
         </div>
       </div>
 
-      <!-- 正文片段 -->
-      <MarkdownView
-        v-else-if="part.type === 'text'"
+      <!-- 正文片段：公开页直接展示；管理端在正文折叠区向下展开 -->
+      <div
+        v-else-if="part.type === 'answer' && !collapsibleAnswer && (!part.processOnly || processVisible)"
         class="step step-text"
-        :class="{ 'is-error': message.error && isLastPart(index) }"
-        :content="part.text"
-      />
+        :class="{ 'is-error': part.error || (message.failed && isLastPart(index)), 'is-retry': part.retry }"
+      >
+        <MarkdownView :content="part.text" :file-link-base="fileLinkBase" />
+      </div>
 
       <!-- 分隔线：过程展开时放在最后一段过程明细之后、答复正文之前 -->
       <div
         v-if="!message.pending && processOpen && index === lastProcessIndex && index < lastIndex"
         class="process-divider"
       />
+    </template>
+
+    <!-- 管理端正文折叠：按钮在上，正文向下展开 -->
+    <template v-if="collapsibleAnswer && hasAnswer && !message.pending">
+      <button
+        type="button"
+        class="turn-summary answer-toggle"
+        @click="answerOpen = !answerOpen"
+      >
+        <span>{{ answerOpen ? t('business.session.hideContent') : t('business.session.viewContent') }}</span>
+        <el-icon class="step-chevron" :class="{ open: answerOpen }"><ArrowDown /></el-icon>
+      </button>
+
+      <div v-if="answerOpen" class="admin-answer">
+        <template v-for="(part, index) in message.parts" :key="`answer-${index}`">
+          <div
+            v-if="part.type === 'answer' && !part.processOnly"
+            class="step step-text"
+            :class="{ 'is-error': part.error || (message.failed && isLastPart(index)), 'is-retry': part.retry }"
+          >
+            <MarkdownView :content="part.text" :file-link-base="fileLinkBase" />
+          </div>
+        </template>
+      </div>
     </template>
 
     <!-- 生成中：尾部常驻活动指示，明确「仍在运行」 -->
@@ -265,7 +340,7 @@ function toolDuration(tool: ToolCallState): string {
 
 /* 轮次摘要行：折叠时底部细线区分答复正文；展开时细线移到过程明细之后 */
 .turn-summary-row {
-  padding-bottom: 8px;
+  padding-bottom: 10px;
 }
 
 .turn-summary-row.with-divider {
@@ -275,8 +350,20 @@ function toolDuration(tool: ToolCallState): string {
 /* 过程明细与答复正文的分隔线 */
 .process-divider {
   height: 1px;
-  margin: 2px 0;
+  margin: 6px 0 12px;
   background: var(--chat-border);
+}
+
+/* 管理端：正文折叠入口，样式复用过程摘要行 */
+.answer-toggle {
+  align-self: flex-start;
+}
+
+/* 管理端：正文在按钮下方展开 */
+.admin-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .turn-summary {
@@ -357,12 +444,6 @@ function toolDuration(tool: ToolCallState): string {
   font-weight: 500;
 }
 
-/* 思考完成后弱化为次要文案 */
-.step-thinking:not(.active) .step-label {
-  color: var(--chat-text-tertiary);
-  font-weight: 400;
-}
-
 /* 工具参数摘要 */
 .step-tool .tool-detail {
   flex: 1;
@@ -384,7 +465,7 @@ function toolDuration(tool: ToolCallState): string {
   font-size: var(--chat-font-sm);
 }
 
-.step-tool.done .tool-state {
+.step-tool.success .tool-state {
   color: var(--el-color-success);
 }
 
@@ -449,7 +530,7 @@ function toolDuration(tool: ToolCallState): string {
   overflow: auto;
   background: var(--chat-code-bg);
   border: 1px solid var(--chat-code-border);
-  border-radius: 10px;
+  border-radius: 8px;
   font-family: 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
   font-size: var(--chat-font-sm);
   line-height: 1.65;
@@ -467,8 +548,15 @@ function toolDuration(tool: ToolCallState): string {
   font-size: var(--chat-font-base);
 }
 
-.step-text.is-error {
+/* 提示 / 重试 / 错误：与 Desk 一致，只用文字颜色区分，不单独成行、不加图标 */
+.step-text.is-error,
+.step-text.is-error :deep(.markdown-content) {
   color: var(--el-color-danger);
+}
+
+.step-text.is-retry,
+.step-text.is-retry :deep(.markdown-content) {
+  color: var(--el-color-warning);
 }
 
 /* 生成中的尾部活动指示 */
@@ -527,4 +615,5 @@ function toolDuration(tool: ToolCallState): string {
     transform: rotate(360deg);
   }
 }
+
 </style>

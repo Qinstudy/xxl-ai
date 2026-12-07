@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* 输入框：Enter 发送，Shift+Enter 换行；底部选择权限模式与模型，并支持关联项目文件 */
+/* 输入框：Enter 发送，Shift+Enter 换行；底部选择资源权限与模型，并支持关联项目文件 */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -9,11 +9,12 @@ import { useChatStore } from '@modules/chat/renderer'
 import { useSettingsStore } from '@modules/settings/settings/renderer'
 import { useProviderStore } from '@modules/settings/provider/renderer'
 import { t } from '@modules/common/renderer/i18n'
+import { api } from '@modules/common/renderer/api'
+import { ipcErrorMessage } from '@modules/common/renderer/utils/ipcError'
 import { DeskTooltip } from '@modules/common/renderer/components'
-import ChatFilePicker from '@modules/chat/renderer/components/ChatFilePicker.vue'
+import FileCard from '@modules/chat/renderer/components/FileCard.vue'
 import SessionStatusBar from '@modules/chat/renderer/components/SessionStatusBar.vue'
-import { relativeToRoot } from '@modules/chat/renderer/utils/path'
-import { DEFAULT_PERMISSION_MODE, type PermissionMode } from '@modules/chat/shared'
+import { DEFAULT_RESOURCE_PERMISSION, type ResourcePermission, type WorkspaceFile } from '@modules/chat/shared'
 import {
   DEFAULT_REASONING_LEVEL,
   REASONING_LEVELS,
@@ -21,13 +22,15 @@ import {
   type ReasoningLevel
 } from '@modules/common/shared/model'
 import {
-  PERMISSION_LABEL_KEYS,
+  RESOURCE_PERMISSION_LABEL_KEYS,
   REASONING_LABEL_KEYS
 } from '@modules/common/renderer/utils/sessionOptions'
-import type { FsEntry } from '@modules/toolPanel/file/shared'
 
 const props = defineProps<{ streaming: boolean; disabled?: boolean }>()
-const emit = defineEmits<{ submit: [text: string, permissionMode: PermissionMode]; stop: [] }>()
+const emit = defineEmits<{
+  submit: [text: string, resourcePermission: ResourcePermission, attachments: WorkspaceFile[]]
+  stop: []
+}>()
 
 /* 输入草稿：由父组件按会话注入，实现会话间草稿隔离 */
 const draft = defineModel<string>('draft', { default: '' })
@@ -40,10 +43,8 @@ const settings = useSettingsStore()
 const provider = useProviderStore()
 const inputRef = ref()
 const boxRef = ref<HTMLElement | null>(null)
-/* 本轮关联文件：仅下一条消息生效，发送后清空 */
-const attachments = ref<FsEntry[]>([])
-/* 文件选择弹框显隐 */
-const pickerVisible = ref(false)
+/* 本轮待上传文件：仅下一条消息生效，发送后清空 */
+const attachments = ref<WorkspaceFile[]>([])
 
 /* 当前项目：已存在会话锁定归属项目，新建对话取选中项目 */
 const activeProject = computed(() => {
@@ -137,19 +138,19 @@ const currentReasoningLevel = computed<ReasoningLevel>(() =>
 /* 推理等级文案：中英文均展示 Default / Low / High / Max */
 const currentReasoningLabel = computed(() => t(REASONING_LABEL_KEYS[currentReasoningLevel.value]))
 
-/* 当前权限模式：已生成对话取会话配置，新建对话取全局记忆（上次选择） */
-const currentPermissionMode = computed<PermissionMode>(() =>
+/* 当前资源权限：已生成对话取会话配置，新建对话取全局记忆（上次选择） */
+const currentResourcePermission = computed<ResourcePermission>(() =>
   locked.value
-    ? chat.currentSession?.permissionMode ?? DEFAULT_PERMISSION_MODE
-    : settings.settings.sessionDefaults.permissionMode
+    ? chat.currentSession?.resourcePermission ?? DEFAULT_RESOURCE_PERMISSION
+    : settings.settings.sessionDefaults.resourcePermission
 )
-const currentPermissionLabel = computed(() => t(PERMISSION_LABEL_KEYS[currentPermissionMode.value]))
+const currentResourcePermissionLabel = computed(() => t(RESOURCE_PERMISSION_LABEL_KEYS[currentResourcePermission.value]))
 /* 完全权限：入口文案与下拉项均用危险色提示 */
-const fullAccess = computed(() => currentPermissionMode.value === 'full-access')
+const fullAccess = computed(() => currentResourcePermission.value === 'full-access')
 
-/* 切换权限：记住全局默认，已生成对话同时落库到会话 */
-async function onPermissionChange(permissionMode: PermissionMode): Promise<void> {
-  await chat.updateSessionPermissionMode(permissionMode)
+/* 切换资源权限：记住全局默认，已生成对话同时落库到会话 */
+async function onResourcePermissionChange(resourcePermission: ResourcePermission): Promise<void> {
+  await chat.updateSessionResourcePermission(resourcePermission)
 }
 
 /* 选择模型（命令格式 providerId::modelId）：全局记忆最近选择，并同步当前会话 */
@@ -173,33 +174,85 @@ async function onReasoningChange(reasoningLevel: ReasoningLevel): Promise<void> 
 /* 发送按钮可用条件：有文本或有待关联文件 */
 const canSend = computed(() => Boolean(draft.value.trim() || attachments.value.length > 0))
 
-/* 打开文件选择弹框：必须先有归属项目（文件访问以项目为边界） */
-function openFilePicker(): void {
+/* 打开系统文件选择框：必须已有归属项目（上传文件落到项目 tmp 目录） */
+async function openFilePicker(): Promise<void> {
   if (!activeProject.value) {
     ElMessage.warning(t('project.needProject'))
     return
   }
-  pickerVisible.value = true
+  try {
+    const files = await api.fs.upload(activeProject.value.id)
+    if (files.length === 0) {
+      return
+    }
+    const additions: WorkspaceFile[] = []
+    for (const file of files) {
+      const duplicate = [...attachments.value, ...additions].find((item) => {
+        return item.path === file.path || isSameUploadedFile(item, file)
+      })
+      if (duplicate) {
+        ElMessage.warning(t('chat.uploadDuplicate', [duplicate.name]))
+        await trashUploaded(file.path)
+        continue
+      }
+      additions.push(file)
+    }
+    attachments.value = [...attachments.value, ...additions]
+  } catch (error) {
+    ElMessage.error(ipcErrorMessage(error))
+  }
 }
 
-/* 合并选择结果：按路径去重，避免重复标签 */
-function onFilesSelected(files: FsEntry[]): void {
-  const known = new Set(attachments.value.map((file) => file.path))
-  attachments.value = [
-    ...attachments.value,
-    ...files.filter((file) => !known.has(file.path))
-  ]
+/* 同名附件归一：去掉重复上传生成的「 (1)」序号，便于识别同一文件再次选择 */
+function baseUploadName(name: string): string {
+  const dot = name.lastIndexOf('.')
+  const extension = dot >= 0 ? name.slice(dot) : ''
+  const base = dot >= 0 ? name.slice(0, dot) : name
+  return `${base.replace(/ \(\d+\)$/, '')}${extension}`
 }
 
-/* 移除单个关联文件 */
-function removeAttachment(path: string): void {
+/* 同名且同体积视为同一文件：上传会生成新副本，避免重复堆进 tmp */
+function isSameUploadedFile(left: WorkspaceFile, right: WorkspaceFile): boolean {
+  return baseUploadName(left.name) === baseUploadName(right.name) && left.size === right.size
+}
+
+/* 丢弃刚上传但未采用的文件：移入系统废纸篓，保持 tmp 干净 */
+async function trashUploaded(path: string): Promise<void> {
+  if (!activeProject.value) {
+    return
+  }
+  try {
+    await api.fs.trash(activeProject.value.id, path)
+  } catch {
+    /* 清理失败不影响待发送列表；文件仍可在工作区手动删除 */
+  }
+}
+
+/* 移除单个待发送文件：同时清理已上传到 tmp 的副本 */
+async function removeAttachment(path: string): Promise<void> {
   attachments.value = attachments.value.filter((file) => file.path !== path)
+  if (!activeProject.value) {
+    return
+  }
+  try {
+    await api.fs.trash(activeProject.value.id, path)
+  } catch (error) {
+    ElMessage.error(ipcErrorMessage(error))
+  }
 }
 
-/* 发送消息：校验内容与运行状态、要求新建对话已选项目，随后交由父组件提交 */
+/* 队列条目预览：无文字时展示文件名 */
+function queueLabel(text: string, files: WorkspaceFile[]): string {
+  if (text) {
+    return text
+  }
+  return files.map((file) => file.name).join('、')
+}
+
+/* 发送消息：校验内容、要求新建对话已选项目，随后交由父组件提交（生成中则入队） */
 function onSend(): void {
   const value = draft.value.trim()
-  if (!canSend.value || props.streaming || props.disabled) {
+  if (!canSend.value || props.disabled) {
     return
   }
   /* 强要求：新建对话必须先选择项目与 Agent */
@@ -215,17 +268,8 @@ function onSend(): void {
     ElMessage.warning(t('chat.needModel'))
     return
   }
-  /* 关联文件以相对项目根目录的路径追加，Agent 可按需通过文件工具读取 */
-  const fileBlock =
-    attachments.value.length > 0
-      ? t('chat.attachBlock', [
-          attachments.value
-            .map((file) => `- \`${relativeToRoot(file.path, activeProject.value?.path ?? '')}\``)
-            .join('\n')
-        ])
-      : ''
-  const content = fileBlock ? (value ? `${value}\n\n${fileBlock}` : fileBlock) : value
-  emit('submit', content, currentPermissionMode.value)
+  /* 附件由主进程落库并在模型历史中补工作区路径，正文只保留用户输入 */
+  emit('submit', value, currentResourcePermission.value, attachments.value)
   draft.value = ''
   attachments.value = []
 }
@@ -242,6 +286,31 @@ function onKeydown(event: KeyboardEvent): void {
 <template>
   <div class="composer">
     <div ref="boxRef" class="composer-box">
+      <!-- 发送队列：生成中提交的内容排在当前轮之后，轮次结束自动发送 -->
+      <div v-if="chat.currentQueue.length" class="composer-queue">
+        <div class="composer-queue-header">
+          {{ t('chat.queueTitle') }} · {{ chat.currentQueue.length }}
+        </div>
+        <div
+          v-for="(item, index) in chat.currentQueue"
+          :key="item.id"
+          class="composer-queue-item"
+        >
+          <span class="composer-queue-index">{{ index + 1 }}</span>
+          <span class="composer-queue-text" :title="queueLabel(item.text, item.attachments)">
+            {{ queueLabel(item.text, item.attachments) }}
+          </span>
+          <DeskTooltip :content="t('chat.queueRemove')" placement="top">
+            <button
+              type="button"
+              class="composer-queue-remove"
+              @click="chat.removeQueued(item.id)"
+            >
+              <el-icon><Close /></el-icon>
+            </button>
+          </DeskTooltip>
+        </div>
+      </div>
       <el-input
         ref="inputRef"
         v-model="draft"
@@ -252,83 +321,57 @@ function onKeydown(event: KeyboardEvent): void {
         :disabled="disabled"
         @keydown="onKeydown"
       />
-      <!-- 本轮关联文件：仅下一条消息生效，可逐个移除 -->
+      <!-- 本轮待发送文件：仅下一条消息生效，可逐个移除 -->
       <div v-if="attachments.length" class="composer-files">
-        <span
+        <FileCard
           v-for="file in attachments"
           :key="file.path"
-          class="composer-file"
-          :title="file.path"
-        >
-          <el-icon class="composer-file-icon">
-            <FolderOpened v-if="file.isDir" />
-            <Document v-else />
-          </el-icon>
-          <span class="composer-file-name">{{ file.name }}</span>
-          <DeskTooltip :content="t('chat.attachRemove')" placement="top">
-            <button
-              type="button"
-              class="composer-file-remove"
-              @click="removeAttachment(file.path)"
-            >
-              <el-icon><Close /></el-icon>
-            </button>
-          </DeskTooltip>
-        </span>
+          :file="file"
+          removable
+          @remove="removeAttachment(file.path)"
+        />
       </div>
       <div class="composer-bar">
         <div class="composer-left">
-          <!-- 关联项目文件：弹出项目文件树，多选后随下一条消息发送 -->
-          <DeskTooltip :content="t('chat.attachFile')" placement="top">
-            <button
-              type="button"
-              class="attach-trigger"
-              :disabled="disabled"
-              @click="openFilePicker"
-            >
-              <el-icon><Plus /></el-icon>
-            </button>
-          </DeskTooltip>
-
           <!-- 权限选择器：仅可查看 / 工作区内修改 / 完全权限，默认工作区内修改 -->
           <el-dropdown
             trigger="click"
             popper-class="permission-dropdown"
-            @command="onPermissionChange"
+            @command="onResourcePermissionChange"
           >
             <span
               class="picker-trigger"
               :class="{ 'picker-trigger--danger': fullAccess }"
-              :title="t('chat.permissionTip')"
+              :title="t('chat.resourcePermissionTip')"
             >
               <el-icon class="picker-icon">
-                <Reading v-if="currentPermissionMode === 'read-only'" />
-                <EditPen v-else-if="currentPermissionMode === 'workspace-write'" />
+                <Reading v-if="currentResourcePermission === 'read-only'" />
+                <EditPen v-else-if="currentResourcePermission === 'workspace-write'" />
                 <Unlock v-else />
               </el-icon>
-              <span class="picker-name">{{ currentPermissionLabel }}</span>
+              <span class="picker-name">{{ currentResourcePermissionLabel }}</span>
               <el-icon class="picker-arrow"><ArrowDown /></el-icon>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item
                   command="read-only"
-                  :class="{ 'picker-active': currentPermissionMode === 'read-only' }"
+                  :class="{ 'picker-active': currentResourcePermission === 'read-only' }"
                 >
-                  <el-icon><Reading /></el-icon>{{ t('chat.permissionReadOnly') }}
+                  <el-icon><Reading /></el-icon>{{ t('chat.resourcePermissionReadOnly') }}
                 </el-dropdown-item>
                 <el-dropdown-item
                   command="workspace-write"
-                  :class="{ 'picker-active': currentPermissionMode === 'workspace-write' }"
+                  :class="{ 'picker-active': currentResourcePermission === 'workspace-write' }"
                 >
-                  <el-icon><EditPen /></el-icon>{{ t('chat.permissionWorkspaceWrite') }}
+                  <el-icon><EditPen /></el-icon>{{ t('chat.resourcePermissionWorkspaceWrite') }}
                 </el-dropdown-item>
                 <el-dropdown-item
                   command="full-access"
                   class="permission-danger"
-                  :class="{ 'picker-active': currentPermissionMode === 'full-access' }"
+                  :class="{ 'picker-active': currentResourcePermission === 'full-access' }"
                 >
-                  <el-icon><Unlock /></el-icon>{{ t('chat.permissionFullAccess') }}
+                  <el-icon><Unlock /></el-icon>{{ t('chat.resourcePermissionFullAccess') }}
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -395,11 +438,22 @@ function onKeydown(event: KeyboardEvent): void {
         </div>
 
         <div class="composer-actions">
+          <!-- 上传文件：主进程选择并复制到项目 tmp，随下一条消息发送 -->
+          <DeskTooltip :content="t('chat.uploadFile')" placement="top">
+            <button
+              type="button"
+              class="attach-trigger"
+              :disabled="disabled"
+              @click="openFilePicker"
+            >
+              <el-icon><Paperclip /></el-icon>
+            </button>
+          </DeskTooltip>
           <el-button v-if="streaming" circle type="danger" @click="emit('stop')">
             <el-icon><VideoPause /></el-icon>
           </el-button>
           <el-button
-            v-else
+            v-if="!streaming"
             circle
             type="primary"
             :disabled="!canSend || disabled"
@@ -413,14 +467,6 @@ function onKeydown(event: KeyboardEvent): void {
 
     <!-- 输入框外侧底部：会话状态信息条（会话统计 / Token 用量 / 上下文消耗） -->
     <SessionStatusBar v-if="chat.currentId" />
-
-    <!-- 项目文件选择弹框：选择结果合并到本轮关联文件 -->
-    <ChatFilePicker
-      v-model:visible="pickerVisible"
-      :project-id="activeProject?.id ?? 0"
-      :root="activeProject?.path ?? ''"
-      @confirm="onFilesSelected"
-    />
   </div>
 </template>
 
@@ -479,6 +525,51 @@ function onKeydown(event: KeyboardEvent): void {
   height: 0;
 }
 
+/* 发送队列：文本域上方，条目单行省略，过多时内部滚动 */
+.composer-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 96px;
+  padding: 2px 0 4px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.composer-queue-header {
+  padding: 0 2px;
+  color: var(--desk-text-tertiary);
+  font-size: var(--desk-font-xs);
+}
+
+.composer-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 1px solid var(--desk-border);
+  border-radius: 6px;
+  background: var(--desk-segment-bg);
+  color: var(--desk-text-secondary);
+  font-size: var(--desk-font-xs);
+  line-height: 18px;
+}
+
+.composer-queue-index {
+  flex-shrink: 0;
+  min-width: 16px;
+  color: var(--desk-text-tertiary);
+  text-align: center;
+}
+
+.composer-queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 底部操作行：左下选择项目/模型，右下发送/停止 */
 .composer-bar {
   display: flex;
@@ -501,7 +592,7 @@ function onKeydown(event: KeyboardEvent): void {
   overflow: hidden;
 }
 
-/* 「+」关联文件按钮：与选择器触发器保持同一视觉密度 */
+/* 附件按钮：与发送按钮同一视觉密度 */
 .attach-trigger {
   display: inline-flex;
   align-items: center;
@@ -531,7 +622,7 @@ function onKeydown(event: KeyboardEvent): void {
   opacity: 0.5;
 }
 
-/* 关联文件标签区：输入框与底部操作行之间自动换行 */
+/* 待发送文件区：输入框与底部操作行之间自动换行 */
 .composer-files {
   display: flex;
   flex-wrap: wrap;
@@ -539,33 +630,7 @@ function onKeydown(event: KeyboardEvent): void {
   padding: 2px 0;
 }
 
-.composer-file {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 240px;
-  padding: 3px 6px 3px 8px;
-  border: 1px solid var(--desk-border);
-  border-radius: 6px;
-  background: var(--desk-segment-bg);
-  color: var(--desk-text-secondary);
-  font-size: var(--desk-font-xs);
-}
-
-.composer-file-icon {
-  flex-shrink: 0;
-  font-size: var(--desk-font-xs);
-  color: var(--desk-text-tertiary);
-}
-
-.composer-file-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.composer-file-remove {
+.composer-queue-remove {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -584,7 +649,7 @@ function onKeydown(event: KeyboardEvent): void {
     background 0.15s ease;
 }
 
-.composer-file-remove:hover {
+.composer-queue-remove:hover {
   color: var(--desk-text);
   background: var(--desk-primary-soft);
 }
@@ -659,6 +724,9 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 .composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
 }
 </style>

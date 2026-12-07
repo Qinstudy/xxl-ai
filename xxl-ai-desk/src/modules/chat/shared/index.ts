@@ -4,36 +4,54 @@
  */
 
 export type { ChatApi, SessionApi } from './api'
-export type { ChatEvent, ChatInteractionCancel, ChatInteractionPrompt, ChoiceInteractionRequest, InteractionOption, InteractionRequest, InteractionResult, PermissionInteractionRequest } from './contracts'
+export type { ApprovalInteractionRequest, ChatEvent, ChatInteractionCancel, ChatInteractionPrompt, InteractionOption, InteractionRequest, InteractionResult, QuestionInteractionRequest } from './contracts'
 export { isRuntimeSource } from '@modules/harness/shared'
 export type { MessageSource } from '@modules/harness/shared'
 export { hasVisiblePart, messageStatusOf, normalizeMessageStatus } from '@modules/harness/shared'
 export type { MessageStatus, MessageStatusSource } from '@modules/harness/shared'
 export { CHAT_IPC, SESSION_IPC } from './ipc'
 export {
-  DEFAULT_PERMISSION_MODE,
-  DEFAULT_SESSION_HUMAN_MODE,
-  DEFAULT_SESSION_LOOP_MODE,
-  SESSION_HUMAN_MODES,
-  SESSION_LOOP_MODES,
+  EMPTY_SESSION_CONTEXT,
+  EMPTY_SESSION_METRICS,
+  parseSessionContext,
+  parseSessionMetrics,
+  serializeSessionContext,
+  serializeSessionMetrics
+} from './metrics'
+export type { SessionContext, SessionMetrics, SessionMetricsEvent } from './metrics'
+export {
+  DEFAULT_RESOURCE_PERMISSION,
+  DEFAULT_SESSION_COLLABORATION_MODE,
+  DEFAULT_SESSION_RUN_MODE,
+  SESSION_COLLABORATION_MODES,
+  SESSION_RUN_MODES,
   SESSION_STATUSES,
   SESSION_SUMMARY_MAX_CHARS,
   SESSION_TRIGGER_TYPES,
-  normalizePermissionMode,
-  normalizeSessionHumanMode,
-  normalizeSessionLoopMode,
+  normalizeResourcePermission,
+  normalizeSessionCollaborationMode,
+  normalizeSessionRunMode,
   normalizeSessionStatus,
   normalizeSessionTriggerType,
-  resolveSessionHumanMode
+  resolveSessionCollaborationMode
 } from './session'
 export type {
-  PermissionMode,
+  ResourcePermission,
+  HistoryMessage,
   ProjectMessageGroup,
   ProjectMessages,
   SessionDTO,
-  SessionHumanMode,
-  SessionLoopMode,
+  SessionCollaborationMode,
+  SessionRunMode,
   SessionStatus,
   SessionTriggerType,
-  StoredMessage
+  SessionConversation,
+  SessionMessagePage,
+  SessionMessagePageQuery,
+  StoredMessage,
+  StoredMessageEvent
 } from './session'
+export type { FileKind, WorkspaceFile } from './session'
+export type { Step, StepItem, StepKind, StepStatus, StepTelemetry } from './step'
+export { STEP_KINDS, resolveToolStepKind } from './step'
+export type { ToolSource } from '@modules/harness/shared'

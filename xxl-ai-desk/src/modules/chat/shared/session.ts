@@ -1,48 +1,57 @@
 /*
  * 会话域数据契约：会话 DTO 与已持久化消息。
- *   - 会话运行时属性（状态 / 触发来源 / 人机模式 / Loop 模式 / 消息来源）
+ *   - 会话运行时属性（状态 / 触发来源 / 人机协同 / 运行模式 / 消息来源）
  *     由 Harness 统一拥有，这里 re-export 供渲染层与数据层使用。
  *
  * @author xuxueli 2026-11-29
  */
 
-import type { ContextBreakdown, ReasoningLevel } from '@modules/common/shared/model'
-import type { PermissionMode } from '@modules/common/shared/permission'
+import type { ReasoningLevel } from '@modules/common/shared/model'
+import type { ResourcePermission } from '@modules/common/shared/resourcePermission'
+import type { WorkspaceFile } from '@modules/common/shared/fileTypes'
+import type { SessionContext, SessionMetrics } from './metrics'
 import type {
   MessageSource,
-  SessionHumanMode,
-  SessionLoopMode,
+  SessionCollaborationMode,
+  SessionRunMode,
   SessionStatus,
   SessionTriggerType
 } from '@modules/harness/shared'
 import type { MessageStatus } from '@modules/harness/shared'
+import type { StepStatus } from './step'
 
-/* 权限模式等跨域契约由 common/shared 统一提供，这里保持本域原有出口 */
-export { DEFAULT_PERMISSION_MODE, normalizePermissionMode } from '@modules/common/shared/permission'
-export type { PermissionMode } from '@modules/common/shared/permission'
+/* 资源权限等跨域契约由 common/shared 统一提供，这里保持本域原有出口 */
+export { DEFAULT_RESOURCE_PERMISSION, normalizeResourcePermission } from '@modules/common/shared/resourcePermission'
+export type { ResourcePermission } from '@modules/common/shared/resourcePermission'
 
 /* 会话运行时契约由 Harness 统一拥有 */
 export {
-  DEFAULT_SESSION_HUMAN_MODE,
-  DEFAULT_SESSION_LOOP_MODE,
-  SESSION_HUMAN_MODES,
-  SESSION_LOOP_MODES,
+  DEFAULT_SESSION_COLLABORATION_MODE,
+  DEFAULT_SESSION_RUN_MODE,
+  SESSION_COLLABORATION_MODES,
+  SESSION_RUN_MODES,
   SESSION_STATUSES,
   SESSION_SUMMARY_MAX_CHARS,
   SESSION_TRIGGER_TYPES,
-  normalizeSessionHumanMode,
-  normalizeSessionLoopMode,
+  normalizeSessionCollaborationMode,
+  normalizeSessionRunMode,
   normalizeSessionStatus,
   normalizeSessionTriggerType,
-  resolveSessionHumanMode
+  resolveSessionCollaborationMode
 } from '@modules/harness/shared'
 export type {
+  HistoryMessage,
   MessageSource,
-  SessionHumanMode,
-  SessionLoopMode,
+  ProjectMessageGroup,
+  ProjectMessages,
+  SessionCollaborationMode,
+  SessionRunMode,
   SessionStatus,
   SessionTriggerType
 } from '@modules/harness/shared'
+
+/* 用户消息附件由 common/shared 统一提供，这里保持本域出口 */
+export type { FileKind, WorkspaceFile } from '@modules/common/shared/fileTypes'
 
 /* 会话（归属某项目，并绑定一个 Agent） */
 export interface SessionDTO {
@@ -60,64 +69,101 @@ export interface SessionDTO {
   modelId: string
   /* 推理等级：Default / Low / High / Max */
   reasoningLevel: ReasoningLevel
-  /* 权限模式（仅可查看 / 工作区内修改 / 完全权限） */
-  permissionMode: PermissionMode
+  /* 资源权限（仅可查看 / 工作区内修改 / 完全权限） */
+  resourcePermission: ResourcePermission
   /* 触发来源：手动 / 定时 / 续跑（仅备注） */
   triggerType: SessionTriggerType
   /* 定时任务触发时的来源任务 ID（0 表示非定时任务会话） */
   scheduleTaskId: number
-  /* 人机模式（定时任务会话固定关闭） */
-  humanMode: SessionHumanMode
-  /* Loop 模式（普通 / Goal，Goal 预留） */
-  loopMode: SessionLoopMode
+  /* 人机协同（定时任务会话固定自主决策） */
+  collaborationMode: SessionCollaborationMode
+  /* 运行模式（对话 / 目标，目标预留） */
+  runMode: SessionRunMode
   /* 会话状态（Loop 状态的唯一对外感知入口） */
   status: SessionStatus
-  /* 最近一次模型响应的上下文分项估算（旧会话为 null） */
-  contextBreakdown: ContextBreakdown | null
+  /* 会话指标缓存 */
+  metrics: SessionMetrics
+  /* 最近一次上下文快照 */
+  context: SessionContext
   /* 创建时间（ISO） */
   addTime: string
   /* 更新时间（ISO） */
   updateTime: string
 }
 
-/* 已持久化的消息记录 */
+/* 已持久化的消息记录：用户输入 / 助手最终输出 */
 export interface StoredMessage {
   /* 主键 */
   id: number
   /* 所属会话主键 */
   sessionId: number
-  /* 所属轮次：等于该轮真实用户提问消息 id */
-  turnId: number
-  /* 角色（user / assistant 等） */
+  /* 助手消息指向本轮用户消息；用户消息为 0 */
+  parentMessageId: number
+  /* 角色（user / assistant） */
   role: string
   /* 运行时注入来源；常规消息为 null */
   source: MessageSource | null
-  /* 消息状态（非助手为空串） */
-  status: MessageStatus | ''
-  /* 文本内容（列表预览用） */
+  /* 是否展示 */
+  visible: boolean
+  /* 消息状态（非助手为 completed 或空串） */
+  status: MessageStatus | 'running' | 'completed' | ''
+  /* 文本内容 */
   content: string
-  /* Agent 原始消息 JSON */
-  data: string
+  /* 用户消息附件：上传到工作区的文件引用；助手消息为空数组 */
+  attachments: WorkspaceFile[]
+  /* 错误信息 */
+  error: string
   /* 创建时间（ISO） */
   addTime: string
+  /* 更新时间（ISO） */
+  updateTime: string
 }
 
-/* 项目内按会话分组的增量消息（供 Agent 记忆生成） */
-export interface ProjectMessageGroup {
-  /* 会话 ID（记忆写入前校验来源会话是否仍存在） */
+/* 消息执行事件：模型请求 / 工具调用 / 通知 / 重试 / 错误 */
+export interface StoredMessageEvent {
+  id: number
   sessionId: number
-  /* 会话标题 */
-  title: string
-  /* 晚于游标的消息 */
-  messages: StoredMessage[]
+  messageId: number
+  eventType: 'model' | 'tool' | 'notice' | 'retry' | 'error'
+  status: StepStatus
+  stepNo: number
+  llmData: string
+  toolData: string
+  tokenData: string
+  /* 运行提示 / 重试文本 */
+  notice: string
+  /* 错误文本 */
+  error: string
+  durationMs: number
+  startedAt: string
+  endedAt: string
+  addTime: string
+  updateTime: string
 }
 
-/* 项目增量消息集合 */
-export interface ProjectMessages {
-  /* 按会话分组 */
-  sessions: ProjectMessageGroup[]
-  /* 总消息数 */
-  total: number
-  /* 本次读取到的最新消息时间（下次生成游标） */
-  lastMessageTime: string
+/* 会话消息 + 事件：渲染层一次取回 */
+export interface SessionConversation {
+  messages: StoredMessage[]
+  events: StoredMessageEvent[]
 }
+
+/* 会话消息分页查询：按消息分页，page 从 1 开始 */
+export interface SessionMessagePageQuery {
+  sessionId: number
+  page: number
+  pageSize: number
+}
+
+/* 会话消息分页结果：消息按时间倒序，事件随本页消息返回 */
+export interface SessionMessagePage {
+  messages: StoredMessage[]
+  events: StoredMessageEvent[]
+  /* 消息总数 */
+  total: number
+  /* 归一后的当前页 */
+  page: number
+  /* 归一后的每页条数 */
+  pageSize: number
+}
+
+/* 运行时历史消息 / 项目增量消息由 Harness 单一定义，这里 re-export */

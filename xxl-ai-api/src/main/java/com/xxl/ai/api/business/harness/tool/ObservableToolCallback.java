@@ -224,7 +224,7 @@ public class ObservableToolCallback implements ToolCallback {
             traceCollector.addLog(logLevel, "tool",
                     logPrefix + toolType + "] " + toolName + " (" + toolTrace.getElapsedMs() + "ms)");
             emitToolEvent(toolTrace);
-            String timelineStatus = "SUCCESS".equals(finalStatus) ? ToolCallEvent.STATUS_DONE : ToolCallEvent.STATUS_ERROR;
+            String timelineStatus = "SUCCESS".equals(finalStatus) ? ToolCallEvent.STATUS_SUCCESS : ToolCallEvent.STATUS_ERROR;
             String timelineResult = "SUCCESS".equals(finalStatus) ? rawResult
                     : (toolTrace.getErrorMsg() != null ? toolTrace.getErrorMsg() : safeResult);
             emitTimelineEvent(toolTrace.getCallId(), toolName, timelineStatus, label, null,
@@ -249,13 +249,16 @@ public class ObservableToolCallback implements ToolCallback {
     }
 
     /**
-     * 同步发射上游 ToolCallEvent 供前端 MessageTimeline 渲染
+     * 同步发射上游 ToolCallEvent 供前端 MessageTimeline 与 SessionEventTool 渲染落库
      */
     private void emitTimelineEvent(String id, String name, String status, String label,
                                    String args, String result, String details, long durationMs) {
         if (toolCallListener != null) {
             try {
-                toolCallListener.onToolCall(new ToolCallEvent(id, name, status, label, args, result, details, durationMs));
+                String source = ("MCP".equalsIgnoreCase(toolType) || "SUBAGENT_MCP".equalsIgnoreCase(toolType))
+                        ? ToolCallEvent.SOURCE_MCP
+                        : ToolCallEvent.SOURCE_BUILTIN;
+                toolCallListener.onToolCall(new ToolCallEvent(id, name, status, source, label, args, result, details, durationMs));
             } catch (Exception ignored) {
             }
         }

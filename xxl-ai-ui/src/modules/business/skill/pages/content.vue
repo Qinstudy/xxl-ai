@@ -79,7 +79,7 @@
                 <div class="file-editor-actions">
                   <el-radio-group v-if="isMarkdown" v-model="editorMode" size="small">
                     <el-radio-button value="edit">{{ t('business.skill.editMode') }}</el-radio-button>
-                    <el-radio-button value="preview">{{ t('business.skill.previewMode') }}</el-radio-button>
+                    <el-radio-button value="preview">{{ t('common.preview') }}</el-radio-button>
                   </el-radio-group>
                   <el-button type="primary" size="small" :loading="saving" v-hasPermi="['skill:default']" @click="handleSaveContent">
                     {{ t('business.skill.saveContent') }}
@@ -89,7 +89,7 @@
               <div v-show="editorMode === 'edit'" class="file-editor-textarea-wrap">
                 <el-input v-model="editorContent" type="textarea" :rows="editorRows" class="file-editor-textarea" spellcheck="false" />
               </div>
-              <div v-show="editorMode === 'preview'" class="file-editor-preview" v-html="previewHtml"></div>
+              <div v-show="editorMode === 'preview'" class="file-editor-preview" v-html="previewHtml" @click="onCodeBlockClick"></div>
             </template>
           </template>
         </div>
@@ -104,6 +104,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { computed, ref } from 'vue'
 import { t } from '@/i18n'
 import { renderMarkdown } from '@/utils/markdown'
+import { onCodeBlockClick } from '@/utils/codeBlock'
 import { skillApi } from '../api'
 import modal from '@/utils/modal'
 import type { SkillFile } from '../types'

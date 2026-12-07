@@ -1,5 +1,9 @@
 package com.xxl.ai.api.business.chat.model.dto;
 
+import com.xxl.ai.api.business.session.model.dto.SessionAttachmentDTO;
+
+import java.util.List;
+
 /**
  * 对话发送 请求DTO（公开对话 SSE 流式入参）
  *
@@ -12,6 +16,7 @@ public class ChatSendDTO {
     private long sessionId;     /* 对话ID */
     private String content;     /* 用户消息内容 */
     private java.util.Map<String, String> variables; /* 动态提示词变量键值对（可选） */
+    private List<SessionAttachmentDTO> attachments; /* 用户上传附件（服务端按 path 重新校验） */
 
     public String getUuid() {
         return uuid;
@@ -51,6 +56,14 @@ public class ChatSendDTO {
 
     public void setVariables(java.util.Map<String, String> variables) {
         this.variables = variables;
+    }
+
+    public List<SessionAttachmentDTO> getAttachments() {
+        return attachments;
+    }
+
+    public void setAttachments(List<SessionAttachmentDTO> attachments) {
+        this.attachments = attachments;
     }
 
 }

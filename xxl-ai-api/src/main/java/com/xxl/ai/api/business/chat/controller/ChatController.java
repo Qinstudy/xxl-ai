@@ -8,6 +8,7 @@ import com.xxl.ai.api.business.session.model.dto.ArtifactPreviewDTO;
 import com.xxl.ai.api.business.session.service.VisitorService;
 import com.xxl.ai.api.framework.util.VisitorSecurityTool;
 import com.xxl.sso.core.annotation.XxlSso;
+import com.xxl.tool.core.StringTool;
 import com.xxl.tool.json.GsonTool;
 import com.xxl.tool.response.Response;
 import jakarta.annotation.Resource;
@@ -65,13 +66,20 @@ public class ChatController {
      */
     @RequestMapping("/send")
     @XxlSso(login = false)
-    public SseEmitter send(HttpServletRequest request, @RequestBody ChatSendDTO dto) {
+    public SseEmitter send(HttpServletRequest request,
+                           HttpServletResponse response,
+                           @RequestBody ChatSendDTO dto) {
+        prepareSse(response);
         String visitorId = dto == null ? null : dto.getVisitorId();
+        if (StringTool.isBlank(visitorId)) {
+            visitorId = request.getHeader(VisitorSecurityTool.HEADER_VISITOR_ID);
+        }
         Response<String> check = visitorSecurityTool.validateVisitor(request, visitorId);
         if (!check.isSuccess()) {
             throw new IllegalArgumentException(check.getMsg());
         }
-        return chatService.send(dto.getUuid(), visitorId, dto.getSessionId(), dto.getContent(), dto.getVariables());
+        return chatService.send(dto.getUuid(), visitorId, dto.getSessionId(),
+                dto.getContent(), dto.getAttachments(), dto.getVariables());
     }
 
     /**
@@ -82,14 +90,27 @@ public class ChatController {
     @RequestMapping("/resume")
     @XxlSso(login = false)
     public SseEmitter resume(HttpServletRequest request,
+                             HttpServletResponse response,
                              @RequestParam("msgId") long msgId,
                              @RequestParam(value = "visitorId", required = false) String visitorId,
                              @RequestParam(value = "lastEventId", required = false) String lastEventId) {
-        Response<String> check = visitorSecurityTool.validateVisitor(request, visitorId);
+        prepareSse(response);
+        String effectiveVisitorId = StringTool.isNotBlank(visitorId)
+                ? visitorId
+                : request.getHeader(VisitorSecurityTool.HEADER_VISITOR_ID);
+        Response<String> check = visitorSecurityTool.validateVisitor(request, effectiveVisitorId);
         if (!check.isSuccess()) {
             throw new IllegalArgumentException(check.getMsg());
         }
-        return chatService.resume(msgId, visitorId, lastEventId);
+        return chatService.resume(msgId, effectiveVisitorId, lastEventId);
+    }
+
+    /**
+     * SSE 响应头：禁用中间代理（Nginx / Aliyun 网关）缓冲，保证首个事件立即下发
+     */
+    private void prepareSse(HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-cache");
+        response.setHeader("X-Accel-Buffering", "no");
     }
 
     /**

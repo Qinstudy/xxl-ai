@@ -1,15 +1,15 @@
 /*
  * 人机交互类内置工具：让 Agent 在多个候选方案中请用户拍板。
- *   - 只负责 choice（单选/多选 + 「其他」自由输入）；
+ *   - 只负责 question（单选/多选 + 「其他」自由输入）；
  *   - 调用后本轮挂起，等待用户在输入框内联面板应答，再回填结果给模型继续执行；
- *   - 确认与自由文本询问走对话正文，权限校验（permission）只能由系统沙箱发起。
+ *   - 确认与自由文本询问走对话正文，权限审批（approval）只能由系统沙箱发起。
  *
  * @author xuxueli 2026-10-31
  */
 
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import {
-  ALL_PERMISSIONS,
+  ALL_RESOURCE_PERMISSIONS,
   describe,
   text,
   toolError,
@@ -18,7 +18,7 @@ import {
   type ToolEntry
 } from './toolkit'
 import { requestInteraction } from '../runtime/hitl'
-import type { ChoiceInteractionRequest, InteractionOption, InteractionResult } from '../../shared'
+import type { QuestionInteractionRequest, InteractionOption, InteractionResult } from '../../shared'
 
 /* 工具入参：一次提交 1~10 个问题 */
 interface AskUserParams {
@@ -91,7 +91,7 @@ function normalizeOptions(raw: unknown): { options: InteractionOption[] } | Inva
 /* 归一化单个问题：不合法时返回错误键，合法时返回交互请求 */
 function normalizeQuestion(
   raw: unknown
-): { request: ChoiceInteractionRequest } | InvalidParams {
+): { request: QuestionInteractionRequest } | InvalidParams {
   if (!raw || typeof raw !== 'object') {
     return invalid('runtime.hitl.invalidQuestion')
   }
@@ -107,7 +107,7 @@ function normalizeQuestion(
   const message = readString(params.message, MAX_MESSAGE)
   return {
     request: {
-      kind: 'choice',
+      type: 'question',
       title,
       ...(message ? { message } : {}),
       options: options.options,
@@ -120,7 +120,7 @@ function normalizeQuestion(
 /* 归一化工具入参：questions 必须是 1~10 个合法问题 */
 function normalizeParams(
   params: AskUserParams
-): { requests: ChoiceInteractionRequest[] } | InvalidParams {
+): { requests: QuestionInteractionRequest[] } | InvalidParams {
   if (
     !Array.isArray(params.questions) ||
     params.questions.length === 0 ||
@@ -128,7 +128,7 @@ function normalizeParams(
   ) {
     return invalid('runtime.hitl.invalidQuestions', [MAX_QUESTIONS])
   }
-  const requests: ChoiceInteractionRequest[] = []
+  const requests: QuestionInteractionRequest[] = []
   for (const item of params.questions) {
     const normalized = normalizeQuestion(item)
     if ('errorKey' in normalized) {
@@ -140,7 +140,7 @@ function normalizeParams(
 }
 
 /* 选项值 → 展示标签（自定义值原样标注） */
-function labelOf(request: ChoiceInteractionRequest, value: string): string {
+function labelOf(request: QuestionInteractionRequest, value: string): string {
   const option = request.options.find((item) => item.value === value)
   return option ? option.label : `「${value}」`
 }
@@ -148,22 +148,26 @@ function labelOf(request: ChoiceInteractionRequest, value: string): string {
 /* 交互结果 → 可直接回填模型的文本与结构化细节 */
 function formatResult(
   context: ToolContext,
-  request: ChoiceInteractionRequest,
+  request: QuestionInteractionRequest,
   result: InteractionResult
 ): ReturnType<typeof text> {
   const details: Record<string, unknown> = {
-    kind: request.kind,
+    type: request.type,
     status: result.status,
     value: ''
   }
-  if (result.status === 'denied') {
+  if (result.status === 'declined') {
     return text(tr(context, 'runtime.hitl.rejected'), details)
   }
   if (result.status === 'cancelled') {
     return text(tr(context, 'runtime.hitl.cancelled'), details)
   }
-  if (result.status === 'auto') {
+  if (result.status === 'autonomous') {
     return text(tr(context, 'runtime.hitl.autoDecision'), details)
+  }
+  /* approval 结果不会进入 ask_user 的取值分支 */
+  if (result.status !== 'answered') {
+    return text(tr(context, 'runtime.hitl.noSelection'), details)
   }
   const values = Array.isArray(result.value) ? result.value : [result.value]
   const clean = values
@@ -226,12 +230,12 @@ async function buildAskUserTool(context: ToolContext): Promise<AgentTool> {
           .content.map((block) => (block.type === 'text' ? block.text : ''))
           .join('\n')
         parts.push(total > 1 ? `「${request.title}」\n${content}` : content)
-        /* 用户拒绝 / 取消：停止后续问题，避免继续打扰；无人值守自动决策时继续下一题 */
-        if (result.status !== 'submitted' && result.status !== 'auto') {
+        /* 用户拒绝 / 取消：停止后续问题，避免继续打扰；无人值守自主决策时继续下一题 */
+        if (result.status !== 'answered' && result.status !== 'autonomous') {
           break
         }
       }
-      return text(parts.join('\n\n'), { kind: 'choice', total, answered: parts.length })
+      return text(parts.join('\n\n'), { type: 'question', total, answered: parts.length })
     }
   }
 }
@@ -243,7 +247,7 @@ export async function createInteractionTools(context: ToolContext): Promise<Tool
       meta: {
         group: 'interaction',
         readOnly: true,
-        permissionModes: ALL_PERMISSIONS,
+        resourcePermissions: ALL_RESOURCE_PERMISSIONS,
         maxOutput: 8000
       },
       tool: await buildAskUserTool(context)

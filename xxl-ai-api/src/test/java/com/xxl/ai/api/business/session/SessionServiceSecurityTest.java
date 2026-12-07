@@ -1,8 +1,11 @@
 package com.xxl.ai.api.business.session;
 
+import com.xxl.ai.api.business.harness.session.SessionEventTool;
+import com.xxl.ai.api.business.harness.session.SessionStateTool;
 import com.xxl.ai.api.business.harness.skill.SkillArtifactTool;
+import com.xxl.ai.api.business.session.mapper.SessionEventMapper;
 import com.xxl.ai.api.business.session.mapper.SessionMapper;
-import com.xxl.ai.api.business.session.mapper.SessionMsgMapper;
+import com.xxl.ai.api.business.session.mapper.SessionMessageMapper;
 import com.xxl.ai.api.business.session.model.entity.Session;
 import com.xxl.ai.api.business.session.service.impl.SessionServiceImpl;
 import com.xxl.tool.response.Response;
@@ -12,6 +15,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -27,7 +32,13 @@ public class SessionServiceSecurityTest {
     @Mock
     private SessionMapper sessionMapper;
     @Mock
-    private SessionMsgMapper sessionMsgMapper;
+    private SessionMessageMapper sessionMessageMapper;
+    @Mock
+    private SessionEventMapper sessionEventMapper;
+    @Mock
+    private SessionEventTool sessionEventTool;
+    @Mock
+    private SessionStateTool sessionStateTool;
     @Mock
     private SkillArtifactTool skillArtifactTool;
 
@@ -83,18 +94,18 @@ public class SessionServiceSecurityTest {
         assertFalse(res.isSuccess());
         assertEquals("无权操作该对话", res.getMsg());
         verify(sessionMapper, never()).delete(anyLong());
-        verify(sessionMsgMapper, never()).deleteBySessionId(anyLong());
+        verify(sessionMessageMapper, never()).deleteBySessionId(anyLong());
     }
 
     @Test
-    void testMsgListAttackerIdorBlocked() {
+    void testDeleteMsgAttackerIdorBlocked() {
         when(sessionMapper.load(100L)).thenReturn(victimSession);
 
-        // 攻击者试图越权窃取他人会话消息
-        var res = sessionService.msgList(100L, "attacker-visitor-666");
+        // 攻击者试图越权删除他人会话消息
+        Response<String> res = sessionService.deleteMsg(100L, "attacker-visitor-666", List.of(1L));
         assertFalse(res.isSuccess());
-        assertEquals("无权访问该对话", res.getMsg());
-        verify(sessionMsgMapper, never()).listBySessionId(anyLong());
+        assertEquals("无权操作该对话", res.getMsg());
+        verify(sessionMessageMapper, never()).listBySessionId(anyLong());
     }
 
     @Test
@@ -126,7 +137,9 @@ public class SessionServiceSecurityTest {
 
         assertFalse(sessionService.rename(200L, "any-visitor", "新标题").isSuccess());
         assertFalse(sessionService.delete(200L, "any-visitor").isSuccess());
-        assertFalse(sessionService.msgList(200L, "any-visitor").isSuccess());
+        assertFalse(sessionService.deleteMsg(200L, "any-visitor", List.of(1L)).isSuccess());
+        assertThrows(IllegalArgumentException.class, () ->
+                sessionService.requireVisitorSession(200L, "any-visitor"));
         verify(sessionMapper, never()).delete(200L);
     }
 }

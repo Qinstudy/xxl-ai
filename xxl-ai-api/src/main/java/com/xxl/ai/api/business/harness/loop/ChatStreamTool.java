@@ -1,29 +1,39 @@
 package com.xxl.ai.api.business.harness.loop;
 
 import com.google.gson.Gson;
-import com.google.gson.reflect.TypeToken;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.xxl.ai.api.business.agent.model.entity.Agent;
 import com.xxl.ai.api.business.chat.service.ChatService;
 import com.xxl.ai.api.business.harness.content.ChatContextWindowTool;
 import com.xxl.ai.api.business.harness.content.ContentTool;
 import com.xxl.ai.api.business.harness.model.LlmChatTool;
+import com.xxl.ai.api.business.harness.model.ModelStepListener;
 import com.xxl.ai.api.business.harness.runtime.RuntimeToolFactory;
 import com.xxl.ai.api.business.harness.runtime.SkillShellTracker;
+import com.xxl.ai.api.business.harness.session.SessionEventTool;
 import com.xxl.ai.api.business.harness.session.SessionResultTool;
+import com.xxl.ai.api.business.harness.session.SessionStateTool;
 import com.xxl.ai.api.business.harness.skill.SkillArtifactTool;
 import com.xxl.ai.api.business.harness.tool.AskUserTool;
 import com.xxl.ai.api.business.harness.tool.ObservableToolCallback;
 import com.xxl.ai.api.business.harness.tool.ToolApprovalGuard;
 import com.xxl.ai.api.business.harness.tool.ToolAssemblyTool;
+import com.xxl.ai.api.business.harness.tool.ToolBinding;
 import com.xxl.ai.api.business.harness.tool.ToolCallEvent;
 import com.xxl.ai.api.business.harness.tool.ToolCallListener;
-import com.xxl.ai.api.business.session.constant.SessionMsgStatusEnum;
+import com.xxl.ai.api.business.session.constant.SessionEventStatusEnum;
+import com.xxl.ai.api.business.session.constant.SessionMessageStatusEnum;
+import com.xxl.ai.api.business.session.constant.SessionStatusEnum;
 import com.xxl.ai.api.business.session.mapper.SessionMapper;
-import com.xxl.ai.api.business.session.mapper.SessionMsgMapper;
+import com.xxl.ai.api.business.session.mapper.SessionMessageMapper;
 import com.xxl.ai.api.business.session.model.entity.Session;
-import com.xxl.ai.api.business.session.model.entity.SessionMsg;
+import com.xxl.ai.api.business.session.model.entity.SessionMessage;
+import com.xxl.ai.api.business.supplier.enums.ModelTypeEnum;
 import com.xxl.ai.api.business.supplier.model.SupplierRuntime;
 import com.xxl.ai.api.business.supplier.service.SupplierService;
+import com.xxl.ai.api.framework.util.I18nUtil;
 import com.xxl.tool.core.StringTool;
 import com.xxl.tool.id.UUIDTool;
 import com.xxl.tool.json.GsonTool;
@@ -44,12 +54,12 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.lang.reflect.Type;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
@@ -61,29 +71,14 @@ import java.util.stream.Collectors;
  *    {@link #submit} 投递任务（XADD 任务队列）→ {@link #open} 打开 SSE 连接；
  * 2、生成（worker 侧，{@link #start} 拉起的消费线程）：
  *    {@link #consumeLoop} → {@link #handleTask} → {@link #llmChat}（Agent 校验/装配/显式RAG/可观测工具 → LlmChatTool 流式）；
- *    增量与可观测事件（thinking/message/reference/tool/usage/artifact/trace）经回调 → {@link #appendResult} 写结果流；
- *    结束 → {@link SessionResultTool#save} 回填消息（含 parts/usage/steps/ext_json） + {@link #ackTask} 确认；
+ *    增量与可观测事件经回调 → {@link #appendResult} 写结果流；执行过程写 Session Event + 全链路 Trace；结束 → {@link SessionResultTool#save} 回填消息与 ext_json + SessionStateTool 结算；
  * 3、下发与续传（连接侧）：
  *    {@link #streamResult} 从结果流 XREAD 转发为 SSE；携带 lastEventId 时从断点之后重放，不重新生成。
  *
- * 【组件协作】
- *   业务：ChatService（会话校验）；
- *   harness 兄弟工具：ContentTool（历史/系统指令/变量/记忆/显式RAG/上下文裁剪）、ToolAssemblyTool（工具装配）、
- *   SubAgentTool（主从协同）、ObservableToolCallback（可观测包装）、LlmChatTool（模型执行）、SessionResultTool（消息回填）；
- *   存储：Redis 任务队列 xxl:ai:chat:tasks + 结果流 xxl:ai:chat:result:{msgId}。
+ * 【数据归属】
+ *    Message：用户输入 + 助手最终输出（含自研 ext_json）；Event：模型步骤 / 工具 / 提示 / 重试 / 错误；Session：状态 + 指标。
+ *    Redis 结果流只负责 SSE 增量与续传，与 DB 事件互不替代。
  *
- * 【关键约定】
- *   助手消息主键 msgId 同时作为结果流标识；生成与连接解耦，任意节点可转发/续传，worker 可独立扩容。
- *
- *
- * 【数据流】
- *  <code>
- *      1、提交任务：user -> [add] task-queue（会话任务队列）；
- *      2、消费任务：worker-thread -> [pull] task-queue
- *                                        -> handleTask (LLM chat) -> [add] result-queue（会话结果队列）；
- *      3、转发结果：user -> [monitor] sse
- *                      -> sse-thread-pool -> [pull] result-queue -> [send] sse（转发）
- *  </code>
  * @author xxl-ai 2026-09-19
  */
 @Component
@@ -92,34 +87,31 @@ public class ChatStreamTool implements SmartLifecycle {
     private static final Logger logger = LoggerFactory.getLogger(ChatStreamTool.class);
 
     private static final Gson GSON = new Gson();
-    /** 执行过程片段 JSON 反序列化类型 */
-    private static final Type PART_LIST_TYPE = new TypeToken<List<Map<String, Object>>>() {
-    }.getType();
 
     /** 事件名：结果流标识（连接建立即下发） */
-    public static final String EVENT_STREAM = "stream";
+    public static final String EVENT_STREAM = ChatStreamEventEnum.STREAM.getCode();
     /** 事件名：思考过程增量 */
-    public static final String EVENT_THINKING = "thinking";
+    public static final String EVENT_THINKING = ChatStreamEventEnum.THINKING.getCode();
     /** 事件名：回复内容增量 */
-    public static final String EVENT_MESSAGE = "message";
+    public static final String EVENT_MESSAGE = ChatStreamEventEnum.MESSAGE.getCode();
     /** 事件名：RAG 引用来源列表（JSON 数组） */
-    public static final String EVENT_REFERENCE = "reference";
+    public static final String EVENT_REFERENCE = ChatStreamEventEnum.REFERENCE.getCode();
     /** 事件名：工具调用轨迹（兼容 ToolCallEvent 与可观测 ToolTrace JSON） */
-    public static final String EVENT_TOOL = "tool";
+    public static final String EVENT_TOOL = ChatStreamEventEnum.TOOL.getCode();
     /** 事件名：Token 消耗统计更新（JSON 对象） */
-    public static final String EVENT_USAGE = "usage";
+    public static final String EVENT_USAGE = ChatStreamEventEnum.USAGE.getCode();
     /** 事件名：完整 Trace 汇总（JSON 对象，生成终态下发，与落库 ext_json 一致） */
-    public static final String EVENT_TRACE = "trace";
+    public static final String EVENT_TRACE = ChatStreamEventEnum.TRACE.getCode();
     /** 事件名：本轮新产生的交付物产物列表（JSON 数组，含 .sql/.html/.csv） */
-    public static final String EVENT_ARTIFACT = "artifact";
+    public static final String EVENT_ARTIFACT = ChatStreamEventEnum.ARTIFACT.getCode();
     /** 事件名：对话意图澄清追问交互卡（[FEAT-016] HITL P0） */
-    public static final String EVENT_INTERACTION = "interaction";
+    public static final String EVENT_INTERACTION = ChatStreamEventEnum.INTERACTION.getCode();
     /** 事件名：空闲心跳 */
-    public static final String EVENT_PING = "ping";
+    public static final String EVENT_PING = ChatStreamEventEnum.PING.getCode();
     /** 事件名：终态（生成结束，内容为空） */
-    public static final String EVENT_DONE = "done";
+    public static final String EVENT_DONE = ChatStreamEventEnum.DONE.getCode();
     /** 事件名：终态（生成失败，data 为错误提示） */
-    public static final String EVENT_ERROR = "error";
+    public static final String EVENT_ERROR = ChatStreamEventEnum.ERROR.getCode();
 
     /** 任务队列：stream key */
     private static final String AI_CHAT_TASK_TOPIC = "xxl:ai:chat:tasks";
@@ -130,6 +122,10 @@ public class ChatStreamTool implements SmartLifecycle {
 
     /** 数据快照最小间隔（毫秒）：文本流式期间节流回写，兼顾恢复能力与写库压力 */
     private static final long SNAPSHOT_INTERVAL_MILLIS = 3000;
+    /** 连续失败上限：连续失败达到该次数后终止本轮（首次 + 最多 4 次重试） */
+    private static final int MAX_CONSECUTIVE_FAILURES = 5;
+    /** 重试间隔（毫秒） */
+    private static final long RETRY_DELAY_MILLIS = 3000;
     /** 生成超时阈值（毫秒）：超过仍无终态视为 worker 异常/队列丢失，结算为失败避免永远运行中 */
     private static final long STALE_GENERATION_MILLIS = 30 * 60 * 1000L;
 
@@ -139,6 +135,9 @@ public class ChatStreamTool implements SmartLifecycle {
     private static final long READ_BLOCK_MILLIS = 5000;
     /** 单次批量读取条数 */
     private static final long READ_BATCH_SIZE = 50;
+
+    /** 单个工具定义 token 的粗略估算值（仅用于会话观测分项展示） */
+    private static final int TOOL_DEFINITION_TOKENS_ESTIMATE = 300;
     /** 超时任务认领间隔（毫秒） */
     private static final long RECLAIM_INTERVAL_MILLIS = 60_000;
 
@@ -151,7 +150,7 @@ public class ChatStreamTool implements SmartLifecycle {
     @Resource
     private SessionMapper sessionMapper;
     @Resource
-    private SessionMsgMapper sessionMsgMapper;
+    private SessionMessageMapper sessionMessageMapper;
     @Resource
     private SupplierService supplierService;
     @Resource
@@ -164,6 +163,10 @@ public class ChatStreamTool implements SmartLifecycle {
     private RuntimeToolFactory runtimeToolFactory;
     @Resource
     private SessionResultTool sessionResultTool;
+    @Resource
+    private SessionEventTool sessionEventTool;
+    @Resource
+    private SessionStateTool sessionStateTool;
     @Resource
     private SkillArtifactTool skillArtifactTool;
     @Resource
@@ -206,18 +209,21 @@ public class ChatStreamTool implements SmartLifecycle {
     /**
      * 启动：
      *  - 用 SmartLifecycle 而非 @PostConstruct：worker 依赖其他 Bean 与 Redis，须待容器刷新完成后再启动。
-     *  - 每个消费线程以「实例标识 + 序号」为消费者名，同组竞争消费、跨节点横向扩展，设为守护线程。
+     *  - 先结算上次进程遗留的运行态，再拉起消费线程（实例标识 + 序号作为消费者名）。
      */
     @Override
     public void start() {
 
-        // 建 SSE 转发线程池
+        // 1、结算遗留运行态：running 消息 → error、running 事件 → aborted、running 会话 → failed
+        sessionStateTool.settleInterrupted();
+
+        // 2、建 SSE 转发线程池
         initSseExecutor();
 
-        // 建任务消费组（幂等）：createGroup 自带 MKSTREAM，流缺失时自动建流；组已存在时以 BUSYGROUP 收敛
+        // 3、建任务消费组（幂等）
         initGroup();
 
-        // 拉起 workerCount 个消费线程（守护线程，跨节点竞争消费）
+        // 4、拉起 workerCount 个消费线程（守护线程，跨节点竞争消费）
         for (int i = 0; i < workerCount; i++) {
             String consumer = "worker-" + instanceId + "-" + i;
             Thread thread = new Thread(() -> consumeLoop(consumer), consumer);
@@ -231,7 +237,7 @@ public class ChatStreamTool implements SmartLifecycle {
     }
 
     /**
-     * 停止：
+     * 停止
      */
     @Override
     public void stop() {
@@ -376,18 +382,14 @@ public class ChatStreamTool implements SmartLifecycle {
      */
     private boolean settleStale(long msgId) {
         try {
-            SessionMsg msg = sessionMsgMapper.load(msgId);
-            if (msg == null || msg.getStatus() != SessionMsgStatusEnum.GENERATING.getCode() || msg.getAddTime() == null) {
+            SessionMessage msg = sessionMessageMapper.load(msgId);
+            if (msg == null || !SessionMessageStatusEnum.RUNNING.getCode().equals(msg.getStatus()) || msg.getAddTime() == null) {
                 return false;
             }
             if (System.currentTimeMillis() - msg.getAddTime().getTime() < STALE_GENERATION_MILLIS) {
                 return false;
             }
-            LlmChatTool.ChatText partial = new LlmChatTool.ChatText(
-                    msg.getContent(), msg.getReasoning(), false, msg.getUsage(), msg.getSteps());
-            LlmChatTool.ChatText result = sessionResultTool.failed(partial.getContent(), partial.getThinking(), "生成超时");
-            sessionResultTool.save(msgId, msg.getSessionId(), withTextSuffix(msg.getParts(), result.getContent()),
-                    result, SessionMsgStatusEnum.FAILED.getCode());
+            settleMessage(msg, sessionResultTool.failedNotice("生成超时"), SessionMessageStatusEnum.ERROR, SessionStatusEnum.FAILED);
             logger.warn("生成超时结算, msgId={}, sessionId={}", msgId, msg.getSessionId());
             return true;
         } catch (Exception e) {
@@ -407,15 +409,12 @@ public class ChatStreamTool implements SmartLifecycle {
      */
     public int settle(long sessionId) {
         int count = 0;
-        for (SessionMsg msg : sessionMsgMapper.listBySessionId(sessionId)) {
-            if (msg.getStatus() != SessionMsgStatusEnum.GENERATING.getCode()) {
+        for (SessionMessage msg : sessionMessageMapper.listBySessionId(sessionId)) {
+            if (!SessionMessageStatusEnum.RUNNING.getCode().equals(msg.getStatus())) {
                 continue;
             }
-            LlmChatTool.ChatText partial = new LlmChatTool.ChatText(
-                    msg.getContent(), msg.getReasoning(), false, msg.getUsage(), msg.getSteps());
-            LlmChatTool.ChatText result = sessionResultTool.terminated(partial);
-            sessionResultTool.save(msg.getId(), sessionId, withTextSuffix(msg.getParts(), result.getContent()),
-                    result, SessionMsgStatusEnum.ABORTED.getCode());
+            settleMessage(msg, sessionResultTool.terminatedNotice(),
+                    SessionMessageStatusEnum.ABORTED, SessionStatusEnum.ABORTED);
             count++;
         }
         return count;
@@ -440,6 +439,26 @@ public class ChatStreamTool implements SmartLifecycle {
             shellTracker.cancel();
         }
         return true;
+    }
+
+    /**
+     * 结算单条生成中消息：收敛事件 → 写提示事件 → 回填消息终态 → 结算会话状态
+     */
+    private void settleMessage(SessionMessage msg, String notice, SessionMessageStatusEnum messageStatus,
+                               SessionStatusEnum sessionStatus) {
+        long sessionId = msg.getSessionId();
+        sessionEventTool.finishByMessageIds(List.of(msg.getId()), SessionEventStatusEnum.ABORTED.getCode());
+        long noticeEventId = SessionMessageStatusEnum.ERROR.equals(messageStatus)
+                ? sessionEventTool.appendError(sessionId, msg.getId(), 0, notice)
+                : sessionEventTool.appendNotice(sessionId, msg.getId(), 0, notice);
+        sessionStateTool.applyWatermark(sessionId, noticeEventId);
+        String error = SessionMessageStatusEnum.ERROR.equals(messageStatus) ? notice : null;
+        /* 人工终止：正文直接写终止备注（与 Desk 一致），生成中的半截正文不进入消息正文 */
+        String content = SessionMessageStatusEnum.ABORTED.equals(messageStatus)
+                ? notice
+                : msg.getContent();
+        sessionResultTool.save(msg.getId(), content, error, messageStatus.getCode(), new Date());
+        sessionStateTool.settle(sessionId, sessionStatus);
     }
 
 
@@ -505,7 +524,7 @@ public class ChatStreamTool implements SmartLifecycle {
     }
 
     /**
-     * 认领长时间未确认的任务：
+     * 认领长时间未确认的任务
      */
     private List<MapRecord<String, Object, Object>> reclaimTasks(String consumer, Duration minIdle) {
         try {
@@ -619,113 +638,287 @@ public class ChatStreamTool implements SmartLifecycle {
         TraceCollector traceCollector = new TraceCollector(msgId, sessionId, agentId, consumer);
         traceCollector.addLog("INFO", "run", "Worker 接管生成任务（Run #" + msgId + "，节点 " + consumer + "）");
 
-        // 2、登记运行上下文：（供终止定位生成线程与工具进程），并累积增量以便失败/终止回填
-        RunContext context = new RunContext(Thread.currentThread(), new AtomicReference<>(), new AtomicBoolean());
+        // 2、幂等校验：任务重复投递 / 启动结算后认领时，仅处理仍在生成中的助手消息
+        SessionMessage taskMessage = sessionMessageMapper.load(msgId);
+        if (taskMessage == null
+                || !SessionMessageStatusEnum.RUNNING.getCode().equals(taskMessage.getStatus())) {
+            ackTask(record.getId());
+            return;
+        }
+
+        // 3、登记运行上下文：（供终止定位生成线程与工具进程），并累积增量以便失败/终止回填
+        RunContext context = new RunContext(Thread.currentThread(), new AtomicReference<>(),
+                new AtomicBoolean(), new AtomicReference<>());
         runContexts.put(sessionId, context);
 
-        // 3、累积增量：思考过程与回复内容；按发生顺序记录执行过程片段（思考/工具/正文）
+        // 3、累积增量：思考过程与回复内容；按发生顺序记录执行过程片段与实时事件
         StringBuilder replyText = new StringBuilder();
         StringBuilder thinkText = new StringBuilder();
-        List<Map<String, Object>> parts = new ArrayList<>();
-        Map<String, Map<String, Object>> toolParts = new HashMap<>();
+        AtomicReference<String> lastStepContent = new AtomicReference<>("");
+        AtomicInteger stepNo = new AtomicInteger(0);
+        AtomicReference<StepBuffer> currentStep = new AtomicReference<>();
+        Map<String, ToolRef> toolRefs = new HashMap<>();
         long[] lastSnapshotAt = {System.currentTimeMillis()};
+
         java.util.function.Consumer<String> onThinking = delta -> {
+            StepBuffer step = currentStep.get();
+            if (step != null) {
+                step.thinking.append(delta);
+            }
             thinkText.append(delta);
-            appendTextPart(parts, "thinking", delta);
-            logger.debug("appendResult thinkText, msgId={}, delta={}", msgId, delta);
-            appendResult(msgId, EVENT_THINKING, delta);
-            snapshotIfDue(msgId, lastSnapshotAt, replyText, thinkText, parts);
+            appendResult(msgId, ChatStreamEventEnum.THINKING.getCode(), thinkingData(step, stepNo.get(), delta));
+            snapshotIfDue(msgId, lastSnapshotAt, replyText, currentStep, context.requestTrace());
         };
         java.util.function.Consumer<String> onContent = delta -> {
+            StepBuffer step = currentStep.get();
+            if (step != null) {
+                step.content.append(delta);
+            }
             replyText.append(delta);
-            appendTextPart(parts, "text", delta);
-            logger.debug("appendResult replyText, msgId={}, delta={}", msgId, delta);
-            appendResult(msgId, EVENT_MESSAGE, delta);
-            snapshotIfDue(msgId, lastSnapshotAt, replyText, thinkText, parts);
+            appendResult(msgId, ChatStreamEventEnum.MESSAGE.getCode(), delta);
+            snapshotIfDue(msgId, lastSnapshotAt, replyText, currentStep, context.requestTrace());
         };
-        ToolCallListener onToolCall = event -> {
-            applyToolPart(parts, toolParts, event);
-            appendResult(msgId, EVENT_TOOL, GSON.toJson(event));
-            // 工具结束是关键节点：回写一次执行过程快照，生成进程异常时仍可从数据库恢复
-            if (!ToolCallEvent.STATUS_RUNNING.equals(event.status())) {
-                lastSnapshotAt[0] = System.currentTimeMillis();
-                sessionResultTool.snapshot(msgId, replyText.toString(), thinkText.toString(), GSON.toJson(parts));
+        ModelStepListener onModelStep = new ModelStepListener() {
+            @Override
+            public void onStepStart() {
+                int step = stepNo.incrementAndGet();
+                long eventId = sessionEventTool.startModel(sessionId, msgId, step,
+                        modelLlmData(context.requestTrace().get(), "", modelResponse("", "", null)));
+                currentStep.set(new StepBuffer(eventId));
+            }
+
+            @Override
+            public void onStepEnd(ModelStep modelStep) {
+                StepBuffer step = currentStep.getAndSet(null);
+                if (step == null) {
+                    return;
+                }
+                String responseText = modelStep.content() == null ? "" : modelStep.content();
+                lastStepContent.set(responseText);
+                /* 用户已终止：即便模型刚好返回完整内容，事件也按 aborted 收敛 */
+                String status = context.cancelled().get()
+                        ? SessionEventStatusEnum.ABORTED.getCode()
+                        : SessionEventStatusEnum.SUCCESS.getCode();
+                sessionEventTool.finishModel(step.eventId,
+                        modelLlmData(context.requestTrace().get(), modelStep.thinking(),
+                                modelResponse(modelStep.thinking(), responseText, modelStep.finishReason())),
+                        modelStep.usage(), modelStep.durationMs(), status);
+                sessionStateTool.applyModel(sessionId, step.eventId, modelStep.usage(), modelStep.durationMs());
+            }
+
+            @Override
+            public void onStepError(ModelStep modelStep) {
+                StepBuffer step = currentStep.getAndSet(null);
+                if (step == null) {
+                    return;
+                }
+                /* 用户终止时收敛为 aborted，其余中断按 error；失败尝试的正文只保留在事件与指标中 */
+                String status = context.cancelled().get()
+                        ? SessionEventStatusEnum.ABORTED.getCode()
+                        : SessionEventStatusEnum.ERROR.getCode();
+                sessionEventTool.finishModel(step.eventId,
+                        modelLlmData(context.requestTrace().get(), modelStep.thinking(),
+                                modelResponse(modelStep.thinking(), modelStep.content(), modelStep.finishReason())),
+                        modelStep.usage(), modelStep.durationMs(), status);
+                sessionStateTool.applyModel(sessionId, step.eventId, modelStep.usage(), modelStep.durationMs());
             }
         };
+        ToolCallListener onToolCall = event -> {
+            if (ToolCallEvent.STATUS_RUNNING.equals(event.status())) {
+                long eventId = sessionEventTool.startTool(sessionId, msgId, stepNo.get(), event);
+                toolRefs.put(event.id(), new ToolRef(eventId, event));
+            } else {
+                ToolRef ref = toolRefs.remove(event.id());
+                if (ref != null) {
+                    sessionEventTool.finishTool(ref.eventId, ref.startEvent, event);
+                    sessionStateTool.applyTool(sessionId, ref.eventId, event.durationMs());
+                }
+            }
+            appendResult(msgId, ChatStreamEventEnum.TOOL.getCode(), GSON.toJson(event));
+        };
 
-        // 4、执行生成：
+        // 5、执行生成：连续失败 5 次才终止，期间每次失败记录提示并自动重试
         LlmChatTool.ChatText chatText = null;
         Throwable failure = null;
         ArtifactBaseline artifactBaseline = new ArtifactBaseline();
-        try {
-            // Agent 校验 → 装配历史/记忆/显式RAG/可观测工具 → harness 流式对话
-            chatText = llmChat(msgId, agentId, sessionId, content, variables, onThinking, onContent, onToolCall, context, traceCollector, artifactBaseline);
-        } catch (Throwable e) {
-            failure = e;
-        } finally {
-            // 先清中断标志，保证收尾的 Redis/DB 写入不被中断
-            Thread.interrupted();
+        int failures = 0;
+        while (true) {
+            int attemptStart = replyText.length();
+            int attemptThinkStart = thinkText.length();
+            try {
+                chatText = llmChat(msgId, agentId, sessionId, content, variables,
+                        onThinking, onContent, onToolCall, onModelStep, context, traceCollector, artifactBaseline);
+                failure = null;
+                break;
+            } catch (Throwable e) {
+                failure = e;
+                failures++;
+                /* 失败尝试的正文/思考只保留在事件中，不进入最终消息正文 */
+                replyText.setLength(attemptStart);
+                thinkText.setLength(attemptThinkStart);
+                /* 收尾本次尝试并清理运行时工具进程；收尾异常不阻断后续重试与终态 */
+                closeFailedAttempt(sessionId, msgId, context, currentStep.getAndSet(null), toolRefs);
+                if (context.cancelled().get() || failures >= MAX_CONSECUTIVE_FAILURES) {
+                    break;
+                }
+                /* 重试提示：落 retry 事件（供观测）+ 按 retry 事件实时下发，让用户看到正在重试 */
+                appendRetryNotice(sessionId, msgId, stepNo.get(), failures, failure);
+                try {
+                    Thread.sleep(RETRY_DELAY_MILLIS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        // 先清中断标志，保证收尾的 Redis/DB 写入不被中断
+        Thread.interrupted();
 
-            // 5、清理运行上下文与工具进程：
-            runContexts.remove(sessionId, context);
+        // 6、清理运行上下文
+        runContexts.remove(sessionId, context);
+
+        // 7、收尾当前模型步骤与工具进程（异常/终止未触发步骤回调时兜底）
+        StepBuffer unfinished = currentStep.getAndSet(null);
+        boolean cancelled = context.cancelled().get();
+        String failureMessage = failure == null ? null
+                : (failure.getMessage() != null ? failure.getMessage() : failure.toString());
+        if (failureMessage != null && failures > 1) {
+            failureMessage = I18nUtil.getString("chat_retry_final")
+                    .replace("{0}", String.valueOf(failures))
+                    .replace("{1}", failureMessage);
+        }
+        try {
             SkillShellTracker shellTracker = context.shellTracker().get();
             if (shellTracker != null) {
                 shellTracker.cancel();
             }
+            if (unfinished != null) {
+                String stepStatus = cancelled ? SessionEventStatusEnum.ABORTED.getCode()
+                        : SessionEventStatusEnum.ERROR.getCode();
+                sessionEventTool.finishModel(unfinished.eventId,
+                        modelLlmData(context.requestTrace().get(), unfinished.thinking.toString(),
+                                modelResponse(unfinished.thinking.toString(), unfinished.content.toString(), null)),
+                        null, 0, stepStatus);
+                sessionStateTool.applyWatermark(sessionId, unfinished.eventId);
+            }
+            sessionEventTool.finishByMessageIds(List.of(msgId), SessionEventStatusEnum.ABORTED.getCode());
+        } catch (Throwable e) {
+            // 事件收尾失败不阻断消息终态与 SSE；否则客户端会永远等待 done
+            logger.error("Chat 事件收尾失败, msgId={}, sessionId={}, err={}", msgId, sessionId, e.getMessage(), e);
+        }
 
-            // 5.1、交付物产物归档（[FEAT-005]）：在工具进程全部释放后，比对基线将本轮 .sql/.html/.csv 拷贝入隔离产物区
-            archiveRunArtifacts(agentId, sessionId, msgId, artifactBaseline, traceCollector);
+        // 7.1、交付物产物归档（[FEAT-005]）与本地 Token 估算兜底（[LLM-002]）
+        archiveRunArtifacts(agentId, sessionId, msgId, artifactBaseline, traceCollector);
+        applyTokenEstimationFallback(traceCollector, content, replyText, thinkText);
 
-            // 5.2、未收到模型尾帧 Usage 时的本地 Token 估算兜底（[LLM-002]）：
-            applyTokenEstimationFallback(traceCollector, content, replyText, thinkText);
-
-            // 6、收敛 Run 状态机、写终态与回填消息（含执行过程片段与 ext_json）：
-            if (context.cancelled().get()) {
-                // a、人工终止：静默结束，回填已生成内容并追加终止提示（status=3）
-                logger.info("Chat 生成已终止, msgId={}, sessionId={}", msgId, sessionId);
+        // 8、写终态与全链路 ext_json：消息与提示事件为关键写入，会话指标/状态失败只记录日志
+        Date endedAt = new Date();
+        String extJson = null;
+        try {
+            if (cancelled) {
                 traceCollector.addLog("WARN", "run", "用户主动终止对话生成");
                 traceCollector.completeRun("CANCELLED", "用户主动终止");
-                String extJson = traceCollector.toExtJson();
-
-                LlmChatTool.ChatText partial = chatText != null
-                        ? chatText
-                        : new LlmChatTool.ChatText(replyText.toString(), thinkText.toString());
-                LlmChatTool.ChatText result = sessionResultTool.terminated(partial);
-                syncTextPart(parts, result.getContent());
-                sessionResultTool.save(msgId, sessionId, GSON.toJson(parts), result,
-                        SessionMsgStatusEnum.ABORTED.getCode(), extJson);
-                emitArtifactsAndTrace(msgId, traceCollector, extJson);
+                extJson = traceCollector.toExtJson();
+                String terminatedNotice = sessionResultTool.terminatedNotice();
+                long eventId = sessionEventTool.appendNotice(sessionId, msgId, stepNo.get(),
+                        terminatedNotice);
+                sessionStateTool.applyWatermark(sessionId, eventId);
+                /* 正文直接写终止备注，生成中的半截正文不进入消息正文（与 Desk 一致） */
+                sessionResultTool.save(msgId, terminatedNotice, null,
+                        SessionMessageStatusEnum.ABORTED.getCode(), endedAt, extJson);
             } else if (failure != null) {
-                // b、生成失败：先回填正文、执行片段、ext_json 与状态（status=2），再下发 trace 与 error 终态
-                String errorMsg = failure.getMessage() != null ? failure.getMessage() : failure.toString();
-                logger.error("Chat 生成失败, msgId={}, sessionId={}, err={}", msgId, sessionId, errorMsg, failure);
-                traceCollector.addLog("ERROR", "run", "对话生成异常：" + errorMsg);
-                traceCollector.completeRun("FAILED", errorMsg);
-                String extJson = traceCollector.toExtJson();
-
-                LlmChatTool.ChatText result = sessionResultTool.failed(replyText.toString(), thinkText.toString(), errorMsg);
-                syncTextPart(parts, result.getContent());
-                sessionResultTool.save(msgId, sessionId, GSON.toJson(parts), result,
-                        SessionMsgStatusEnum.FAILED.getCode(), extJson);
-                emitArtifactsAndTrace(msgId, traceCollector, extJson);
-                appendResult(msgId, EVENT_ERROR, errorMsg);
+                logger.error("Chat 生成失败, msgId={}, sessionId={}, err={}", msgId, sessionId, failureMessage, failure);
+                traceCollector.addLog("ERROR", "run", "对话生成异常：" + failureMessage);
+                traceCollector.completeRun("FAILED", failureMessage);
+                extJson = traceCollector.toExtJson();
+                /* 终态失败文案已由 chat_retry_final 生成（含 [异常] 前缀），不再套一层通用失败提示 */
+                long eventId = sessionEventTool.appendError(sessionId, msgId, stepNo.get(), failureMessage);
+                sessionStateTool.applyWatermark(sessionId, eventId);
+                sessionResultTool.save(msgId, replyText.toString(), failureMessage,
+                        SessionMessageStatusEnum.ERROR.getCode(), endedAt, extJson);
             } else {
-                // c、生成成功：收敛 COMPLETED 状态，回填完整结果与 ext_json（status=1；命中输出长度上限时为截断 status=4），下发 trace 快照
                 traceCollector.addLog("INFO", "run", "对话生成完成");
                 traceCollector.completeRun("COMPLETED", null);
-                String extJson = traceCollector.toExtJson();
+                extJson = traceCollector.toExtJson();
+                if (chatText != null && chatText.isTruncated()) {
+                    /* 传输中断：保留已生成正文，截断提示落 error 字段，避免半截内容被提示覆盖 */
+                    String truncatedNotice = sessionResultTool.truncatedNotice();
+                    long eventId = sessionEventTool.appendNotice(sessionId, msgId, stepNo.get(), truncatedNotice);
+                    sessionStateTool.applyWatermark(sessionId, eventId);
+                    sessionResultTool.save(msgId, replyText.toString(), truncatedNotice,
+                            SessionMessageStatusEnum.TRUNCATED.getCode(), endedAt, extJson);
+                } else {
+                    /* 最终消息只取最后一次模型步骤的正文，避免把中间步骤过程汇总进消息 */
+                    String finalContent = lastStepContent.get();
+                    if (finalContent == null || finalContent.isEmpty()) {
+                        finalContent = replyText.toString();
+                    }
+                    sessionResultTool.save(msgId, finalContent, null,
+                            SessionMessageStatusEnum.SUCCESS.getCode(), endedAt, extJson);
+                }
+            }
+        } catch (Throwable e) {
+            // 消息终态写入失败时也要继续下发 done，避免前端占位永远停留在运行中
+            logger.error("Chat 消息终态写入失败, msgId={}, sessionId={}, err={}", msgId, sessionId, e.getMessage(), e);
+        }
+        try {
+            sessionStateTool.settle(sessionId, cancelled ? SessionStatusEnum.ABORTED
+                    : (failure != null ? SessionStatusEnum.FAILED : SessionStatusEnum.COMPLETED));
+        } catch (Throwable e) {
+            logger.error("Chat 会话状态结算失败, sessionId={}, err={}", sessionId, e.getMessage(), e);
+        }
 
-                int status = chatText != null && chatText.isTruncated()
-                        ? SessionMsgStatusEnum.TRUNCATED.getCode()
-                        : SessionMsgStatusEnum.DONE.getCode();
-                sessionResultTool.save(msgId, sessionId, GSON.toJson(parts), chatText, status, extJson);
+        // 9、下发交付物、Trace、会话状态与终态，避免客户端 SSE 阻塞等待
+        try {
+            if (extJson != null) {
                 emitArtifactsAndTrace(msgId, traceCollector, extJson);
             }
+            appendResult(msgId, ChatStreamEventEnum.SESSION.getCode(), sessionEventData(sessionId));
+            if (failure != null && !cancelled) {
+                appendResult(msgId, ChatStreamEventEnum.ERROR.getCode(), failureMessage);
+            }
+            appendResult(msgId, ChatStreamEventEnum.DONE.getCode(), "");
+        } catch (Throwable e) {
+            logger.error("Chat 终态结果流写入失败, msgId={}, sessionId={}, err={}", msgId, sessionId, e.getMessage(), e);
+        }
+        ackTask(record.getId());
+    }
 
-            // 7、写终态（done）并 XACK，避免客户端 SSE 阻塞等待
-            appendResult(msgId, EVENT_DONE, "");
-            // ack 任务，避免 PEL 堆积
-            ackTask(record.getId());
+    /**
+     * 失败尝试收尾：关闭未完成的模型步骤与工具事件，清理运行时工具进程
+     *
+     * 收尾异常只记录，不阻断后续重试与终态写入。
+     */
+    private void closeFailedAttempt(long sessionId,
+                                    long msgId,
+                                    RunContext context,
+                                    StepBuffer failedStep,
+                                    Map<String, ToolRef> toolRefs) {
+        boolean cancelled = context.cancelled().get();
+        try {
+            if (failedStep != null) {
+                sessionEventTool.finishModel(failedStep.eventId,
+                        modelLlmData(context.requestTrace().get(), failedStep.thinking.toString(),
+                                modelResponse(failedStep.thinking.toString(), failedStep.content.toString(), null)),
+                        null, 0,
+                        cancelled ? SessionEventStatusEnum.ABORTED.getCode()
+                                : SessionEventStatusEnum.ERROR.getCode());
+                sessionStateTool.applyWatermark(sessionId, failedStep.eventId);
+            }
+            sessionEventTool.finishByMessageIds(List.of(msgId), SessionEventStatusEnum.ABORTED.getCode());
+        } catch (Throwable e) {
+            logger.error("Chat 失败尝试事件收尾异常, msgId={}, sessionId={}, err={}", msgId, sessionId, e.getMessage(), e);
+        }
+
+        /* 清理本次尝试的运行时工具与进程，下一次尝试重新装配 */
+        toolRefs.clear();
+        try {
+            SkillShellTracker failedShell = context.shellTracker().getAndSet(null);
+            if (failedShell != null) {
+                failedShell.cancel();
+            }
+        } catch (Throwable e) {
+            logger.error("Chat 失败尝试工具进程清理异常, msgId={}, err={}", msgId, e.getMessage());
         }
     }
 
@@ -760,7 +953,26 @@ public class ChatStreamTool implements SmartLifecycle {
                             + (promptTokens + completionTokens) + " tokens (estimated)");
         }
     }
-    // ==================== 任务结果队列操作（Redis Stream）： ====================
+
+    /**
+     * 追加重试提示：落 retry 事件（供观测）并按 retry 事件实时下发
+     *
+     * 写入失败只记录，不影响重试。
+     */
+    private void appendRetryNotice(long sessionId, long msgId, int stepNo, int failures, Throwable failure) {
+        try {
+            String retryNotice = I18nUtil.getString("chat_retry_notice")
+                    .replace("{0}", String.valueOf(failures))
+                    .replace("{1}", failure.getMessage() != null ? failure.getMessage() : failure.toString());
+            long retryEventId = sessionEventTool.appendRetry(sessionId, msgId, stepNo, retryNotice);
+            sessionStateTool.applyWatermark(sessionId, retryEventId);
+            appendResult(msgId, ChatStreamEventEnum.RETRY.getCode(), noticeData(retryEventId, stepNo, retryNotice));
+        } catch (Throwable e) {
+            logger.warn("Chat 重试提示写入失败, msgId={}, sessionId={}, err={}", msgId, sessionId, e.getMessage());
+        }
+    }
+
+    // ==================== 任务结果队列操作（Redis Stream） ====================
 
     /**
      * 构建结果流 key：xxl:ai:chat:result:{msgId}
@@ -785,7 +997,7 @@ public class ChatStreamTool implements SmartLifecycle {
 
         // 2、完整终态（done/error）写入时：直接设置 TTL 并清理续期记录；
         long now = System.currentTimeMillis();
-        if (EVENT_DONE.equals(type) || EVENT_ERROR.equals(type)) {
+        if (ChatStreamEventEnum.DONE.getCode().equals(type) || ChatStreamEventEnum.ERROR.getCode().equals(type)) {
             stringRedisTemplate.expire(key, resultTtlSeconds, TimeUnit.SECONDS);
             resultExpireAt.remove(msgId);
             return;
@@ -837,9 +1049,13 @@ public class ChatStreamTool implements SmartLifecycle {
         int errorCount = 0;
 
         // 3、下发结果流标识事件：客户端可据此订阅后续事件，或在断线/刷新后续传
-        sendEvent(emitter, EVENT_STREAM, String.valueOf(msgId), null, cancelled);
+        sendEvent(emitter, ChatStreamEventEnum.STREAM.getCode(), String.valueOf(msgId), null, cancelled);
+        String sessionData = sessionEventDataByMessage(msgId);
+        if (sessionData != null) {
+            sendEvent(emitter, ChatStreamEventEnum.SESSION.getCode(), sessionData, null, cancelled);
+        }
 
-        // 4、循环读取结果流并转发 SSE：
+        // 4、循环读取结果流并转发 SSE
         while (!cancelled.get()) {
             if (System.currentTimeMillis() > deadline) {
                 logger.warn("对话流转发超时, msgId={}", msgId);
@@ -865,7 +1081,7 @@ public class ChatStreamTool implements SmartLifecycle {
             // 4.2、无新条目时发送空闲心跳，防止网关/浏览器因长时间无数据断开
             if (records == null || records.isEmpty()) {
                 // 空闲心跳，防止网关/浏览器因长时间无数据断开
-                sendEvent(emitter, EVENT_PING, "ping", null, cancelled);
+                sendEvent(emitter, ChatStreamEventEnum.PING.getCode(), "ping", null, cancelled);
                 continue;
             }
 
@@ -878,7 +1094,7 @@ public class ChatStreamTool implements SmartLifecycle {
                 sendEvent(emitter, type, data, fromId, cancelled);
 
                 // 4.4、终态事件（done/error）即结束转发
-                if (EVENT_DONE.equals(type) || EVENT_ERROR.equals(type)) {
+                if (ChatStreamEventEnum.DONE.getCode().equals(type) || ChatStreamEventEnum.ERROR.getCode().equals(type)) {
                     return;
                 }
             }
@@ -890,7 +1106,7 @@ public class ChatStreamTool implements SmartLifecycle {
      */
     private void sendError(SseEmitter emitter, String msg) {
         try {
-            emitter.send(SseEmitter.event().name(EVENT_ERROR).data(msg == null ? "生成失败" : msg));
+            emitter.send(SseEmitter.event().name(ChatStreamEventEnum.ERROR.getCode()).data(msg == null ? "生成失败" : msg));
         } catch (Exception ignored) {
         }
         emitter.complete();
@@ -914,6 +1130,25 @@ public class ChatStreamTool implements SmartLifecycle {
         }
     }
 
+    /**
+     * 会话状态事件数据（按会话ID）
+     */
+    private String sessionEventData(long sessionId) {
+        Session session = sessionMapper.load(sessionId);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sessionId", sessionId);
+        data.put("status", session == null ? SessionStatusEnum.IDLE.getCode() : session.getStatus());
+        return GSON.toJson(data);
+    }
+
+    /**
+     * 会话状态事件数据（按消息ID反查会话）
+     */
+    private String sessionEventDataByMessage(long msgId) {
+        SessionMessage message = sessionMessageMapper.load(msgId);
+        return message == null ? null : sessionEventData(message.getSessionId());
+    }
+
     // ==================== LLM 流式交互与全链路可观测装配 ====================
 
     /**
@@ -927,6 +1162,7 @@ public class ChatStreamTool implements SmartLifecycle {
                                          java.util.function.Consumer<String> onThinking,
                                          java.util.function.Consumer<String> onContent,
                                          ToolCallListener onToolCall,
+                                         ModelStepListener onModelStep,
                                          RunContext context,
                                          TraceCollector traceCollector,
                                          ArtifactBaseline artifactBaseline) throws Exception {
@@ -945,7 +1181,7 @@ public class ChatStreamTool implements SmartLifecycle {
                 throw new IllegalStateException(runtimeResp.getMsg());
             }
             runtime = runtimeResp.getData();
-            if (runtime.getModelType() != 0) {
+            if (!ModelTypeEnum.isChat(runtime.getModelType())) {
                 throw new IllegalStateException("所选模型不是对话模型");
             }
             traceCollector.bindModel(runtime.getSupplierId(), runtime.getSupplierName(),
@@ -960,11 +1196,15 @@ public class ChatStreamTool implements SmartLifecycle {
             traceCollector.finishSpan(ctxSpan, "ERROR", e.getMessage());
             throw e;
         }
+        // 上下文窗口来自供应商模型配置：写入会话快照，供会话观测计算占用比例
+        sessionStateTool.applyContextWindow(sessionId, runtime.getContextWindow());
 
         // 2.2、会话与系统指令：访客标识作为工作区隔离维度（user_{visitorId}），叠加动态变量与长期记忆
         Session session = sessionMapper.load(sessionId);
         String visitorId = session == null ? null : session.getVisitorId();
         String systemPrompt = contentTool.buildSystemPrompt(agent, session, variables, traceCollector);
+        /* 模型请求快照：随事件落库，供会话轨迹查看请求与响应 */
+        context.requestTrace().set(buildRequestTrace(runtime, systemPrompt, history, content));
 
         // 2.3、工具装配与可观测装饰：MCP 工具 + Skill 工具 + 终端/文件执行工具 + SubAgent 工具
         SkillShellTracker shellTracker = runtimeToolFactory.newShellTracker(agent.getSpaceId(), agent.getId(), visitorId);
@@ -978,6 +1218,10 @@ public class ChatStreamTool implements SmartLifecycle {
                 onToolCall,
                 context.cancelled(),
                 (type, data) -> appendResult(msgId, type, data));
+        // 上下文分项估算：系统提示词与工具定义按字符估算，历史消息与当前提问归入会话消息
+        sessionStateTool.applyContextBreakdown(sessionId, estimateTokens(systemPrompt),
+                tools.length * TOOL_DEFINITION_TOKENS_ESTIMATE,
+                estimateTokens(joinMessages(history, content)));
 
         // 2.4、采集交付物基线快照（[FEAT-005]：同步完 Skill 沙箱后采集，避免把已有技能文件误判为新交付物）
         if (artifactBaseline != null && (StringTool.isNotBlank(agent.getSkillIds()) || StringTool.isNotBlank(agent.getToolTypes()))) {
@@ -990,9 +1234,9 @@ public class ChatStreamTool implements SmartLifecycle {
                 traceCollector, refJson -> appendResult(msgId, EVENT_REFERENCE, refJson));
         StringBuilder noticeText = new StringBuilder();
         for (String notice : ragContext.notices()) {
-            if (onThinking != null) {
-                onThinking.accept(notice);
-            }
+            long eventId = sessionEventTool.appendNotice(sessionId, msgId, 0, notice);
+            sessionStateTool.applyWatermark(sessionId, eventId);
+            appendResult(msgId, ChatStreamEventEnum.NOTICE.getCode(), noticeData(eventId, 0, notice));
             noticeText.append(notice);
         }
 
@@ -1000,32 +1244,177 @@ public class ChatStreamTool implements SmartLifecycle {
         OpenAiChatOptions chatOptions = buildChatOptions(agent, runtime.getModelName(), traceCollector);
 
         // 3、harness 流式对话：增量回调写思考流与内容流，采集 TTFT 与多轮 Token Usage
-        LlmChatTool.ChatText chatText = llmChatTool.chat(
-                runtime,
-                systemPrompt,
-                history.roles(),
-                history.contents(),
-                ragContext.contextualQuestion(),
-                tools,
-                Collections.emptyList(),
-                "xxl-ai-session-" + sessionId,
-                chatOptions,
-                onThinking,
-                onContent,
-                onToolCall,
-                traceCollector,
-                usageJson -> appendResult(msgId, EVENT_USAGE, usageJson),
-                context.cancelled() != null ? context.cancelled()::get : null
-        );
-        if (!noticeText.isEmpty()) {
-            chatText = new LlmChatTool.ChatText(
-                    chatText.getContent(),
-                    noticeText + chatText.getThinking(),
-                    chatText.isTruncated(),
-                    chatText.getUsage(),
-                    chatText.getSteps());
+        try {
+            LlmChatTool.ChatText chatText = llmChatTool.chat(
+                    runtime,
+                    systemPrompt,
+                    history.roles(),
+                    history.contents(),
+                    ragContext.contextualQuestion(),
+                    LlmChatTool.toToolBindings(tools),
+                    Collections.emptyList(),
+                    "xxl-ai-session-" + sessionId,
+                    chatOptions,
+                    onThinking,
+                    onContent,
+                    onToolCall,
+                    onModelStep,
+                    traceCollector,
+                    usageJson -> appendResult(msgId, EVENT_USAGE, usageJson),
+                    context.cancelled() != null ? context.cancelled()::get : null
+            );
+            if (!noticeText.isEmpty()) {
+                chatText = new LlmChatTool.ChatText(
+                        chatText.getContent(),
+                        noticeText + chatText.getThinking(),
+                        chatText.isTruncated(),
+                        chatText.getUsage(),
+                        chatText.getSteps());
+            }
+            return chatText;
+        } catch (Exception e) {
+            if (context.cancelled().get()) {
+                throw e;
+            }
+            // 补充供应商与模型上下文，避免只向用户暴露底层异常
+            throw new IllegalStateException(describeFailure(agent, runtime, e), e);
         }
-        return chatText;
+    }
+
+    /**
+     * 生成失败提示：补充供应商与模型上下文，API Key 缺失单独提示
+     */
+    private static String describeFailure(Agent agent, SupplierRuntime runtime, Throwable failure) {
+        String reason = failure.getMessage() != null ? failure.getMessage() : failure.toString();
+        String rootCause = rootCauseMessage(failure);
+        if (rootCause != null && !rootCause.isBlank() && !rootCause.equals(reason)) {
+            reason = reason + "（" + rootCause + "）";
+        }
+        String modelName = runtime.getModelName() != null ? runtime.getModelName() : agent.getModelName();
+        String supplierName = runtime.getSupplierName() != null
+                ? runtime.getSupplierName() : agent.getModelSupplierName();
+        String lowerReason = reason.toLowerCase(Locale.ROOT);
+        if (lowerReason.contains("api key") || lowerReason.contains("api_key") || lowerReason.contains("apikey")) {
+            /* 文案占位：{0} 供应商、{1} 模型 */
+            return I18nUtil.getString("chat_api_key_missing")
+                    .replace("{0}", supplierName == null ? "" : supplierName)
+                    .replace("{1}", modelName == null ? "" : modelName);
+        }
+        String detail = reason == null || reason.isBlank() ? "" : "：" + reason;
+        return I18nUtil.getString("chat_call_failed")
+                .replace("{0}", modelName == null ? "" : modelName)
+                .replace("{1}", supplierName == null ? "" : supplierName)
+                .replace("{2}", detail);
+    }
+
+    /**
+     * 异常链最深原因：SDK 常把真实网络错误包成 Stream failed，这里补出根因
+     */
+    private static String rootCauseMessage(Throwable failure) {
+        Throwable current = failure;
+        String message = null;
+        while (current != null) {
+            if (current.getMessage() != null && !current.getMessage().isBlank()) {
+                message = current.getMessage();
+            }
+            current = current.getCause();
+        }
+        return message;
+    }
+
+    /**
+     * 模型请求快照：系统指令 + 历史消息 + 当前提问，随模型事件落库
+     */
+    private static String buildRequestTrace(SupplierRuntime runtime, String systemPrompt,
+                                            ContentTool.History history, String content) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("systemPrompt", systemPrompt == null ? "" : systemPrompt);
+        List<Map<String, String>> messages = new ArrayList<>();
+        List<String> roles = history.roles();
+        List<String> contents = history.contents();
+        for (int i = 0; i < roles.size(); i++) {
+            Map<String, String> message = new LinkedHashMap<>();
+            message.put("role", roles.get(i));
+            message.put("content", contents.get(i));
+            messages.add(message);
+        }
+        Map<String, String> current = new LinkedHashMap<>();
+        current.put("role", "user");
+        current.put("content", content);
+        messages.add(current);
+        request.put("messages", messages);
+
+        Map<String, Object> trace = new LinkedHashMap<>();
+        trace.put("providerId", runtime.getSupplierId());
+        trace.put("modelId", runtime.getModelName());
+        trace.put("contextWindow", runtime.getContextWindow());
+        trace.put("request", GSON.toJson(request));
+        return GSON.toJson(trace);
+    }
+
+    /**
+     * 模型事件 llm_data：请求快照 + reasoning + 完整响应
+     */
+    private static String modelLlmData(String requestTrace, String reasoning, String response) {
+        JsonObject data = new JsonObject();
+        if (requestTrace != null && !requestTrace.isBlank()) {
+            try {
+                data = JsonParser.parseString(requestTrace).getAsJsonObject();
+            } catch (Exception ignored) {
+                // 请求快照异常时至少保留响应
+            }
+        }
+        data.addProperty("reasoning", reasoning == null ? "" : reasoning);
+        data.addProperty("response", response == null ? "" : response);
+        return GSON.toJson(data);
+    }
+
+    /**
+     * 完整响应快照：正文 + 思考 + 结束原因（业务层可得的最高保真结构）
+     */
+    private static String modelResponse(String thinking, String content, String finishReason) {
+        JsonObject data = new JsonObject();
+        data.addProperty("role", "assistant");
+        JsonArray blocks = new JsonArray();
+        if (thinking != null && !thinking.isEmpty()) {
+            JsonObject block = new JsonObject();
+            block.addProperty("type", "thinking");
+            block.addProperty("thinking", thinking);
+            blocks.add(block);
+        }
+        if (content != null && !content.isEmpty()) {
+            JsonObject block = new JsonObject();
+            block.addProperty("type", "text");
+            block.addProperty("text", content);
+            blocks.add(block);
+        }
+        data.add("content", blocks);
+        if (finishReason != null && !finishReason.isBlank()) {
+            data.addProperty("finishReason", finishReason);
+        }
+        return GSON.toJson(data);
+    }
+
+    /**
+     * 思考增量负载：携带模型事件标识，前端按事件渲染（与落库 model 事件 1:1）
+     */
+    private static String thinkingData(StepBuffer step, int stepNo, String delta) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventId", step == null ? 0 : step.eventId);
+        data.put("stepNo", stepNo);
+        data.put("delta", delta == null ? "" : delta);
+        return GSON.toJson(data);
+    }
+
+    /**
+     * 提示类事件负载：携带事件标识，前端按事件渲染（与落库 notice/retry 事件 1:1）
+     */
+    private static String noticeData(long eventId, int stepNo, String text) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventId", eventId);
+        data.put("stepNo", stepNo);
+        data.put("text", text == null ? "" : text);
+        return GSON.toJson(data);
     }
 
     // ==================== 执行过程片段（思考 / 工具 / 正文，按发生顺序） ====================
@@ -1118,121 +1507,57 @@ public class ChatStreamTool implements SmartLifecycle {
     /**
      * 节流快照：文本流式期间按最小间隔回写已生成内容与步骤，提升生成进程异常时的可恢复性
      */
-    private void snapshotIfDue(long msgId, long[] lastSnapshotAt,
-                               StringBuilder replyText, StringBuilder thinkText, List<Map<String, Object>> parts) {
+    private void snapshotIfDue(long msgId, long[] lastSnapshotAt, StringBuilder replyText,
+                               AtomicReference<StepBuffer> currentStep,
+                               AtomicReference<String> requestTrace) {
         long now = System.currentTimeMillis();
         if (now - lastSnapshotAt[0] < SNAPSHOT_INTERVAL_MILLIS) {
             return;
         }
         lastSnapshotAt[0] = now;
-        sessionResultTool.snapshot(msgId, replyText.toString(), thinkText.toString(), GSON.toJson(parts));
-    }
-
-    /**
-     * 追加文本片段：与上一段同类型则合并，否则新起一段（保持思考、工具、正文的交替顺序）
-     */
-    private static void appendTextPart(List<Map<String, Object>> parts, String type, String delta) {
-        Map<String, Object> last = parts.isEmpty() ? null : parts.get(parts.size() - 1);
-        if (last != null && type.equals(last.get("type"))) {
-            last.put("text", String.valueOf(last.get("text")) + delta);
-            return;
-        }
-        Map<String, Object> part = new LinkedHashMap<>();
-        part.put("type", type);
-        part.put("text", delta);
-        parts.add(part);
-    }
-
-    /**
-     * 应用工具调用事件：开始事件新增工具片段，结束事件按 id 回填状态、结果与耗时
-     */
-    private static void applyToolPart(List<Map<String, Object>> parts,
-                                      Map<String, Map<String, Object>> toolParts,
-                                      ToolCallEvent event) {
-        Map<String, Object> part = toolParts.get(event.id());
-        if (part == null) {
-            Map<String, Object> tool = new LinkedHashMap<>();
-            tool.put("id", event.id());
-            tool.put("name", event.name());
-            tool.put("status", event.status());
-            if (event.label() != null) {
-                tool.put("label", event.label());
-            }
-            if (event.args() != null) {
-                tool.put("args", event.args());
-            }
-            part = new LinkedHashMap<>();
-            part.put("type", "tool");
-            part.put("tool", tool);
-            parts.add(part);
-            toolParts.put(event.id(), part);
-            return;
-        }
-        @SuppressWarnings("unchecked")
-        Map<String, Object> tool = (Map<String, Object>) part.get("tool");
-        tool.put("status", event.status());
-        if (event.label() != null) {
-            tool.put("label", event.label());
-        }
-        if (event.result() != null) {
-            tool.put("result", event.result());
-        }
-        if (event.details() != null) {
-            tool.put("details", event.details());
-        }
-        tool.put("durationMs", event.durationMs());
-    }
-
-    /**
-     * 把「正文末尾追加的提示文案」同步到已落库的步骤 JSON，保证快照/结算后步骤回放与正文一致
-     */
-    private static String withTextSuffix(String partsJson, String content) {
-        if (partsJson == null || partsJson.isBlank() || content == null) {
-            return partsJson;
-        }
-        try {
-            List<Map<String, Object>> parts = GSON.fromJson(partsJson, PART_LIST_TYPE);
-            if (parts == null) {
-                return partsJson;
-            }
-            syncTextPart(parts, content);
-            return GSON.toJson(parts);
-        } catch (Exception e) {
-            return partsJson;
+        sessionResultTool.snapshot(msgId, replyText.toString());
+        StepBuffer step = currentStep.get();
+        if (step != null) {
+            sessionEventTool.snapshotModel(step.eventId,
+                    modelLlmData(requestTrace.get(), step.thinking.toString(),
+                            modelResponse(step.thinking.toString(), step.content.toString(), null)));
         }
     }
 
     /**
-     * 同步正文片段：失败/终止时回填内容会在正文末尾追加提示文案，
-     * 需把该后缀并入最后一个正文片段，保证刷新后步骤回放与落库正文一致。
+     * 会话消息文本：历史消息 + 当前提问，用于上下文消息分项估算
      */
-    private static void syncTextPart(List<Map<String, Object>> parts, String content) {
-        if (content == null) {
-            return;
-        }
-        StringBuilder joined = new StringBuilder();
-        for (Map<String, Object> part : parts) {
-            if ("text".equals(part.get("type"))) {
-                joined.append(part.get("text"));
+    private static String joinMessages(ContentTool.History history, String content) {
+        StringBuilder text = new StringBuilder();
+        if (history.contents() != null) {
+            for (String item : history.contents()) {
+                if (item != null) {
+                    text.append(item).append('\n');
+                }
             }
         }
-        if (!content.startsWith(joined.toString())) {
-            return;
+        if (content != null) {
+            text.append(content);
         }
-        String suffix = content.substring(joined.length());
-        if (suffix.isEmpty()) {
-            return;
-        }
-        for (int index = parts.size() - 1; index >= 0; index--) {
-            if ("text".equals(parts.get(index).get("type"))) {
-                parts.get(index).put("text", String.valueOf(parts.get(index).get("text")) + suffix);
-                return;
-            }
-        }
-        appendTextPart(parts, "text", suffix);
+        return text.toString();
     }
 
-    // ==================== 通用工具方法 ====================
+    /**
+     * Token 粗略估算：CJK 约 1 token/字，其余约 4 字符/token
+     */
+    private static int estimateTokens(String text) {
+        if (text == null || text.isEmpty()) {
+            return 0;
+        }
+        int cjk = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char value = text.charAt(i);
+            if ((value >= '\u3400' && value <= '\u9fff') || (value >= '\uF900' && value <= '\uFAFF')) {
+                cjk++;
+            }
+        }
+        return (int) Math.ceil(cjk + (text.length() - cjk) / 4.0);
+    }
 
     /**
      * 静默休眠（异常退避用），保留中断标志以便线程可被优雅停止
@@ -1346,7 +1671,27 @@ public class ChatStreamTool implements SmartLifecycle {
      */
     private record RunContext(Thread thread,
                               AtomicReference<SkillShellTracker> shellTracker,
-                              AtomicBoolean cancelled) {
+                              AtomicBoolean cancelled,
+                              AtomicReference<String> requestTrace) {
+    }
+
+    /**
+     * 当前模型步骤缓冲：事件 ID + 思考 / 正文（供节流快照）
+     */
+    private static final class StepBuffer {
+        private final long eventId;
+        private final StringBuilder thinking = new StringBuilder();
+        private final StringBuilder content = new StringBuilder();
+
+        private StepBuffer(long eventId) {
+            this.eventId = eventId;
+        }
+    }
+
+    /**
+     * 工具调用引用：开始事件与事件 ID
+     */
+    private record ToolRef(long eventId, ToolCallEvent startEvent) {
     }
 
 }

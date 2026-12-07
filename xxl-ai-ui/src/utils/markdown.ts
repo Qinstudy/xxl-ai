@@ -11,9 +11,12 @@ import markedKatex from 'marked-katex-extension'
 import hljs from 'highlight.js/lib/common'
 import DOMPurify from 'dompurify'
 import { t } from '@/i18n'
+import { extensionOf } from '@/utils/fileTypes'
 
 /* 单块代码高亮长度上限：超过则跳过着色，避免超大代码块卡顿 */
 const MAX_HIGHLIGHT_LENGTH = 20000
+/* 超过该行数时折叠代码块，避免长代码撑满会话区 */
+const COLLAPSE_MIN_LINES = 18
 /* 无语言标注时代码自动识别的长度上限（自动识别会比对全部语言，需控制主线程耗时） */
 const AUTO_DETECT_LIMIT = 4000
 /* 渲染结果缓存条目上限（流式刷新会重复渲染同一段内容） */
@@ -329,8 +332,118 @@ function embedPlayer(embedSrc: string, label: string): string {
   )
 }
 
-/* 渲染增强：代码块高亮/复制、表格横向滚动、远程媒体播放器 */
+/* ==================== 工作区文件地址 ==================== */
+
+/* 模型输出的工作区文件固定前缀：前端替换为可访问地址 */
+const WORKSPACE_FILE_SCHEME = 'xxl-ai-desk-file://'
+
+/* 逐段解码再编码：保留分隔符，避免已编码路径二次编码 */
+function encodePath(path: string): string {
+  return path
+    .split('/')
+    .map((segment) => {
+      try {
+        return encodeURIComponent(decodeURIComponent(segment))
+      } catch {
+        return encodeURIComponent(segment)
+      }
+    })
+    .join('/')
+}
+
+/* 解码失败时按原样返回（文件名/链接文本） */
+function decodeFileName(text: string): string {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+
+/* 固定前缀 → 工作区相对路径：去掉空段与 ./，含 .. 或非前缀返回空串 */
+function workspaceRelativeOf(href: string): string {
+  if (!href.startsWith(WORKSPACE_FILE_SCHEME)) {
+    return ''
+  }
+  const segments: string[] = []
+  for (const segment of href.slice(WORKSPACE_FILE_SCHEME.length).split(/[?#]/)[0].split('/')) {
+    if (!segment || segment === '.') {
+      continue
+    }
+    if (segment === '..') {
+      return ''
+    }
+    segments.push(segment)
+  }
+  return segments.join('/')
+}
+
+/* 固定前缀 → 可访问地址；非前缀或缺少 base 时返回空串 */
+function workspaceUrlOf(href: string, base: string): string {
+  const relative = workspaceRelativeOf(href)
+  return relative && base ? `${base}${encodePath(relative)}` : ''
+}
+
+/* 原始 HTML 属性中的固定前缀 → 可访问地址（仅带引号的 src / href / poster / srcset） */
+function rewriteWorkspaceHtml(html: string, base: string): string {
+  if (!base || !html.includes(WORKSPACE_FILE_SCHEME)) {
+    return html
+  }
+  const rewrite = (value: string): string => workspaceUrlOf(value, base) || value
+  return html
+    .replace(/(\b(?:src|href|poster)\s*=\s*)(["'])([\s\S]*?)\2/gi,
+      (_match, prefix: string, quote: string, value: string) => `${prefix}${quote}${rewrite(value)}${quote}`)
+    .replace(/(\bsrcset\s*=\s*)(["'])([\s\S]*?)\2/gi, (_match, prefix: string, quote: string, value: string) => {
+      const rewritten = value
+        .split(',')
+        .map((item) => {
+          const [url, ...descriptor] = item.trim().split(/\s+/)
+          return [rewrite(url ?? ''), ...descriptor].join(' ')
+        })
+        .join(', ')
+      return `${prefix}${quote}${rewritten}${quote}`
+    })
+}
+
+/* 固定前缀链接 → 文件卡片（预览 + 下载） */
+function workspaceFileCard(token: Tokens.Link, base: string): string {
+  const href = (token.href ?? '').trim()
+  const relative = workspaceRelativeOf(href)
+  if (!relative || !base) {
+    return ''
+  }
+  const text = decodeFileName((token.text ?? '').trim())
+  const name = text && extensionOf(text)
+    ? text
+    : decodeFileName(relative.split('/').pop() ?? '')
+  if (!name) {
+    return ''
+  }
+  const url = `${base}${encodePath(relative)}`
+  const badge = extensionOf(name).replace(/^\./, '').toUpperCase().slice(0, 4) || 'FILE'
+  const previewLabel = t('common.preview')
+  const downloadLabel = t('common.download')
+  return (
+    `<span class="md-file-card" title="${escapeHtml(href)}" data-file-path="${escapeHtml(relative)}">` +
+    `<span class="md-file-badge">${escapeHtml(badge)}</span>` +
+    `<span class="md-file-name">${escapeHtml(name)}</span>` +
+    `<a class="md-file-action" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(previewLabel)}">${escapeHtml(previewLabel)}</a>` +
+    `<a class="md-file-action" href="${escapeHtml(url)}" download="${escapeHtml(name)}" title="${escapeHtml(downloadLabel)}">${escapeHtml(downloadLabel)}</a>` +
+    '</span>'
+  )
+}
+
+/* 渲染增强：代码块高亮/复制、表格横向滚动、远程媒体播放器、工作区文件卡片 */
 class MarkdownRenderer extends Renderer {
+
+  /* 工作区文件挂载地址前缀：为空时不转换固定前缀地址 */
+  private readonly fileLinkBase: string
+
+  constructor(fileLinkBase = '') {
+    super()
+    this.fileLinkBase = fileLinkBase
+  }
+
   /* 代码块：语言标签 + 复制按钮头部 + 高亮正文 */
   code({ text, lang }: Tokens.Code): string {
     const info = (lang ?? '').trim()
@@ -345,14 +458,25 @@ class MarkdownRenderer extends Renderer {
           ? highlightCode(text, language)
           : highlightAuto(text)
     /* 头部语言标签：保留原始标识，缺省时展示通用占位 */
-    const label = rawLanguage || 'text'
-    const copyLabel = t('business.chat.copyCode')
+    const label = rawLanguage || t('business.chat.plainText')
+    /* 长代码默认折叠，由「展开」按钮切换 */
+    const collapsible = text.split('\n').length > COLLAPSE_MIN_LINES
+    const copyLabel = t('common.copy')
+    const copyAria = t('business.chat.copyCode')
+    const wrapLabel = t('business.chat.wrap')
+    const expandLabel = t('business.chat.expand')
     return (
-      '<div class="code-block">' +
+      `<div class="code-block${collapsible ? ' is-collapsed' : ''}">` +
       '<div class="code-header">' +
       `<span class="code-lang">${escapeHtml(label)}</span>` +
-      `<button class="code-copy" type="button" aria-label="${escapeHtml(copyLabel)}">${COPY_ICON}` +
+      '<span class="code-actions">' +
+      `<button class="code-wrap" type="button" aria-pressed="false">${escapeHtml(wrapLabel)}</button>` +
+      (collapsible
+        ? `<button class="code-expand" type="button" aria-expanded="false">${escapeHtml(expandLabel)}</button>`
+        : '') +
+      `<button class="code-copy" type="button" aria-label="${escapeHtml(copyAria)}">${COPY_ICON}` +
       `<span class="code-copy-text">${escapeHtml(copyLabel)}</span></button>` +
+      '</span>' +
       '</div>' +
       `<pre class="hljs"><code class="language-${escapeHtml(language)}">${body}</code></pre>` +
       '</div>'
@@ -364,14 +488,20 @@ class MarkdownRenderer extends Renderer {
     return `<div class="md-table-wrap">${super.table(token)}</div>`
   }
 
-  /* 图片：音视频文件渲染原生播放器，图片补懒加载与异步解码 */
+  /* 图片：音视频文件渲染原生播放器，图片补懒加载与异步解码；工作区相对路径补挂载地址 */
   image({ href, title, text }: Tokens.Image): string {
-    const info = mediaInfoOf(href, [text ?? '', title ?? ''])
+    const src = workspaceUrlOf(href, this.fileLinkBase) || href
+    const info = mediaInfoOf(src, [text ?? '', title ?? ''])
     if (info) {
-      return mediaPlayer(info, href, text ?? '', title ?? '')
+      return mediaPlayer(info, src, text ?? '', title ?? '')
     }
     const titleAttr = title ? ` title="${escapeHtml(title)}"` : ''
-    return `<img class="md-image" src="${escapeHtml(href)}" alt="${escapeHtml(text ?? '')}"${titleAttr} loading="lazy" decoding="async">`
+    return `<img class="md-image" src="${escapeHtml(src)}" alt="${escapeHtml(text ?? '')}"${titleAttr} loading="lazy" decoding="async">`
+  }
+
+  /* 原始 HTML：属性里的工作区固定前缀统一转成可访问地址 */
+  html({ text }: Tokens.HTML | Tokens.Tag): string {
+    return rewriteWorkspaceHtml(text, this.fileLinkBase)
   }
 
   /* 链接：平台播放页嵌入、媒体文件渲染播放器，其余外链新窗口打开 */
@@ -382,7 +512,11 @@ class MarkdownRenderer extends Renderer {
     }
     const info = mediaInfoOf(token.href, [token.text ?? '', token.title ?? ''])
     if (info) {
-      return mediaPlayer(info, token.href, token.text ?? '', token.title ?? '')
+      return mediaPlayer(info, workspaceUrlOf(token.href, this.fileLinkBase) || token.href, token.text ?? '', token.title ?? '')
+    }
+    const fileCard = workspaceFileCard(token, this.fileLinkBase)
+    if (fileCard) {
+      return fileCard
     }
     const html = super.link(token)
     if (/^https?:/i.test(token.href)) {
@@ -392,11 +526,17 @@ class MarkdownRenderer extends Renderer {
   }
 }
 
-/* 全局解析器：GFM + 公式（$...$ / $$...$$，非标准写法也兼容） */
-const marked = new Marked({ gfm: true, breaks: true })
-/* 渲染增强实例需经 setOptions 注入：构造函数会按自有属性拷贝，类方法无法被覆盖 */
-marked.setOptions({ renderer: new MarkdownRenderer() })
-marked.use(markedKatex({ throwOnError: false, strict: 'ignore', nonStandard: true }))
+/* 解析器工厂：GFM + 公式（$...$ / $$...$$，非标准写法也兼容）；文件卡片模式按下载地址前缀缓存 */
+function createMarked(fileLinkBase = ''): Marked {
+  const parser = new Marked({ gfm: true, breaks: true })
+  /* 渲染增强实例需经 setOptions 注入：构造函数会按自有属性拷贝，类方法无法被覆盖 */
+  parser.setOptions({ renderer: new MarkdownRenderer(fileLinkBase) })
+  parser.use(markedKatex({ throwOnError: false, strict: 'ignore', nonStandard: true }))
+  return parser
+}
+
+const marked = createMarked()
+const fileCardMarkedCache = new Map<string, Marked>()
 
 /* KaTeX 的 MathML 标注（公式原文，供读屏使用）默认会被剔除，显式放行 */
 const PURIFY_OPTIONS = {
@@ -410,6 +550,7 @@ const PURIFY_OPTIONS = {
     'decoding',
     'target',
     'rel',
+    'download',
     'allowfullscreen',
     'frameborder',
     'sandbox',
@@ -448,27 +589,34 @@ DOMPurify.addHook('afterSanitizeElements', (node) => {
  * @param text Markdown 文本
  * @returns 经 DOMPurify 净化后的 HTML
  */
-export function renderMarkdown(text: string): string {
+export function renderMarkdown(text: string, options?: { fileLinkBase?: string }): string {
   const source = text ?? ''
   if (!source) {
     return ''
   }
-  const cached = RENDER_CACHE.get(source)
+  const fileLinkBase = options?.fileLinkBase ?? ''
+  const cacheKey = fileLinkBase ? `${fileLinkBase}\u0000${source}` : source
+  const cached = RENDER_CACHE.get(cacheKey)
   if (cached !== undefined) {
     /* 命中后刷新顺序，保持 LRU 语义 */
-    RENDER_CACHE.delete(source)
-    RENDER_CACHE.set(source, cached)
+    RENDER_CACHE.delete(cacheKey)
+    RENDER_CACHE.set(cacheKey, cached)
     return cached
+  }
+  let parser = marked
+  if (fileLinkBase) {
+    parser = fileCardMarkedCache.get(fileLinkBase) ?? createMarked(fileLinkBase)
+    fileCardMarkedCache.set(fileLinkBase, parser)
   }
   let html: string
   try {
-    html = DOMPurify.sanitize(marked.parse(source) as string, PURIFY_OPTIONS)
+    html = DOMPurify.sanitize(parser.parse(source) as string, PURIFY_OPTIONS)
   } catch {
     /* 解析/消毒异常时退化为纯文本，避免整块渲染失败导致界面空白 */
     html = `<pre class="md-render-fallback">${escapeHtml(source.slice(0, RENDER_CACHE_MAX_LENGTH))}</pre>`
   }
   if (source.length <= RENDER_CACHE_MAX_LENGTH) {
-    cachePut(RENDER_CACHE, source, html, RENDER_CACHE_MAX)
+    cachePut(RENDER_CACHE, cacheKey, html, RENDER_CACHE_MAX)
   }
   return html
 }
