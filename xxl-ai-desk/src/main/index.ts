@@ -13,6 +13,7 @@ import { purgeExpiredEventPayloads } from '@modules/chat/main'
 import { registerIpc } from '@main/ipc'
 import { cleanupGithubArchiveTemps } from '@modules/plugin/skill/main'
 import { ensureSeedProviders } from '@modules/settings/provider/main'
+import { ensureDefaultKnowledgeBase } from '@modules/plugin/knowledge/main'
 import {
   applyAppIcon,
   registerLocalFileProtocol,
@@ -25,6 +26,13 @@ import { disposeAllNoteWatch } from '@modules/appCenter/apps/note/main'
 import { disposeAllGitWatch } from '@modules/toolPanel/git/main'
 import { disposeRuntime } from '@modules/harness'
 import { disposeScheduleScheduler, startScheduleScheduler } from '@modules/schedule/main'
+import { applySeedTaskDefaultModel } from '@modules/schedule/main/seed'
+import {
+  disposeBotRuntime,
+  disposeBotSupervisor,
+  ensureDefaultBot,
+  startBotSupervisor
+} from '@modules/bot/main'
 import { bindBrowserShortcut } from '@modules/toolPanel/browser/main'
 import { initLogger } from '@modules/common/main/utils/logger'
 import { createMainWindow } from '@main/window'
@@ -80,6 +88,10 @@ async function bootstrap(): Promise<void> {
     purgeExpiredEventPayloads()
     cleanupGithubArchiveTemps()
     ensureSeedProviders()
+    /* 供应商就绪后补齐示例定时任务的默认模型 */
+    applySeedTaskDefaultModel()
+    ensureDefaultBot()
+    ensureDefaultKnowledgeBase()
     registerLocalFileProtocol()
     registerIpc(() => mainWindow)
 
@@ -106,6 +118,7 @@ async function bootstrap(): Promise<void> {
     createWindow()
     /* 窗口就绪后再启动调度：到点触发的会话事件有渲染层可接 */
     startScheduleScheduler()
+    startBotSupervisor()
 
     /* macOS 点击 Dock 图标且无窗口时重新建窗 */
     app.on('activate', () => {
@@ -158,6 +171,8 @@ if (!gotLock) {
     quitting = true
     /* 先停调度，避免退出过程中再触发新任务，再回收运行时与终端 */
     disposeScheduleScheduler()
+    disposeBotSupervisor()
+    disposeBotRuntime()
     void disposeRuntime().finally(() => {
       disposeAllTerminals()
       disposeAllFsWatch()

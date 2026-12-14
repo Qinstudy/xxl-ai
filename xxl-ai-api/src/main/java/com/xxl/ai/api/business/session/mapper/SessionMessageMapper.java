@@ -39,8 +39,8 @@ public interface SessionMessageMapper {
     /** 生成中正文快照（不改状态，用于进程异常后的恢复） */
     int updateSnapshot(@Param("id") long id, @Param("content") String content);
 
-    /** 启动结算：把仍处于 running 的消息收敛到终态 */
-    int finishRunning(@Param("status") String status, @Param("endedAt") java.util.Date endedAt);
+    /** 仅置消息状态（不改正文） */
+    int updateStatus(@Param("id") long id, @Param("status") String status, @Param("endedAt") java.util.Date endedAt);
 
     int deleteBySessionId(@Param("sessionId") long sessionId);
 
@@ -64,7 +64,7 @@ public interface SessionMessageMapper {
 
     List<SessionMessage> listBySessionId(@Param("sessionId") long sessionId);
 
-    /** 管理端：分页查询会话消息（按 id 倒序取页，最新在前） */
+    /** 管理端：分页查询会话消息（按 id 正序取页，从早到晚） */
     List<SessionMessageDTO> pageBySessionId(@Param("sessionId") long sessionId,
                                             @Param("offset") int offset,
                                             @Param("pagesize") int pagesize);

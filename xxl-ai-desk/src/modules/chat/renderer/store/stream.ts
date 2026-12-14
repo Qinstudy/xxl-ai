@@ -13,10 +13,8 @@ import { appendPart, refreshContent, uid } from '@modules/chat/renderer/store/me
 
 /* 流式状态机依赖的响应式上下文 */
 export interface ChatStreamContext {
-  /* 当前展示的会话 id */
-  currentId: Ref<number>
-  /* 当前展示的消息列表 */
-  messages: Ref<UiMessage[]>
+  /* 按会话读取消息列表（各会话独立数组，后台会话也持续累积） */
+  messagesOf: (sessionId: number) => UiMessage[]
   /* 正在生成的会话集合 */
   streamingIds: Ref<Record<number, boolean>>
 }
@@ -31,14 +29,26 @@ interface StreamBuffer {
 /* 增量刷新节流间隔（毫秒），避免逐 token 触发重渲染 */
 const FLUSH_INTERVAL = 80
 
+/* 生成工具调用：此前模型正文属于过程，不进入最终正文 */
+function markProcessText(message: UiMessage): void {
+  let changed = false
+  for (const part of message.parts) {
+    if (part.type === 'text' && !part.processOnly) {
+      part.processOnly = true
+      changed = true
+    }
+  }
+  if (changed) {
+    refreshContent(message)
+  }
+}
+
 /* 创建对话流式状态机 */
 export function createChatStream(context: ChatStreamContext) {
   /* 各会话的当前流式目标（sessionId → 本地助手消息 id） */
   const streamTargets = new Map<number, number>()
   /* 各会话的增量缓冲与节流定时器 */
   const streamBuffers = new Map<number, StreamBuffer>()
-  /* 各会话生成中的消息数组缓存：切走后仍持续累积，切回即还原 */
-  const liveMessages = new Map<number, UiMessage[]>()
 
   /* 取（或创建）某会话的增量缓冲 */
   function bufferOf(sessionId: number): StreamBuffer {
@@ -50,12 +60,9 @@ export function createChatStream(context: ChatStreamContext) {
     return buffer
   }
 
-  /* 取某会话当前的消息数组：展示中的用 messages，后台生成中的用其缓存 */
-  function sessionMessages(sessionId: number): UiMessage[] | undefined {
-    if (context.currentId.value === sessionId) {
-      return context.messages.value
-    }
-    return liveMessages.get(sessionId)
+  /* 取某会话当前的消息数组（各会话独立，后台会话同样累积） */
+  function sessionMessages(sessionId: number): UiMessage[] {
+    return context.messagesOf(sessionId)
   }
 
   /* 定位某会话正在流式的助手消息（响应式代理） */
@@ -101,13 +108,12 @@ export function createChatStream(context: ChatStreamContext) {
     buffer.timer = setTimeout(() => flushBuffers(sessionId), FLUSH_INTERVAL)
   }
 
-  /* 开始一轮生成：登记目标消息并重置缓冲；list 为该会话自己的消息数组（后台会话独立） */
-  function beginRound(sessionId: number, assistantId: number, list?: UiMessage[]): void {
+  /* 开始一轮生成：登记目标消息并重置缓冲 */
+  function beginRound(sessionId: number, assistantId: number): void {
     streamTargets.set(sessionId, assistantId)
     const buffer = bufferOf(sessionId)
     buffer.delta = ''
     buffer.thinking = ''
-    liveMessages.set(sessionId, list ?? context.messages.value)
   }
 
   /*
@@ -121,7 +127,6 @@ export function createChatStream(context: ChatStreamContext) {
     flushBuffers(sessionId)
     streamTargets.delete(sessionId)
     streamBuffers.delete(sessionId)
-    liveMessages.delete(sessionId)
     return true
   }
 
@@ -132,19 +137,8 @@ export function createChatStream(context: ChatStreamContext) {
     if (buffer && buffer.timer !== null) {
       clearTimeout(buffer.timer)
     }
-    liveMessages.delete(sessionId)
     streamTargets.delete(sessionId)
     streamBuffers.delete(sessionId)
-  }
-
-  /* 读取生成中的消息缓存（切回会话时优先还原） */
-  function liveMessagesOf(sessionId: number): UiMessage[] | undefined {
-    return liveMessages.get(sessionId)
-  }
-
-  /* 记录生成中的消息缓存（如应用重启后补占位助手消息） */
-  function setLiveMessages(sessionId: number, list: UiMessage[]): void {
-    liveMessages.set(sessionId, list)
   }
 
   /* 当前流式目标消息 id（生成中但无内存缓存时用于补占位） */
@@ -178,6 +172,8 @@ export function createChatStream(context: ChatStreamContext) {
         flushBuffers(sessionId)
         const assistant = streamAssistant(sessionId)
         if (assistant) {
+          /* 进入工具调用说明此前正文只是过程，不进入最终正文 */
+          markProcessText(assistant)
           const tool: ToolCallState = {
             id: event.toolCallId ?? uid(),
             name: event.toolName ?? 'tool',
@@ -206,7 +202,7 @@ export function createChatStream(context: ChatStreamContext) {
         break
       }
       case 'notice': {
-        /* 非致命异常：写入异常备注并标记该段为 error，本轮继续执行 */
+        /* 运行提示属于过程：不进入最终正文；中止/错误提示用错误态展示 */
         flushBuffers(sessionId)
         const assistant = streamAssistant(sessionId)
         const note = event.message ?? ''
@@ -214,7 +210,8 @@ export function createChatStream(context: ChatStreamContext) {
           appendPart(assistant, {
             type: 'text',
             text: note,
-            error: true
+            error: event.status === 'aborted' || event.status === 'error',
+            processOnly: true
           })
           refreshContent(assistant)
         }
@@ -274,8 +271,6 @@ export function createChatStream(context: ChatStreamContext) {
     completeRound,
     discard,
     flush: flushBuffers,
-    liveMessagesOf,
-    setLiveMessages,
     targetIdOf,
     assistantOf
   }

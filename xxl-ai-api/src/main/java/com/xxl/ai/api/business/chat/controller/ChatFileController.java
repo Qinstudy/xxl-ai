@@ -79,7 +79,7 @@ public class ChatFileController {
     }
 
     /**
-     * 删除待发送附件：仅允许 tmp 目录（[SEC-001] 强校验访客令牌）
+     * 删除工作区文件或目录：目录递归删除（[SEC-001] 强校验访客令牌）
      */
     @RequestMapping("/delete")
     @XxlSso(login = false)

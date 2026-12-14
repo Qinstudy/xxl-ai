@@ -3,8 +3,7 @@ package com.xxl.ai.api.business.session.service.impl;
 import com.xxl.ai.api.business.agent.mapper.AgentMapper;
 import com.xxl.ai.api.business.agent.model.entity.Agent;
 import com.xxl.ai.api.business.harness.loop.TraceCollector;
-import com.xxl.ai.api.business.harness.session.SessionEventTool;
-import com.xxl.ai.api.business.harness.session.SessionStateTool;
+import com.xxl.ai.api.business.harness.session.SessionTool;
 import com.xxl.ai.api.business.harness.skill.SkillArtifactTool;
 import com.xxl.ai.api.business.session.constant.SessionConstant;
 import com.xxl.ai.api.business.session.constant.SessionEventStatusEnum;
@@ -74,9 +73,7 @@ public class SessionServiceImpl implements SessionService {
     @Resource
     private VisitorService visitorService;
     @Resource
-    private SessionEventTool sessionEventTool;
-    @Resource
-    private SessionStateTool sessionStateTool;
+    private SessionTool sessionTool;
 
     // ==================== 公开访问 ====================
 
@@ -175,7 +172,7 @@ public class SessionServiceImpl implements SessionService {
      */
     @Override
     public Response<SessionConversation> conversation(long sessionId) {
-        sessionStateTool.ensure(sessionId);
+        sessionTool.ensureSession(sessionId);
         List<SessionMessage> messages = sessionMessageMapper.listBySessionId(sessionId);
         List<SessionEvent> events = sessionEventMapper.listBySessionId(sessionId);
         return Response.ofSuccess(new SessionConversation(messages, events));
@@ -238,7 +235,7 @@ public class SessionServiceImpl implements SessionService {
         List<Long> removeList = new ArrayList<>(removeIds);
         sessionEventMapper.deleteByMessageIds(removeList);
         sessionMessageMapper.deleteByIds(sessionId, removeList);
-        sessionStateTool.rebuild(sessionId);
+        sessionTool.rebuildSession(sessionId);
         sessionMapper.touch(sessionId);
         return Response.ofSuccess();
     }
@@ -274,7 +271,7 @@ public class SessionServiceImpl implements SessionService {
         }
         PageModel<SessionMessageDTO> pageModel = new PageModel<>();
         List<SessionMessageDTO> pageList = sessionMessageMapper.pageBySessionId(sessionId, offset, pagesize);
-        // 时间倒序分页：查询与页面展示均按 id 倒序（最新在前）
+        // 时间正序分页：查询与页面展示均按 id 正序（从早到晚）
         if (CollectionTool.isNotEmpty(pageList)) {
             attachEvents(pageList);
         }
@@ -338,7 +335,7 @@ public class SessionServiceImpl implements SessionService {
 
     @Override
     public void ensureMetrics(long sessionId) {
-        sessionStateTool.ensure(sessionId);
+        sessionTool.ensureSession(sessionId);
     }
 
     public Session require(long agentId, long sessionId) {
@@ -390,7 +387,7 @@ public class SessionServiceImpl implements SessionService {
 
         // 会话状态与轮次
         sessionMapper.updateStatus(sessionId, SessionStatusEnum.RUNNING.getCode());
-        sessionStateTool.applyTurnCount(sessionId);
+        sessionTool.applySessionTurnCount(sessionId);
         sessionMapper.touch(sessionId);
         return assistantMsg.getId();
     }
@@ -400,12 +397,12 @@ public class SessionServiceImpl implements SessionService {
      */
     @Override
     public void fail(long msgId, long sessionId) {
-        sessionEventTool.finishByMessageIds(List.of(msgId), SessionEventStatusEnum.ABORTED.getCode());
-        long eventId = sessionEventTool.appendError(sessionId, msgId, 0, I18nUtil.getString("chat_failed_notice"));
-        sessionStateTool.applyWatermark(sessionId, eventId);
-        sessionMessageMapper.updateAssistant(msgId, "", "生成失败",
+        sessionTool.finishEventsByMessageIds(List.of(msgId), SessionEventStatusEnum.ABORTED.getCode());
+        long eventId = sessionTool.appendErrorEvent(sessionId, msgId, 0, I18nUtil.getString("chat_failed_notice"));
+        sessionTool.applySessionWatermark(sessionId, eventId);
+        sessionMessageMapper.updateAssistant(msgId, "", I18nUtil.getString("chat_error_generic"),
                 SessionMessageStatusEnum.ERROR.getCode(), new Date());
-        sessionStateTool.settle(sessionId, SessionStatusEnum.FAILED);
+        sessionTool.finishSession(sessionId, SessionStatusEnum.FAILED);
     }
 
     /**

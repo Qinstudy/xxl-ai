@@ -6,7 +6,7 @@ import com.xxl.ai.api.business.chat.controller.ChatFileController;
 import com.xxl.ai.api.business.chat.service.ChatFileService;
 import com.xxl.ai.api.business.chat.service.ChatService;
 import com.xxl.ai.api.business.chat.service.impl.ChatServiceImpl;
-import com.xxl.ai.api.business.harness.loop.ChatStreamTool;
+import com.xxl.ai.api.business.harness.loop.ChatTool;
 import com.xxl.ai.api.business.session.mapper.SessionMapper;
 import com.xxl.ai.api.business.session.mapper.SessionMessageMapper;
 import com.xxl.ai.api.business.session.model.entity.Session;
@@ -47,7 +47,7 @@ public class ChatServiceSecurityTest {
     @Mock
     private SessionMessageMapper sessionMessageMapper;
     @Mock
-    private ChatStreamTool chatStreamTool;
+    private ChatTool chatTool;
     @Mock
     private ChatService chatServiceMock;
     @Mock
@@ -75,36 +75,36 @@ public class ChatServiceSecurityTest {
         Response<String> blankResp = chatService.stop(55L, "");
         assertFalse(blankResp.isSuccess());
         assertEquals("访客标识不能为空", blankResp.getMsg());
-        verify(chatStreamTool, never()).cancel(anyLong());
+        verify(chatTool, never()).cancelTask(anyLong());
 
         when(sessionMapper.load(55L)).thenReturn(ownedSession);
         Response<String> hijackResp = chatService.stop(55L, "attacker-visitor");
         assertFalse(hijackResp.isSuccess());
         assertEquals("无权操作该会话", hijackResp.getMsg());
-        verify(chatStreamTool, never()).cancel(anyLong());
+        verify(chatTool, never()).cancelTask(anyLong());
 
         Response<String> okResp = chatService.stop(55L, "owner-visitor");
         assertTrue(okResp.isSuccess());
-        verify(chatStreamTool, times(1)).cancel(55L);
+        verify(chatTool, times(1)).cancelTask(55L);
     }
 
     @Test
     void testResumeRejectsBlankOrMismatchedVisitorId() {
         SseEmitter errorEmitter = new SseEmitter();
-        when(chatStreamTool.error(anyString())).thenReturn(errorEmitter);
+        when(chatTool.submitError(anyString())).thenReturn(errorEmitter);
 
         SseEmitter blankEmitter = chatService.resume(88L, "  ", null);
         assertSame(errorEmitter, blankEmitter);
-        verify(chatStreamTool, never()).open(anyLong(), any());
+        verify(chatTool, never()).monitor(anyLong(), any());
 
         when(sessionMessageMapper.load(88L)).thenReturn(ownedMsg);
         when(sessionMapper.load(55L)).thenReturn(ownedSession);
         SseEmitter hijackEmitter = chatService.resume(88L, "attacker-visitor", null);
         assertSame(errorEmitter, hijackEmitter);
-        verify(chatStreamTool, never()).open(anyLong(), any());
+        verify(chatTool, never()).monitor(anyLong(), any());
 
         SseEmitter okEmitter = new SseEmitter();
-        when(chatStreamTool.open(88L, "1-0")).thenReturn(okEmitter);
+        when(chatTool.monitor(88L, "1-0")).thenReturn(okEmitter);
         assertSame(okEmitter, chatService.resume(88L, "owner-visitor", "1-0"));
     }
 

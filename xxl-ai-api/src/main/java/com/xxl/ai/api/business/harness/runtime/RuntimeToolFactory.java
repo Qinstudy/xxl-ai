@@ -1,5 +1,6 @@
 package com.xxl.ai.api.business.harness.runtime;
 
+import com.xxl.ai.api.business.agent.enums.ResourcePermissionEnum;
 import com.xxl.ai.api.business.agent.model.entity.Agent;
 import com.xxl.ai.api.business.harness.tool.BuiltinToolCatalog;
 import com.xxl.tool.core.CollectionTool;
@@ -13,6 +14,9 @@ import org.springaicommunity.agent.tools.GlobTool;
 import org.springaicommunity.agent.tools.GrepTool;
 import org.springaicommunity.agent.tools.ListDirectoryTool;
 import org.springaicommunity.agent.tools.ShellTools;
+import org.springframework.ai.support.ToolCallbacks;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -32,9 +36,9 @@ import java.util.stream.Stream;
  * 运行时沙箱工具工厂（harness 运行时，不涉及技能物化与技能元数据）
  *
  * 职责：
- *  - 执行工具装配：按 Agent 开关装配 Shell（终端）与 FileSystem / Glob / Grep / ListDirectory（文件）
+ *  - 执行工具装配：按 Agent 开关与资源权限装配 Shell（终端）与 FileSystem / Glob / Grep / ListDirectory（文件）
  *  - [SEC-002] 运行态安全防线：公网已发布 Agent 默认剥离 ShellTools、子进程最小白名单环境变量脱敏
- *  - 工作目录限定 Agent×访客工作区，文件白名单 = 工作区 + 调用方传入的只读技能目录
+ *  - 工作目录限定 Agent×访客工作区，文件白名单 = 工作区 + 调用方传入的技能目录
  *  - 进程跟踪与 Agent 工作区清理
  *
  * @author xxl-ai 2026-11-29
@@ -74,6 +78,7 @@ public class RuntimeToolFactory {
         if (agent == null) {
             return new ArrayList<>();
         }
+        // 参数解析：工具开关 + 资源权限（只读不装配终端）
         boolean shellEnabled = hasToolType(agent, BuiltinToolCatalog.CATEGORY_SHELL);
         // [SEC-002] 公网已发布 Agent 默认禁止挂载 ShellTools
         if (shellEnabled && !allowPublicShell && agent.getPublishStatus() == 1) {
@@ -83,8 +88,9 @@ public class RuntimeToolFactory {
         if (!shellEnabled && !fsEnabled) {
             return new ArrayList<>();
         }
+        ResourcePermissionEnum resourcePermission = ResourcePermissionEnum.normalize(agent.getResourcePermission());
 
-        // build 工作区：主工作区 + 白名单SKILL目录
+        // 1、构建工作区：主工作区 + 白名单SKILL目录
         Path workspace = ensureWorkspace(agent.getSpaceId(), agent.getId(), visitorId);
         List<Path> allowedDirectories = new ArrayList<>();
         allowedDirectories.add(workspace);
@@ -93,18 +99,56 @@ public class RuntimeToolFactory {
         }
         Path[] allowed = allowedDirectories.toArray(new Path[0]);
 
-        // build 工具集：终端（Shell）与文件（FileSystem / Glob / Grep / ListDirectory）按开关装配
+        // 2、build 工具集：
         List<Object> tools = new ArrayList<>();
-        if (shellEnabled) {
+
+        // 2.1、终端工具（Shell）：按开关装配，只读不装配
+        if (shellEnabled && resourcePermission != ResourcePermissionEnum.READ_ONLY) {
+            // Bash、BashOutput、KillShell
             tools.add(ShellTools.builder().execBackend(tracker).build());
         }
+
+        // 2.2、文件工具（FileSystem / Glob / Grep / ListDirectory）：按开关装配
         if (fsEnabled) {
-            tools.add(FileSystemTools.builder().workingDirectory(workspace).allowedDirectories(allowed).build());
+
+            // a、文件工具：Read / Write / Edit，按权限剔除 Write / Edit
+            FileSystemTools fileSystemTools = FileSystemTools.builder()
+                    .workingDirectory(workspace).allowedDirectories(allowed).build();
+            if (resourcePermission == ResourcePermissionEnum.READ_ONLY) {
+                tools.add(readOnlyFileTools(fileSystemTools));
+            } else {
+                tools.add(fileSystemTools);
+            }
+            // b、Glob工具
             tools.add(GlobTool.builder().workingDirectory(workspace).allowedDirectories(allowed).build());
+            // c、Grep工具
             tools.add(GrepTool.builder().workingDirectory(workspace).allowedDirectories(allowed).build());
+            // d、ListDirectory工具
             tools.add(ListDirectoryTool.builder().workingDirectory(workspace).allowedDirectories(allowed).build());
         }
         return tools;
+    }
+
+    /**
+     * 只读文件工具：复用 FileSystemTools 的 Read 定义，剔除 Write / Edit
+     */
+    private static ToolCallbackProvider readOnlyFileTools(FileSystemTools fileSystemTools) {
+        List<ToolCallback> callbacks = new ArrayList<>();
+        for (ToolCallback callback : ToolCallbacks.from(fileSystemTools)) {
+            if ("Read".equals(callback.getToolDefinition().name())) {
+                callbacks.add(callback);
+            }
+        }
+        return ToolCallbackProvider.from(callbacks);
+    }
+
+    /**
+     * 构建 Shell 进程跟踪器：工作目录限定 Agent×访客工作区，并启用白名单环境变量脱敏
+     *
+     * 工作区目录由 buildExecutorTools 在启用文件/终端工具时创建，此处只解析路径。
+     */
+    public SkillShellTracker newShellTracker(Agent agent, String visitorId) {
+        return newShellTracker(agent.getSpaceId(), agent.getId(), visitorId);
     }
 
     /**

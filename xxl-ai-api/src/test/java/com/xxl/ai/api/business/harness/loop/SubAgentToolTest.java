@@ -6,7 +6,7 @@ import com.xxl.ai.api.business.agent.model.dto.AgentDTO;
 import com.xxl.ai.api.business.agent.model.entity.Agent;
 import com.xxl.ai.api.business.harness.model.LlmChatTool;
 import com.xxl.ai.api.business.harness.mcp.McpToolFactory;
-import com.xxl.ai.api.business.harness.rag.RagTool;
+import com.xxl.ai.api.business.harness.rag.impl.MilvusRagTool;
 import com.xxl.ai.api.business.harness.tool.ObservableToolCallback;
 import com.xxl.ai.api.business.supplier.model.SupplierRuntime;
 import com.xxl.ai.api.business.supplier.service.SupplierService;
@@ -414,7 +414,7 @@ public class SubAgentToolTest {
         ReflectionTestUtils.setField(subAgentTool, "agentMapper", mockAgentMapper);
         ReflectionTestUtils.setField(subAgentTool, "supplierService", mockSupplierService);
         ReflectionTestUtils.setField(subAgentTool, "mcpToolFactory", stubMcpFactory);
-        ReflectionTestUtils.setField(subAgentTool, "ragTool", new RagTool());
+        ReflectionTestUtils.setField(subAgentTool, "ragTool", new MilvusRagTool());
         ReflectionTestUtils.setField(subAgentTool, "llmChatTool", slowCancelledLlm);
 
         Agent parent = new Agent();
@@ -431,7 +431,7 @@ public class SubAgentToolTest {
                 collector,
                 new AtomicBoolean(false),
                 (ev, data) -> {
-                    if (ChatStreamTool.EVENT_TOOL.equals(ev)) {
+                    if (ChatTool.EVENT_TOOL.equals(ev)) {
                         emittedEvents.add(data);
                     }
                 }

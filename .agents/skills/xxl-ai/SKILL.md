@@ -78,9 +78,9 @@ cd docker && docker compose up -d --build              # 或起 docker 栈
 
 ```text
 business/harness
-├── loop      ChatStreamTool（任务队列 + 生成消费 + 结果流 + SSE 转发）
+├── loop      ChatTool（生成编排 + 重试 + 终态）+ ChatTaskQueueTool（任务队列）+ ChatSseMessageQueueTool（结果流 + SSE）+ ChatEventCodec（事件 JSON）
 ├── content   ContentTool（历史裁剪、系统指令 + 记忆、RAG Advisor 装配）
-├── session   SessionResultTool（消息回填）+ SessionEventTool（事件写入）+ SessionStateTool（状态/指标）
+├── session   SessionTool（消息回写 + 事件写入 + 状态/指标，只做存储写入）
 ├── tool      ToolAssemblyTool（MCP + Skill + 运行时沙箱工具装配）+ BuiltinToolCatalog（内置工具目录）
 ├── runtime   RuntimePathTool、RuntimeToolFactory、SkillShellTracker（工作区隔离与执行沙箱）
 ├── model     LlmModelFactory、LlmChatTool、SupplierApiTool（模型构建/调用、供应商探测）
@@ -92,11 +92,11 @@ business/harness
 
 一句话判定：业务编排（校验归属、读写业务状态、组装返回）→ `business/{module}` 的 Service；只是它调用的底层能力（HTTP、SDK、模型、向量库、进程沙箱、SSE/队列）→ `harness`。
 
-- **单向依赖**：业务 Service/Controller 直接注入 harness 工具类。示例：`AgentServiceImpl`→`RuntimeToolFactory#evictAgent`、`SkillServiceImpl`→`SkillSyncTool#evict`、`KnowledgeDocServiceImpl`/`KnowledgeBaseServiceImpl`→`RagTool`、`SupplierServiceImpl`→`SupplierApiTool`、`McpServiceImpl`→`McpClientTool`、`ChatService`→`ChatStreamTool`。
+- **单向依赖**：业务 Service/Controller 直接注入 harness 工具类。示例：`AgentServiceImpl`→`RuntimeToolFactory#evictAgent`、`SkillServiceImpl`→`SkillSyncTool#evict`、`KnowledgeDocServiceImpl`/`KnowledgeBaseServiceImpl`→`RagTool`、`SupplierServiceImpl`→`SupplierApiTool`、`McpServiceImpl`→`McpClientTool`、`ChatService`→`ChatTool`。
 - **允许反向读元数据**：harness 可按 ID 经 business 的 Mapper/Service 读配置，但不把 CRUD 挪进 harness。
 - **禁止项**：`business/{module}` 不得新增 `client/rag/tool/stream` 等运行时子包，不得直接依赖 spring-ai / Milvus / MCP SDK / Redis；harness 不得新增 controller 与元数据表。
 - **命名**：harness 内新增能力优先 `XxxTool` / `XxxClient` / `XxxFactory`。
-- **例外**：`harness/loop/ChatStreamTool` 按 uuid 复校 Agent 并回填消息，属对话域运行时的既定行为。运行时接口 URL 保持不变，前端 `api/` 无需改动。
+- **例外**：`harness/loop/ChatTool` 按 uuid 复校 Agent 并回填消息，属对话域运行时的既定行为。运行时接口 URL 保持不变，前端 `api/` 无需改动。
 
 ### 3.2 SKILL 上传约定
 
@@ -106,6 +106,7 @@ business/harness
 - `SKILL.md` frontmatter 使用 SnakeYAML（`org.yaml:snakeyaml`，`SafeConstructor`）解析；`name` 必填（字母/数字/中划线、≤100），`description` 可空（≤500，超长截断），`version` 可选（≤20，默认 `1.0`）。
 - 存在二进制、非 UTF-8、超 5MB 或非法路径文件时，汇总明细并整包失败；包内或当前空间同名 SKILL 也整包失败，禁止自动追加后缀。
 - 写入 `xxl_ai_skill` / `xxl_ai_skill_file` 必须在一个事务内完成，先完成全部解析与校验再落库。
+- 压缩包解析（zip 遍历、SKILL.md frontmatter、非法文件汇总、文件树排序）集中在 `SkillArchiveParser`（纯计算、无 Spring 依赖）；`SkillServiceImpl` 只保留上传编排、同名校验与事务落库。
 
 ### 3.3 Agent 内置工具类型
 
@@ -113,6 +114,22 @@ business/harness
 - 新增工具类型只扩展类型集合、`harness/tool/BuiltinToolCatalog`（展示目录）与 `RuntimeToolFactory`（实际装配），禁止再为每个类型新增 `xxx_tool_status` 列。
 - 运行时由 `RuntimeToolFactory` 统一解析 `tool_types` 并装配工具，业务层不重复判断开关；`BuiltinToolCatalog` 只供「扩展中心 → 内置工具」在线查看，不参与执行。
 - 工具标识保持运行时真实名称（`Read/Write/Edit/Glob/Grep/ListDirectory/Bash/...`）；展示名跨端统一（`Glob` → 查找文件，`Grep` → 检索文件内容），禁止为统一展示重命名注册工具。
+
+### 3.4 Agent 资源权限
+
+- `xxl_ai_agent.resource_permission`（TINYINT，默认 `1`）保存 Agent 级资源权限；枚举 `ResourcePermissionEnum`（`business/agent/enums`，实现 `EnumTool.IEnum`），前端用 `useEnumOption('ResourcePermissionEnum')` 加载。
+- 档位与工具装配：
+
+| code | 档位 | 文件工具 | 终端 |
+|---|---|---|---|
+| 0 | 仅可查看 | 仅 `Read/Glob/Grep/ListDirectory` | 不装配 |
+| 1 | 工作区内修改 | `Read/Write/Edit` + `Glob/Grep/ListDirectory` | 按 `tool_types` 装配 |
+| 2 | 完全权限 | 预留，未开放 | 预留，归一为 `1` |
+
+- 装配唯一入口是 `RuntimeToolFactory#buildExecutorTools`：只读档从 `FileSystemTools` 剔除 `Write/Edit`，并跳过 `ShellTools`；业务层不重复判断权限。
+- 文件白名单统一为「工作区 + 技能目录」，云版不做 Desk 的全局读；终端不做命令级路径拦截，`workspace-write` 的终端写入只受默认工作目录与提示词约束。
+- 管理端 Agent 弹窗中，「资源权限」与「长期记忆」同排维护；新增 Agent 默认 `workspace-write`。
+- 系统指令仅在 `tool_types` 非空时注入：`ContentTool#resourcePermissionPrompt` 按权限选择 `chat_resource_permission_read_only` / `chat_resource_permission_workspace_write`，不注入真实域名与服务器路径。
 
 ## 4. 对话运行时
 
@@ -122,10 +139,11 @@ business/harness
 |---|---|---|
 | `xxl_ai_session` | 会话属性 + 状态 + `metrics_json/context_json` | `status` 实时落库，不由消息状态派生 |
 | `xxl_ai_session_message` | 用户输入 / 助手最终输出 | 用户 `parent_message_id=0`；助手指向本轮用户消息 |
-| `xxl_ai_session_event` | 模型步骤 / 工具 / 提示 / 重试 / 错误 | 只挂助手消息；`model` 存 `llm_data.reasoning` 与 `llm_data.response`，`tool` 存 `tool_data`，`notice/retry` 存 `notice`，`error` 存 `error` |
+| `xxl_ai_session_event` | 模型步骤 / 工具 / 提示 / 重试 / 错误 | 只挂助手消息；`model` 存 `llm_data.reasoning` 与 `llm_data.response`（思考 + 正文 + 工具调用 + 结束原因），`tool` 存 `tool_data`，`notice/retry` 存 `notice`，`error` 存 `error` |
 
 - 历史上下文只读 Message 正文；事件只服务展示、指标与后续观测，不作为历史重建源。
-- `tool_data` 显式携带 `source`（`builtin/mcp`），由工具装配方写入，渲染层不再按工具名推断来源。
+- `tool_data` 显式携带 `source`（`builtin/mcp/rag`），由工具装配方写入，渲染层不再按工具名推断来源。
+- 知识库检索（RAG）复用 `tool` 事件：`source=rag`、`name=KnowledgeRetrieval`、`label=知识库名称`、`args={query}`、`result=命中段数与片段`、`details=[{id,score,text}]`，由 `RagTraceAdvisor` 在 `QuestionAnswerAdvisor` 检索前后写入；不新增事件类型、不建表。
 - 删除用户消息时按 `parent_message_id` 连带删除助手回复与全部事件，并重建指标。
 
 ### 4.2 状态机
@@ -138,41 +156,46 @@ business/harness
 | 事件 | `running/success/error/aborted` | 模型步骤/工具执行过程 |
 
 - 开轮置会话 `running`；终态按本轮结果落 `completed/failed/aborted`；仍存在 running 消息时保持 `running`。
-- 启动结算与超时兜底：遗留 running 消息 → `error`、running 事件 → `aborted`、running 会话 → `failed`。
+- 超时兜底：打开 / 续传时仍 running 且超过阈值 → 消息 `error`、会话 `failed`；**不做启动全量恢复**（集群下会误伤其它节点在途生成）。
 
 ### 4.3 写入链路
 
 1. `openRound`：插入用户消息 + 助手占位，会话置 `running`，刷新 turns。
 2. 运行提示：RAG 降级等写 `notice` 事件，并按 `notice` 事件实时下发。
-3. 模型步骤：首次增量建 `model` 事件；思考写 `llm_data.reasoning`、原始响应写 `llm_data.response`；`finishReason` 结束该步并回填用量/耗时。
-4. 工具调用：开始时插入 `tool` 事件，结束时回填 `tool_data`、耗时与状态（`running/success/error`）。
-5. 终态：写消息终态 + `notice/retry/error` 事件；事件/消息/指标各自容错，**必须继续下发 `session` 与 `done/error` 并 ACK**，避免「消息已落库但前端一直运行中」。
+3. 模型步骤：首次增量建 `model` 事件；思考写 `llm_data.reasoning`，完整响应写 `llm_data.response`（`content` 按顺序包含 `thinking` / `text` / `toolCall` 块，并带 `finishReason`）；工具调用由 `LlmChatTool` 从流式响应中按 id 去重收集，随步骤一起落库，保证「模型响应」能看到完整返回。
+4. 工具调用：开始时插入 `tool` 事件，结束时回填 `tool_data`、耗时与状态（`running/success/error`）。工具开始执行同时作为轮次分界：`LlmChatTool` 结算当前模型步骤并开启下一轮，保证「步骤 = 一次模型请求 + 其工具」，Spring AI 内部工具循环下同样成立；无正文的工具轮次由 `ChatTool` 在工具开始时先开启步骤（`currentStep == null` 时幂等开步），并在工具开始执行时记录模型响应结束时刻，步骤耗时只计模型请求（不含工具执行），避免出现 0 耗时步骤。
+5. 知识库检索：`RagTraceAdvisor` 在每次模型请求前包装 `QuestionAnswerAdvisor`，把检索过程写为 `source=rag` 的 `tool` 事件（`running` 先开步骤、`success/error` 回填命中片段与耗时）。它发生在模型请求前、属于当前步骤：**不作为轮次分界**，也不截断步骤耗时；模型事件先于检索事件落库，前端展示时固定把 `ragSearch` 排到步骤最前。
+6. 终态：写消息终态 + `notice/retry/error` 事件；助手正文只取最后一个模型步骤（截断取最后一步半截正文），过程正文只留 `model` 事件；事件/消息/指标各自容错，**必须继续下发 `session` 与 `done/error` 并 ACK**，避免「消息已落库但前端一直运行中」。
 
 - **失败重试（对齐 Desk）**：所有未产生正文的异常统一重试，连续失败上限 5 次（首次 + 最多 4 次重试），间隔 3s；每次失败写 `retry` 事件，并按 `retry` 事件实时下发；失败尝试的正文不进入最终消息；仅达到连续失败上限才落 `error` 终态并展示原因。
 - **无不可重试错误**：所有未完成异常一律进入重试，不拆状态码 / 鉴权关键字；已产生正文且未收到结束原因的传输中断按 `truncated` 结束；模型结束原因由 `ChatFinishReasonEnum` 按 Spring AI 标准分类判定，仅明确失败（`FILTERED`、供应商原始 `error/failed`）转异常，其余分类放过并视为终止边界。
 
+> 运行时分工：`ChatTaskQueueTool` 只搬运任务队列（XADD/XREADGROUP/XACK/未 ACK 回收），`ChatSseMessageQueueTool` 只负责结果流读写、TTL 与 SSE 转发，`ChatEventCodec` 只组装事件 JSON；`ChatTool` 保留编排、重试与终态收尾，禁止把队列 / 结果流 / 事件结构重新塞回编排类。
+
 ### 4.3.1 重试与终止判定
 
-- 重试循环在 `ChatStreamTool#handleTask`：每次尝试重新装配上下文并重放工具调用，再调用 `LlmChatTool#chat`（与 Desk 的原上下文续写不同）；未产生正文的 `Throwable` 进入重试，已产生正文的传输中断按 `truncated` 收敛，不做错误类型分类。
+- 重试循环在 `ChatTool#handleTask`：每次尝试重新装配上下文并重放工具调用，再调用 `LlmChatTool#chat`（与 Desk 的原上下文续写不同）；未产生正文的 `Throwable` 进入重试，已产生正文的传输中断按 `truncated` 收敛，不做错误类型分类。
 - `failures` 是单轮局部连续计数：成功即结束本轮并置 `failure=null`，下一轮从 0 开始；达到 `MAX_CONSECUTIVE_FAILURES=5` 或用户取消才退出。
 - 每次失败：`closeFailedAttempt` 把未完成的模型步骤 / 工具事件收敛为 `error`/`aborted`，清理运行时工具进程，写 `retry` 事件（`chat_retry_notice`）并按 `retry` 事件实时下发；失败尝试正文从 `replyText` 截断，不进入最终消息，但保留在模型事件与指标中。
-- 失败步骤即回落库：`LlmChatTool` 在「无正文的中断」时同步回调 `ModelStepListener#onStepError`，由 `ChatStreamTool` 以 `error`（用户已终止时 `aborted`）收敛该 `model` 事件并回填已产生的思考 / 正文 / 用量；`closeFailedAttempt` 只兜底尚未关闭的步骤与工具。
+- 失败步骤即回落库：`LlmChatTool` 在「无正文的中断」时同步回调 `ModelStepListener#onStepError`，由 `ChatTool` 以 `error`（用户已终止时 `aborted`）收敛该 `model` 事件并回填已产生的思考 / 正文 / 用量；`closeFailedAttempt` 只兜底尚未关闭的步骤与工具。
 - 达到上限：写 `error` 事件（`chat_retry_final` 带次数与原因），消息 `error`、会话 `failed`，继续下发 `session` 与 `done/error` 并 ACK。
-- 用户终止：`cancel(sessionId)` 置 `RunContext.cancelled` → 中断生成线程 → 取消 shell 进程；重试循环检测到取消立即退出，按 `aborted` 写消息与 `notice` 事件，终止说明同时追加到助手正文（过程提示折叠后仍可见），会话 `aborted`。无 `RunContext`（跨节点 / 重启）时由 `settle(sessionId)` 把 running 消息收敛为 `aborted`。
+- 用户终止：`cancelTask(sessionId)` 置 `RunContext.cancelled` → 中断生成线程 → 取消 shell 进程；重试循环检测到取消立即退出，只把消息状态置 `aborted`、会话置 `aborted` 并下发 `session/done`（不写终止提示事件、不回写指标）。本节点无在途生成（排队中 / 跨节点）时，`cancelTask` 兜底把该会话 running 消息置 `aborted` 并补发 `session/done`，避免排队任务继续生成、前端等满超时；跨节点的在途生成由执行节点的终止感知线程（`checkCancelled`，5s）比对 DB 状态后终止。
 - `finishReason` 分类：`COMPLETED/TRUNCATED` 为终止边界，`TOOL_CALL` 为正常中间结束，`FILTERED` 与供应商原始 `error/failed` 转异常重试，`OTHER/UNSPECIFIED` 放过；已收到终止边界后的流尾异常只记 `warn` 忽略，未完成前的异常才进入重试。
-- 启动结算 `settleInterrupted`：running 消息 → `error`、running 事件 → `aborted`、running 会话 → `failed`。
+- 启动不做全量恢复：集群部署下逐节点启动会把其它节点的在途生成误判为失败；遗留运行态由 `reclaimTasks`（未 ACK 回收）与 `timeoutProcess`（打开 / 续传时超时收尾）处理。
 
 ### 4.3.2 超时与兜底
 
 | 场景 | 默认 | 位置 | 行为 |
 |---|---|---|---|
 | 单次模型请求 | 建连 1min / 空闲读 5min / 整轮 10min | `LlmModelFactory`（自建 `OpenAIClient` 的 `ClientOptions.timeout`：connect / read / write / request） | 长流持续输出不会被整段时长误杀；超时按流异常进入判定：无正文重试，已有正文按截断收敛 |
-| SSE 连接 / 转发 | `xxl-ai.chat.stream.timeout=180000` | `ChatStreamTool#streamResult` | 到点停止转发（不伪造终态），由前端携断点续传 |
+| SSE 连接 / 转发 | `xxl-ai.chat.stream.timeout=180000` | `ChatSseMessageQueueTool#monitorMessage` | 到点停止转发（不伪造终态），由前端携断点续传 |
 | 结果流保留 | `xxl-ai.chat.stream.ttl=600s` | Redis 结果流 | 断线 / 刷新后的续传窗口 |
-| 生成超时结算 | 30min | `STALE_GENERATION_MILLIS` / `settleStale` | 打开或续传时仍 running 且超阈值 → `error`「生成超时」 |
-| 未 ACK 任务回收 | 生成超时阈值 + 60s（31min） | `TASK_RECLAIM_IDLE_MILLIS` / `reclaimTasks` | worker 异常退出后按 idle 认领，避免任务丢失；阈值须大于单次生成最长耗时，防止误抢在途长任务 |
+| 生成超时收尾 | 30min | `ChatTool#timeoutProcess` | 打开或续传时仍 running 且超阈值 → `error`「生成超时」 |
+| 跨节点终止感知 | 5s | `CANCEL_CHECK_MILLIS` / `checkCancelled` | 按本地运行上下文的 msgId 比对 DB 状态，非 running → 中断本地生成 |
+| 终态写入 | — | `SessionMessageMapper#updateAssistant` / `SessionTool#finishSession` | 消息与会话都只允许 `running → 终态` 迁移，避免收尾覆盖别处写入的 `aborted` |
+| 未 ACK 任务回收 | 生成超时阈值 + 60s（31min） | `STALE_GENERATION_MILLIS + 60s` / `reclaimTasks` | worker 异常退出后按 idle 认领，避免任务丢失；阈值须大于单次生成最长耗时，防止误抢在途长任务 |
 | 前端断点续传 | 3 次，500ms × attempt | `useChatStream#streamWithResume` | 无终态时携 `msgId + lastEventId` 续传，耗尽返回 `timeout` |
-| 前端兜底对账 | 5s | `index.vue#startReconcile` | 后端已无 running 消息即断流并回读，防止永久等待 |
+| 前端兜底对账 | 5s | `useSessionReconcile#startReconcile` | 后端已无 running 消息即断流并回读，防止永久等待 |
 | 终止请求 | 3 次，300/600ms | `index.vue#requestStop` | 失败提示后延迟回读，避免前后端状态不一致 |
 
 > 模型传输层细节（超时配置、尾部异常忽略、截断处理）见 4.5.1。
@@ -181,8 +204,8 @@ business/harness
 
 - `metrics_json`：`turns/steps/modelMs/toolMs/*Tokens/lastEventId`；`context_json`：`used/window/breakdown`（分项估算：系统提示词 / 工具定义 / 会话与输出）。
 - 上下文已用：每次请求先按「系统提示词 + 工具定义 + 会话消息」估算写入，模型返回后再与供应商提示词 Token（input + cacheRead + cacheWrite）取较大值；供应商未上报用量（失败 / 中断）时保留估算，重建时也按模型事件取较大值，避免占用被清零。
-- 由 `SessionStateTool` 按事件增量投影；`lastEventId` 与事件最大 ID 不一致时按事件全量重建。
-- 模型事件在步骤开始时创建，ID 可能小于本轮工具事件；工具先结束会推进 `lastEventId`，因此 `applyModel` **不得**按 `lastEventId` 跳过模型统计，否则 steps/Token 会丢失。
+- 由 `SessionTool` 按事件增量投影；`lastEventId` 与事件最大 ID 不一致时按事件全量重建。
+- 模型事件在步骤开始时创建，ID 可能小于本轮工具事件；工具先结束会推进 `lastEventId`，因此 `applySessionModelEvent` **不得**按 `lastEventId` 跳过模型统计，否则 steps/Token 会丢失。
 - 会话观测读取前调用 `ensureMetrics`，校验 `steps` 与 model 事件数、`turns` 与用户消息数、`lastEventId` 与最大事件 ID，不一致时全量重建。
 - 模型步骤/工具结束回写事件；正文与步骤按 3s 节流回写快照。
 
@@ -194,7 +217,7 @@ business/harness
 | `thinking` | JSON | 思考过程增量（`eventId/stepNo/delta`），一个 `model` 事件聚合为一个片段 |
 | `message` | 文本增量 | 正文 |
 | `notice` | JSON | 运行提示（`eventId/stepNo/text`），一条 `notice` 事件一个片段 |
-| `tool` | JSON | 开始带 `label/args`，结束带 `result/details/durationMs`，状态 `running/success/error` |
+| `tool` | JSON | 带 `stepNo/source/id/name/status/label/args/result/details/durationMs`；`stepNo` 用于按模型步骤归属（知识库检索发生在模型请求前，必须按步骤号落位），开始带 `label/args`，结束带 `result/details/durationMs` |
 | `retry` | JSON | 失败重试提示（`eventId/stepNo/text`），一条 `retry` 事件一个片段 |
 | `session` | `{sessionId,status}` | 连接建立与终态各下发一次 |
 | `ping` | `ping` | 空闲心跳 |
@@ -202,13 +225,13 @@ business/harness
 
 > Redis 结果流只负责 SSE 增量与断线续传；DB 事件负责持久化与刷新后还原，两者不互相替代。
 
-- 事件名单一来源：SSE 用后端 `ChatStreamEventEnum` 与前端 `config/streamEvent.ts#CHAT_STREAM_EVENT`（两端一一对应）；落库事件类型用后端 `SessionEventTypeEnum` 与前端 `session/types#SESSION_EVENT_TYPE`；禁止在解析/渲染处写事件名字面量。
+- 事件名单一来源：SSE 用后端 `ChatEventEnum` 与前端 `config/streamEvent.ts#CHAT_STREAM_EVENT`（两端一一对应）；落库事件类型用后端 `SessionEventTypeEnum` 与前端 `session/types#SESSION_EVENT_TYPE`；禁止在解析/渲染处写事件名字面量。
 - 前端解析入口 `useChatStream`：`sendMessage(payload, handlers)` / `resumeMessage(msgId, handlers)` 以 `ChatStreamHandlers` 对象承载思考 / 正文 / 工具 / retry / notice / session / stream 回调，禁止再扩成长参数列表。
 
 #### 4.5.1 模型流式传输
 
 - 模型请求超时按「建连 1min / 空闲读 5min / 整轮 10min」分段落配置，必须落在自建 `OpenAIClient` 的 `ClientOptions.timeout`（`LlmModelFactory#buildHttpClient` + `ClientOptions`），不能只依赖 `httpClientCustomizer`：Spring AI 在 `OpenAiChatOptions.timeout` 为空时用 `DEFAULT_TIMEOUT=60s` 构造 `ClientOptions`，请求时再以 `RequestOptions.timeout` 覆盖 OkHttp 客户端超时；也不能只设 `OpenAiChatOptions.timeout`，它会把 read / write / call 退化为同一个值。
-- SDK 自带重试关闭（`ClientOptions.maxRetries(0)`），重试统一交给 `ChatStreamTool#handleTask` 的连续失败链路，避免 SDK 重试与业务重试叠加放大请求次数。
+- SDK 自带重试关闭（`ClientOptions.maxRetries(0)`），重试统一交给 `ChatTool#handleTask` 的连续失败链路，避免 SDK 重试与业务重试叠加放大请求次数。
 - 尾部异常与真实失败区分：已收到结束原因后的流尾异常只记 `warn` 并忽略；未收到任何结束原因但已产生正文的传输中断按 `truncated` 结束、不重试（明确失败结束原因如 `FILTERED` 仍重试）；其余未完成异常记 `error` 并进入重试。
 - 协议保持 OkHttp 默认：HTTPS 优先 ALPN 协商 `h2`，失败回退 `http/1.1`；不再强制 HTTP/1.1。
 - 流式用量：OpenAI 兼容协议默认不下发 usage，模型构建必须开启 `OpenAiChatOptions.streamUsage(true)`；usage 可能在结束原因后的独立块补发，步骤结算时需并入，否则 Token 用量恒为 0。
@@ -217,25 +240,29 @@ business/harness
 
 | 中断位置 | 当前行为 |
 |---|---|
-| 模型请求未产生正文（可含思考）即断 | 抛异常，由 `ChatStreamTool#handleTask` 连续 5 次重试 |
+| 模型请求未产生正文（可含思考）即断 | 抛异常，由 `ChatTool#handleTask` 连续 5 次重试 |
 | 模型已产生正文、未收到结束原因 | 按 `truncated` 收敛，**不自动续写**，避免重复执行工具 / 重复下发 SSE；消息正文保留半截正文，`chat_truncated_notice` 落 `error` 字段并在正文尾部展示，用户可手动继续 |
 | 模型已收到结束原因后断 | 只记 `warn` 并忽略尾部异常，按完整响应处理 |
 | 前端 SSE 断开 | 后端继续生成，结果留 Redis 600s；前端携 `msgId + lastEventId` 续传（最多 3 次） |
-| 后端 worker 崩溃 / 任务未 ACK | `reclaimTasks` 按 idle 回收；`settleStale` 30min 兜底；启动 `settleInterrupted` 收敛遗留运行态 |
+| 后端 worker 崩溃 / 任务未 ACK | `reclaimTasks` 按 idle 回收；`timeoutProcess` 30min 兜底（不做启动全量恢复） |
 | 服务端持续不响应 | 空闲读 5min / 整轮 10min 超时兜底 |
 
 - 当前不做「断流后续写」：已输出正文后断流只标记 `truncated`，不重新请求模型；若需要该能力，需单独设计「保留已完成步骤 + 续写」语义，不能简单重试整轮。
 
-### 4.6 前端步骤展示（对齐 Desk）
+### 4.6 前端步骤展示（Message / Step / Event，对齐 Desk）
 
-- **两层模型**：`chat/types/step.ts` 定义 `Step / StepItem / StepKind / StepStatus / ToolSource`；`chat/utils/turnSteps.ts#buildMessageSteps` 把消息 + 事件构建为 `Step[]`（步骤 = 一次模型请求 + 其工具），再经 `partsOfSteps` 适配为 `MessagePart[]` 供时间线渲染。
-- **步骤**：`stepNo` 取事件值，缺失时顺延；步骤状态取 model / tool 事件状态，工具 `error` 会把步骤提升为 `error`；无事件但有 `message.content` 时兜底为 1 个回答步骤，保证失败轮次也能展示正文。
-- **注册表**：`chat/config/stepView.ts` 是唯一定义处（`STEP_VIEWS`、`resolveToolStepKind(source,name)`、`stepDetail`、`stepChatVisible`）；标题、图标、参数摘要、聊天可见性只在注册表维护。
-- **来源**：`ToolCallState.source` 来自后端 `tool_data.source`（`builtin/mcp`）；旧数据缺失时才按工具名兜底推断。
-- **正文分层**：`model` 事件里的 response 正文是过程正文，映射为 `answer` 且 `processOnly: true`，只在过程展开时展示；最终正文只取 `message.content`，不由事件正文拼接。最后一条事件正文与最终正文同源时跳过（失败轮次除外，失败尝试正文保留在过程里）；`message.error` 作为带 `error` 标记的最终 `answer` 片段常驻正文尾部。
-- **提示分层**：`notice / retry / error` 事件统一映射为 `answer` 过程片段（`processOnly: true`），与 Desk 一致只用文字颜色区分：`retry` 警告色、`error` 红色、`notice` 普通文字；不设独立 `notice` 片段、图标行或整块底色。`stepChatVisible` 控制是否展示。
-- **实时流**：过程片段与落库事件一一对应——`thinking` 按 `eventId`（model 事件）归并、`retry`/`notice` 按事件独立成段、工具事件按 `id` upsert，不同事件不合并；正文增量按相邻同类型片段合并。`done/error` 后统一回读数据库，以落库消息与事件重建，保证实时与刷新后渲染一致。
-- **渲染**：`chat/composables/useToolView.ts` 只解析 args 并委托注册表；思考 / 工具折叠，中间正文直接 Markdown 展示；完成后过程默认折叠，同一轮思考 / 工具共用一个展开槽位；思考区生成中与完成后展开时均吸底（展开后直接看最新内容），用户上翻后暂停跟随。
+- **三层模型**：`chat/types/step.ts` 定义 `Step / StepItem / StepTelemetry / StepKind / StepStatus / ToolSource`；`Turn` 即助手消息视图（步骤模型 + 最终正文）。不存在 `MessagePart` 中间层，组件直接消费 `Step[]`。
+- **唯一构建器**：`chat/utils/turnSteps.ts`。落库走 `buildMessageSteps(message, events)`（步骤 = 一次模型请求 + 其工具），实时流走 `applyThinking / appendContent / applyTool / appendNotice`，两条链路写入同一 `Step[]` 结构，保证刷新前后渲染一致。
+- **正文口径**：最终正文只取 `message.content`（后端只存最后一个模型步骤正文，截断取最后一步半截正文）；过程正文 = 除最终步骤外的 model 事件正文；工具调用发生前的正文在实时流中降级为过程（`final` 标记清除）。成功但空正文展示 `business.chat.emptyReply` 中性说明。
+- **步骤**：`stepNo` 取事件值，缺失时顺延；步骤状态取 model / tool 事件状态，工具 `error` 会把步骤提升为 `error`；无事件但有 `message.content` 时兜底为 1 个回答步骤。
+- **注册表**：`chat/config/stepView.ts` 是唯一定义处（`STEP_VIEWS`、`resolveToolStepKind(source,name)`、`stepDetail`、`stepSeparator`、`stepChatVisible`、`isToolKind`）；标题、图标、分隔符、参数摘要、可见性只在注册表维护。
+- **来源**：`StepItem.source` 由后端 `tool_data.source` 显式提供（`builtin/mcp/rag`），前端不做推断；`source=rag` 映射 `ragSearch`，标题「查询知识库」、分隔符 `·`、摘要为知识库名称，如「查询知识库 · 知识库01」。
+- **知识库检索顺序**：RAG 发生在模型请求前，但 `model` 事件先于 `tool` 事件落库；`buildMessageSteps` 在同一步骤内固定把 `ragSearch` 稳定前置（检索 → 思考 → 回答 → 工具），实时流也按 `stepNo` 归位，保证刷新前后一致。`ragSearch` 不算轮次分界，`appendContent` 不因它新开步骤。
+- **模型响应完整性**：会话轨迹的步骤详情「响应」展示 `llm_data.response` 的完整 `content` 块（思考 / 正文 / `toolCall`）与 `finishReason`；`toolCall` 块含 `id/name/arguments`，与步骤内工具子项一一对应。
+- **提示分层**：`notice / retry / error` 事件映射为过程片段，与 Desk 一致只用文字颜色区分：`retry` 警告色、`error` 红色、`notice` 普通文字；不设独立提示行、图标行或整块底色。人工终止 / 截断提示已落正文或 `error` 字段时，过程里不重复展示。
+- **实时流**：`thinking` 按 `eventId`（model 事件）归并、`notice`/`retry` 按事件独立成段、工具事件按 `stepNo` 归属并按 `toolCallId` 跨步骤 upsert；正文增量进入当前步骤并作为最终正文，工具开始时降级为过程。`done/error` 后统一回读数据库重建。
+- **渲染**：`chat/components/MessageTimeline.vue` 渲染过程（思考 / 工具 / 过程正文 / 提示）折叠区 + 最终正文 + 失败 / 截断提示；`chat/composables/useToolView.ts` 只解析 args 并委托注册表；思考 / 工具折叠，完成后过程默认折叠，同一轮共用一个展开槽位；思考区生成中与完成后展开时均吸底（展开后直接看最新内容），用户上翻后暂停跟随。
+- **会话轨迹**：`chat/components/SessionTrace.vue` 复用同一 `buildMessageSteps` 与 `stepView` 注册表，管理端会话明细按「消息 → 步骤 → 事件」三层树 + 右侧详情（正文 / 模型请求 / Token / 上下文 / 工具参数结果）展示；正文支持「正文 / 预览」切换（预览复用 `MarkdownView`，由 `SessionDTO.agentUuid + visitorId` 提供 `fileLinkBase`，文件卡片与聊天区一致），步骤节点不展示图标，窄屏由底部横向滚动条左右拖动；不再单独维护时间线渲染。
 - 思考统一显示「推理思考」，运行中仅切换图标为加载态并展示 `ThinkingTicker` 跑马灯（尾部 120 字、26px/s、双份无缝、减少动效静态）。
 - 工具成功态使用 `.step-tool.success`；Markdown 正文 `14px / 1.75`，表格 `13px`，字体栈与 Desk 一致。
 
@@ -245,8 +272,9 @@ business/harness
 - 终态后释放 reader；生成中每 5s 兜底对账，后端已无 running 消息时回读并断开残留流，防止页面一直等待。
 - 断线续传最多 3 次（500ms × attempt），携带 `msgId + lastEventId`；耗尽按 `timeout` 处理，先请求后端结算再回读。
 - 离开会话只断前台流并递增 token，后端继续生成；切换 / 卸载时清理对账定时器。
+- 页面状态按职责收敛到 composable：`useSessionReconcile`（5s 兜底对账）、`useSessionStatusRefresh`（后台会话状态轮询）、`useMessageQueue`（发送队列）、`useChatDraft`（按会话草稿）、`useSessionTitle`（标题编辑）；`pages/index.vue` 只保留页面编排与模板，发送 / 流式回调仍在页面闭环。
 - 消息操作：底部为时间 + 复制 + 删除 +（用户消息）编辑；删除用户提问时后端连带删除其后的助手回复。
-- 管理端会话明细特殊态：`MessageTimeline` 传 `collapsible-answer`，助手正文默认折叠为「查看正文」；摘要统一使用 `business.session.turn*`（「已完成 / 已中断，用时 X」），执行步骤仍默认折叠。管理端消息分页按时间倒序（最新在前），后端不得再对页内结果做 reverse。
+- 管理端会话明细固定使用 `SessionTrace`（消息 → 步骤 → 事件三层树 + 右侧详情），正文、模型请求、Token、上下文与工具参数结果都在右侧查看；聊天区不再为管理端提供折叠态变体。管理端消息分页按时间正序（从早到晚），后端直接按 id 正序取页，前端不得再对页内结果排序。
 
 ## 5. 会话文件与工具面板
 
@@ -255,7 +283,7 @@ business/harness
 - 文件接口：`ChatFileController` 只保留 `/chat/file/upload|list|delete`；文件内容由 `business/chat/config/WorkspaceFileResourceConfig` 挂载 `/chat/file/{uuid}/{visitorId}/{path}`（`ResourceHttpRequestHandler` + 自定义 `PathResourceResolver`），Range / ETag / MIME / 缓存交给框架。
 - 挂载层职责：resolver 只拆 URL 段，工作区边界与真实文件校验调 `ChatFileService#resolve`，禁止自拼路径；文本类（html/css/js/json/xml 之外）统一 `text/plain`，HTML / SVG 追加 `CSP: sandbox`，所有响应带 `nosniff` 与 `ACAO: *`。
 - 前端地址：`chatApi.workspaceFileBase / workspaceFileUrl` 统一拼挂载地址；Markdown 只认固定前缀 `xxl-ai-desk-file://`，由 `utils/markdown.ts` 替换为挂载地址，覆盖 `image` / `link` 与原始 HTML 的 `src/href/poster/srcset`。
-- 交付约定：`ContentTool#WORKSPACE_FILE_PROMPT` 仅在 Agent 存在工具（内置工具 / 技能 / MCP）时注入，文案走 `i18n/message_{zh,en}.properties`（`chat_file_delivery_prompt`，`{0}` 为固定前缀）；模型不接触真实域名；文件卡片给预览（新标签打开）与下载（`download`）两个入口。
+- 交付约定：`ContentTool#fileDeliveryPrompt` 仅在 Agent 存在工具（内置工具 / 技能 / MCP）时注入，文案走 `i18n/message_{zh,en}.properties`（`chat_file_delivery_prompt`，`{0}` 为固定前缀）；模型不接触真实域名；文件卡片给预览（新标签打开）与下载（`download`）两个入口。
 - 路径式 URL 必须逐段编码（`chatApi.workspaceFileUrl` / Markdown 地址转换），整段 `encodeURIComponent` 会把 `/` 转成 `%2F` 被 Tomcat 拒绝。
 - 文件 Tab 文本预览走 `fetch` + `Range` 取前 10MB，不依赖后端文本 JSON 接口；不可预览类型（office 等）提示下载。
 - 工具面板位于会话页右侧：顶部栏横跨对话区与工具面板，左侧会话列表保持整页 100% 高度；面板默认 50% 宽，支持拖拽、双击间隔栏还原、放大 / 还原；文件树与右侧预览的间隔条双击还原默认 240px。
@@ -268,7 +296,7 @@ business/harness
 - `metrics_json`：`turns/steps/modelMs/toolMs/*Tokens/lastEventId`；`context_json`：`used/window/breakdown{systemTokens,toolTokens,messageTokens}`。
 - 面板展示三组：会话统计（轮次 / 步数 / 模型用时 / 工具调用用时 / TPS）、Token 用量（总量 / 未缓存输入 / 缓存读取 / 输出 / 缓存命中）、上下文已用（已用 / 窗口 / 系统提示词 / 工具定义 / 会话与输出）。
 - TPS = `outputTokens / (modelMs / 1000)`；缓存命中 = `cacheReadTokens / (inputTokens + cacheReadTokens + cacheWriteTokens)`。
-- 上下文窗口来自供应商模型 `context_window`；会话创建与每轮对话前写入，历史会话需回填；分项估算由 `SessionStateTool#applyContextBreakdown` 与 `applyModel` 维护（消息分项 = 已用 - 系统提示词 - 工具定义），已用取请求组成估算与供应商提示词 Token 的较大值。
+- 上下文窗口来自供应商模型 `context_window`；会话创建与每轮对话前写入，历史会话需回填；分项估算由 `SessionTool#applySessionContextBreakdown` 与 `applySessionModelEvent` 维护（消息分项 = 已用 - 系统提示词 - 工具定义），已用取请求组成估算与供应商提示词 Token 的较大值。
 - 观测 Tab 激活时 3s 轮询，切换 Tab / 关闭面板停止；无会话时显示「请选择会话」。
 
 ## 7. 供应商模型上下文窗口
@@ -662,8 +690,8 @@ if (role == ADMIN) {
 - [ ] 列表页模板五区 + script 四区齐全，`ref` 收敛为 `queryParams/table/formState`；`FORM_DEFAULTS` + `@closed` 重置；删除按名称/条数确认；枚举文案走 `enumTitle`。
 - [ ] 页面无硬编码中文（注释除外），`t('key')` 引用且 zh/en 文案已成对维护；通用词复用 `common.*`；语言默认 `zh` 并由后端基础配置同步。
 - [ ] 互动模块步骤展示由 `chat/types/step.ts` 定义模型、`chat/config/stepView.ts` 统一注册，组件不散落标题、图标与参数摘要。
-- [ ] 工具来源由后端 `tool_data.source` 显式提供（`builtin/mcp`），前端仅在旧数据缺失时兜底推断。
-- [ ] 最终正文只取 `message.content`；事件正文以 `processOnly` 过程片段展示，最后一条与最终正文同源时去重；无事件时兜底为回答步骤。
+- [ ] 工具来源由后端 `tool_data.source` 显式提供（`builtin/mcp/rag`），前端不做推断；知识库检索展示为 `ragSearch`，标题 / 分隔符 / 摘要由 `stepView.ts` 注册表提供，且步骤内固定排在模型事件之前。
+- [ ] 最终正文只取 `message.content`；事件正文按步骤模型（`final` 之外）作为过程展示，不再有 `MessagePart` / `processOnly` 中间层；无事件时兜底为回答步骤；成功空正文展示 `business.chat.emptyReply`。
 - [ ] `notice` / `retry` / `error` 统一为过程正文片段（不单独成行、不加图标），`retry` 警告色、`error` 红色；最终错误提示由 `message.error` 以带 `error` 标记的正文片段常驻。
 - [ ] 完成后过程默认折叠，思考 / 工具共用一个展开槽位；思考生成中吸底，用户上翻后暂停跟随。
 
@@ -675,23 +703,24 @@ if (role == ADMIN) {
 
 - [ ] 业务模块功能完备，含全部 CRUD 与对外操作入口（controller 齐全）。
 - [ ] 运行时实现统一落 `business/harness`，harness 无 controller、只被上层调用；业务侧未新增运行时子包或直接依赖 SDK；运行时接口 URL 不变。
+- [ ] 资源权限：`read-only` 不装配 `Write/Edit` 与 `Shell`，`workspace-write` 按 `tool_types` 装配，`full-access` 保持预留；系统指令按权限注入。
 - [ ] 会话状态实时落 `xxl_ai_session.status`；消息状态由 `xxl_ai_session_message.status` 表达；前端忙碌态由 `pending = status === 'running'` 派生，无并行发送/运行标记。
-- [ ] 执行过程落 `xxl_ai_session_event`（model/tool/notice/retry/error）；工具结束与模型步骤按 3s 节流回写快照；消息只存用户输入与助手最终输出。
+- [ ] 执行过程落 `xxl_ai_session_event`（model/tool/notice/retry/error）；`model.llm_data.response` 含思考 / 正文 / `toolCall` 块，`source=rag` 的检索事件按模型步骤归属且不作为轮次分界；工具结束与模型步骤按 3s 节流回写快照；消息只存用户输入与助手最终输出。
 - [ ] SSE 终态不丢失：终态写入分段容错并保证下发 `session/done`；前端生成中兜底对账，后端已终态时回读并断开残留流。
 - [ ] 生成失败展示可读原因：error 事件补充供应商 / 模型上下文，前端 error 始终可见，事件缺失时回退 `message.error`；未产生正文的异常统一重试，连续失败达到 5 次才终止；已产生正文的传输中断按 `truncated` 收敛。
 - [ ] 重试计数为单轮连续失败：成功即结束本轮并清零，下一轮重新计数；用户终止不计失败终态。
-- [ ] 终止链路完整：取消标记 → 中断生成线程 → 回收工具进程；无运行上下文时由 `settle` 收敛残留 running 消息。
+- [ ] 终止链路完整：取消标记 → 中断生成线程 → 回收工具进程 → 消息/会话置 `aborted` 并下发 `session/done`；本节点无在途生成时同样置消息状态并补发 `session/done`；其它节点由 5s 状态感知线程按 DB 状态同步终止。
 - [ ] 超时矩阵生效：模型请求建连 1min / 空闲读 5min / 整轮 10min、SSE 转发 180s、结果流 TTL 600s、生成超时结算 30min、任务回收 31min、前端续传 3 次 / 对账 5s。
 - [ ] 模型流尾部异常与真实失败区分：已到终止边界只记 `warn`，未完成才进入重试；失败步骤保留已收到的用量与耗时。
 - [ ] 步骤样式对齐 Desk：思考统一「推理思考」+ 跑马灯，工具成功态 `success`，Markdown 正文 14px/1.75、表格 13px。
 - [ ] 会话附件只存工作区相对路径；发送前服务端重校验；模型路径块与消息正文分离。
 - [ ] 文件内容只用挂载路由输出：resolver 调 `ChatFileService#resolve`，不自拼路径；文本类 `text/plain`，HTML / SVG 带 `CSP: sandbox`。
 - [ ] Markdown 只认固定前缀 `xxl-ai-desk-file://`（链接 / 图片 / 原始 HTML 属性），由前端替换为挂载地址；卡片给预览与下载两个入口。
-- [ ] `ContentTool#WORKSPACE_FILE_PROMPT` 使用固定前缀，不注入真实域名；路径式地址逐段编码。
+- [ ] `ContentTool#fileDeliveryPrompt` 使用固定前缀，不注入真实域名；路径式地址逐段编码。
 - [ ] 工具面板顶部栏横跨对话区，左侧会话列表整页高度；文件树默认展开、3s 刷新仅在文件 Tab 激活时运行。
 - [ ] 会话观测读取 `metrics/context`，展示 TPS、缓存命中与上下文分项；轮询仅观测 Tab 激活时运行。
 - [ ] 供应商模型 `context_window` 空值回退 1,000,000；模型类型 `0/2` 可用于会话，嵌入仍为 `1`。
-- [ ] 管理端会话明细按时间倒序分页，助手正文默认折叠为「查看正文」，摘要耗时来自消息 startedAt/endedAt。
+- [ ] 管理端会话明细使用会话轨迹（消息 → 步骤 → 事件），按时间正序（从早到晚）分页，模型请求 / Token / 上下文与工具明细可在右侧查看。
 
 ### 15.7 联调与交付
 
@@ -706,5 +735,9 @@ if (role == ADMIN) {
 - 枚举与文案：`xxl-ai-ui/src/composables/useEnumOption.ts`、`xxl-ai-ui/src/i18n/locales/{zh,en}.json`
 - 菜单 / 权限注册：`xxl-ai-api/.../framework/constant/enums/XxlRoleEnum.java`
 - 对话步骤 / 事件构建：`xxl-ai-ui/src/modules/business/chat/{types/step.ts,config/stepView.ts,composables/useToolView.ts,utils/turnSteps.ts,components/MessageTimeline.vue}`
+- 对话运行时拆分：`xxl-ai-api/.../harness/loop/{ChatTool,ChatTaskQueueTool,ChatSseMessageQueueTool,ChatEventCodec,ChatEventEnum}.java`
+- 知识库检索事件：`xxl-ai-api/.../harness/rag/{RagTool,RagTraceAdvisor}.java`、`xxl-ai-api/.../harness/content/ContentTool.java`、`xxl-ai-ui/.../business/chat/{config/stepView.ts,utils/turnSteps.ts}`
+- 对话页面状态：`xxl-ai-ui/src/modules/business/chat/composables/{useSessionReconcile,useSessionStatusRefresh,useMessageQueue,useChatDraft,useSessionTitle}.ts`
+- SKILL 压缩包解析：`xxl-ai-api/.../business/skill/service/impl/SkillArchiveParser.java`
 - 会话文件 / 工具面板：`xxl-ai-api/.../business/chat/{controller/ChatFileController,config/WorkspaceFileResourceConfig,service/ChatFileService,constant/ChatFileKindEnum}.java`、`xxl-ai-api/.../harness/content/ContentTool.java`、`xxl-ai-ui/src/modules/business/chat/{components/ChatFileCard.vue,components/toolPanel,composables/useChatAttachments.ts}`、`xxl-ai-ui/src/utils/{fileTypes,markdown}.ts`
-- 会话观测 / 上下文窗口：`xxl-ai-ui/src/modules/business/chat/components/toolPanel/SessionObservationPanel.vue`、`xxl-ai-api/.../harness/session/SessionStateTool.java`、`xxl-ai-api/.../business/supplier/{constant/SupplierModelConstant,enums/ModelTypeEnum}.java`
+- 会话观测 / 上下文窗口：`xxl-ai-ui/src/modules/business/chat/components/toolPanel/SessionObservationPanel.vue`、`xxl-ai-api/.../harness/session/SessionTool.java`、`xxl-ai-api/.../business/supplier/{constant/SupplierModelConstant,enums/ModelTypeEnum}.java`

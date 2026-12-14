@@ -1,9 +1,11 @@
 package com.xxl.ai.api.business.harness.content;
 
+import com.xxl.ai.api.business.agent.enums.ResourcePermissionEnum;
 import com.xxl.ai.api.business.agent.model.entity.Agent;
 import com.xxl.ai.api.business.harness.loop.TraceCollector;
 import com.xxl.ai.api.business.harness.memory.MemoryTool;
 import com.xxl.ai.api.business.harness.rag.RagTool;
+import com.xxl.ai.api.business.harness.tool.ToolCallListener;
 import com.xxl.ai.api.business.knowledge.mapper.KnowledgeBaseMapper;
 import com.xxl.ai.api.business.knowledge.model.entity.KnowledgeBase;
 import com.xxl.ai.api.business.session.constant.SessionConstant;
@@ -18,6 +20,7 @@ import com.xxl.tool.core.StringTool;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -65,20 +68,31 @@ public class ContentTool {
      * 装载历史消息（角色 / 内容平行列表）：仅取当前助手占位之前最近的 historyLimit 条
      */
     public History loadHistory(long sessionId, long msgId) {
+
         // 查询按 id 倒序取最近 N 条，此处按 id 升序排列还原为对话时间顺序
         List<SessionMessage> recentMsgs = sessionMessageMapper.listRecentBySessionId(sessionId, msgId, historyLimit);
         recentMsgs.sort(Comparator.comparingLong(SessionMessage::getId));
         List<String> roleList = new ArrayList<>();
         List<String> contentList = new ArrayList<>();
+
         for (SessionMessage historyMsg : recentMsgs) {
+
             // 跳过未完成的助手占位（如异常残留），避免把半截回复带入上下文
             if (SessionConstant.ROLE_ASSISTANT.equals(historyMsg.getRole())
                     && SessionMessageStatusEnum.RUNNING.getCode().equals(historyMsg.getStatus())) {
                 continue;
             }
+
+            // 助手终态无正文（模型空响应 / 只有思考）：补可读说明，避免空 assistant 消息进入上下文
+            String historyContent = buildUserContent(historyMsg.getContent(), SessionAttachmentAdaptor.parse(historyMsg.getAttachmentsJson()));
+            if (SessionConstant.ROLE_ASSISTANT.equals(historyMsg.getRole())
+                    && StringTool.isBlank(historyContent)) {
+                historyContent = I18nUtil.getString("chat_empty_reply");
+            }
+
+            // write data
             roleList.add(historyMsg.getRole());
-            contentList.add(buildUserContent(historyMsg.getContent(),
-                    SessionAttachmentAdaptor.parse(historyMsg.getAttachmentsJson())));
+            contentList.add(historyContent);
         }
         // 末尾为本次刚落库的当前提问，移除避免重复注入
         if (!roleList.isEmpty() && SessionConstant.ROLE_USER.equals(roleList.get(roleList.size() - 1))) {
@@ -89,7 +103,7 @@ public class ContentTool {
     }
 
     /**
-     * 系统指令：Agent 配置 + 长期记忆 + 工作区文件交付约束
+     * 系统指令：Agent 配置 + 长期记忆 + 资源权限 + 工作区文件交付约束
      *
      * 记忆注入失败（如查询异常）时降级为原始系统指令，保证对话主流程可用。
      */
@@ -98,7 +112,7 @@ public class ContentTool {
     }
 
     /**
-     * 系统指令装配（多智能体协同 + 意图澄清 + 动态变量 + 长期记忆 + 工作区文件交付约束）
+     * 系统指令装配（多智能体协同 + 意图澄清 + 动态变量 + 长期记忆 + 资源权限 + 工作区文件交付约束）
      */
     public String buildSystemPrompt(Agent agent,
                                     Session session,
@@ -120,9 +134,30 @@ public class ContentTool {
             }
         }
 
-        // 2、合并长期记忆与工作区文件交付约束
+        // 2、合并长期记忆、资源权限约束与工作区文件交付约束
         String merged = mergeMemoryPrompt(agent, session, systemPrompt, traceCollector);
-        return merged + fileDeliveryPrompt(agent);
+        return merged + resourcePermissionPrompt(agent) + fileDeliveryPrompt(agent);
+    }
+
+    /**
+     * 资源权限约束：仅在内置工具（文件 / 终端）开启时下发
+     */
+    private String resourcePermissionPrompt(Agent agent) {
+        if (!hasBuiltinTools(agent)) {
+            return "";
+        }
+        ResourcePermissionEnum permission = ResourcePermissionEnum.normalize(agent.getResourcePermission());
+        String key = permission == ResourcePermissionEnum.READ_ONLY
+                ? "chat_resource_permission_read_only"
+                : "chat_resource_permission_workspace_write";
+        return I18nUtil.getString(key);
+    }
+
+    /**
+     * 是否启用内置工具（文件 / 终端）
+     */
+    private boolean hasBuiltinTools(Agent agent) {
+        return agent != null && StringTool.isNotBlank(agent.getToolTypes());
     }
 
     /**
@@ -279,17 +314,28 @@ public class ContentTool {
 
     /**
      * RAG Advisor：按 Agent 绑定的知识库逐个装配（单库失败降级跳过，不影响其余知识库与对话主流程）
+     *
+     * @param agent Agent 实体：用于获取绑定的知识库列表
+     * @param listener 工具轨迹监听器（可空）：非空时知识库检索作为独立事件展示
+     *
+     * @return Advisors 装配结果：Advisor 列表与降级提示
      */
-    public Advisors buildAdvisors(Agent agent) {
-        List<Object> advisorList = new ArrayList<>();
+    public Advisors buildRagAdvisors(Agent agent, ToolCallListener listener) {
+        List<Advisor> advisorList = new ArrayList<>();
         List<String> degradeNotices = new ArrayList<>();
+
+        // 按 Agent 绑定的知识库逐个装配 RAG Advisor
         for (Long kbId : splitIds(agent.getKbIds())) {
+
+            // 加载知识库（不存在或不属于当前 Agent 空间时跳过）
             KnowledgeBase knowledgeBase = knowledgeBaseMapper.load(kbId);
             if (knowledgeBase == null || knowledgeBase.getSpaceId() != agent.getSpaceId()) {
                 continue;
             }
+
+            // 构建 RAG Advisor
             try {
-                Object advisor = ragTool.buildAdvisor(knowledgeBase);
+                Advisor advisor = ragTool.buildRagAdvisor(knowledgeBase, listener);
                 if (advisor != null) {
                     advisorList.add(advisor);
                 }
@@ -332,7 +378,7 @@ public class ContentTool {
     /**
      * RAG 装配结果：Advisor 列表与降级提示
      */
-    public record Advisors(List<Object> advisors, List<String> notices) {
+    public record Advisors(List<Advisor> advisors, List<String> notices) {
     }
 
     /**

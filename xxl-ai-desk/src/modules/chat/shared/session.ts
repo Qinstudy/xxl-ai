@@ -47,7 +47,8 @@ export type {
   SessionCollaborationMode,
   SessionRunMode,
   SessionStatus,
-  SessionTriggerType
+  SessionTriggerType,
+  TurnToolEventInput
 } from '@modules/harness/shared'
 
 /* 用户消息附件由 common/shared 统一提供，这里保持本域出口 */
@@ -113,6 +114,10 @@ export interface StoredMessage {
   attachments: WorkspaceFile[]
   /* 错误信息 */
   error: string
+  /* 轮次开始时间（ISO） */
+  startedAt: string
+  /* 轮次结束时间（ISO，运行中为空串） */
+  endedAt: string
   /* 创建时间（ISO） */
   addTime: string
   /* 更新时间（ISO） */
@@ -154,7 +159,7 @@ export interface SessionMessagePageQuery {
   pageSize: number
 }
 
-/* 会话消息分页结果：消息按时间倒序，事件随本页消息返回 */
+/* 会话消息分页结果：消息按 ID 正序，事件随本页消息返回 */
 export interface SessionMessagePage {
   messages: StoredMessage[]
   events: StoredMessageEvent[]

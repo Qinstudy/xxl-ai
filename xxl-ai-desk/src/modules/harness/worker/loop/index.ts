@@ -172,7 +172,8 @@ export async function runPrompt(
   text: string,
   sink: (event: HostEvent) => void,
   sessionId = 0,
-  language: AppLanguage = 'zh'
+  language: AppLanguage = 'zh',
+  knowledgeContext = ''
 ): Promise<RuntimeMessage[]> {
   const tr = (key: string, params?: Array<string | number>): string =>
     translate(language, key, params)
@@ -264,14 +265,18 @@ export async function runPrompt(
     while (true) {
       if (sessionId && isSessionAborted(sessionId)) {
         appendAbortNote(agent, start, tr('runtime.abortNote'))
-        sink({ type: 'notice', message: tr('runtime.abortNote') })
+        sink({ type: 'notice', message: tr('runtime.abortNote'), status: 'aborted' })
         sink({ type: 'done' })
         return takeNew()
       }
 
       let thrown: unknown = null
       const continuePrompt = !first
-      const promptText = first ? text : tr('runtime.continuePrompt')
+      const promptText = first
+        ? knowledgeContext
+          ? `${knowledgeContext}\n\n${text}`
+          : text
+        : tr('runtime.continuePrompt')
       const beforeCount = (agent.state.messages as RuntimeMessage[]).length
       first = false
       try {
@@ -292,7 +297,7 @@ export async function runPrompt(
        */
       if (thrown && sessionId && isSessionAborted(sessionId)) {
         appendAbortNote(agent, start, tr('runtime.abortNote'))
-        sink({ type: 'notice', message: tr('runtime.abortNote') })
+        sink({ type: 'notice', message: tr('runtime.abortNote'), status: 'aborted' })
         sink({ type: 'done' })
         return takeNew()
       }
@@ -309,7 +314,7 @@ export async function runPrompt(
       /* 用户终止：写入终止备注后结束 */
       if (reason === 'aborted') {
         appendAbortNote(agent, start, tr('runtime.abortNote'))
-        sink({ type: 'notice', message: tr('runtime.abortNote') })
+        sink({ type: 'notice', message: tr('runtime.abortNote'), status: 'aborted' })
         sink({ type: 'done' })
         return takeNew()
       }

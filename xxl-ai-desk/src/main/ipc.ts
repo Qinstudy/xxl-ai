@@ -14,6 +14,7 @@ import { registerAgentIpc } from '@modules/plugin/agent/main/ipc'
 import { registerProviderIpc } from '@modules/settings/provider/main/ipc'
 import { registerProjectIpc } from '@modules/plugin/project/main/ipc'
 import { registerMemoryIpc } from '@modules/plugin/memory/main/ipc'
+import { registerKnowledgeIpc } from '@modules/plugin/knowledge/main/ipc'
 import { registerChatIpc } from '@modules/chat/main/ipc'
 import { registerGitIpc } from '@modules/toolPanel/git/main/ipc'
 import { registerTerminalIpc } from '@modules/toolPanel/terminal/main/ipc'
@@ -24,6 +25,7 @@ import { registerMcpIpc } from '@modules/plugin/mcp/main/ipc'
 import { registerSkillIpc } from '@modules/plugin/skill/main/ipc'
 import { registerObservationIpc } from '@modules/toolPanel/observation/main/ipc'
 import { registerScheduleIpc } from '@modules/schedule/main/ipc'
+import { registerBotIpc } from '@modules/bot/main/ipc'
 import { countSessionsByAgents } from '@modules/chat/main'
 import { configureHarnessRuntime } from './harnessWiring'
 
@@ -40,6 +42,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   registerProviderIpc(ipc)
   registerProjectIpc(ipc)
   registerMemoryIpc(ipc)
+  registerKnowledgeIpc(ipc)
   registerChatIpc(ipc)
   registerGitIpc(ipc)
   registerTerminalIpc(ipc)
@@ -50,4 +53,5 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   registerSkillIpc(ipc)
   registerObservationIpc(ipc)
   registerScheduleIpc(ipc)
+  registerBotIpc(ipc)
 }

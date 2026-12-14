@@ -12,6 +12,8 @@ import log from 'electron-log/main'
 import { translate } from '@modules/common/shared/i18n'
 import type { ContextBreakdown } from '@modules/common/shared/model'
 import type { WorkspaceFile } from '@modules/common/shared/fileTypes'
+import { KNOWLEDGE_HIT_TEXT_MAX } from '@modules/plugin/knowledge/shared'
+import type { KnowledgeDegrade, KnowledgeHit } from '@modules/plugin/knowledge/shared'
 import type { SessionStatus } from '../../shared/session'
 import type { HarnessEventPayload, HostEvent, RunAgentInput } from '../../shared/protocol'
 import type { HarnessProviderConfig } from '../../shared/ports'
@@ -62,6 +64,102 @@ function describeError(
 /* 发送事件到渲染层 */
 function emit(payload: HarnessEventPayload): void {
   harnessDeps().events.event(payload)
+}
+
+/* 知识库事件 / 上下文中的单段文本截断 */
+function clipKnowledgeText(value: string): string {
+  return value.length > KNOWLEDGE_HIT_TEXT_MAX ? `${value.slice(0, KNOWLEDGE_HIT_TEXT_MAX)}…` : value
+}
+
+/* 知识库事件结果：命中数量 + 片段摘要 */
+function knowledgeEventResult(language: string, hits: KnowledgeHit[]): string {
+  if (hits.length === 0) {
+    return translate(language, 'harness.knowledgeEmpty')
+  }
+  const lines = hits.map((hit, index) => `[${index + 1}] ${clipKnowledgeText(hit.text)}`)
+  return `${translate(language, 'harness.knowledgeHit', [String(hits.length)])}\n${lines.join('\n')}`
+}
+
+/* 知识库上下文：标注来源库与文档，交由运行时拼到本轮提问前 */
+function knowledgeContextText(language: string, hits: KnowledgeHit[]): string {
+  if (hits.length === 0) {
+    return ''
+  }
+  const body = hits
+    .map(
+      (hit, index) =>
+        `[${index + 1}] ${hit.baseName} / ${hit.docName}\n${clipKnowledgeText(hit.text)}`
+    )
+    .join('\n\n')
+  return translate(language, 'harness.knowledgeInject', [body])
+}
+
+/*
+ * 知识库检索：Agent 绑定的库在本轮提问前自动检索。
+ * 命中片段作为本轮提问上下文，检索过程写入工具事件；单库失败只降级提示，不阻断对话。
+ */
+async function retrieveTurnKnowledge(
+  sessionId: number,
+  turnId: number,
+  kbIds: number[],
+  text: string,
+  language: string,
+  emitEvent: (event: HostEvent) => void
+): Promise<string> {
+  const { data, store } = harnessDeps()
+  const toolCallId = `knowledge-${turnId}`
+  const searchStartedAt = Date.now()
+  emitEvent({
+    type: 'tool_start',
+    toolCallId,
+    toolName: 'search_knowledge',
+    toolSource: 'rag',
+    args: { query: text }
+  })
+  let hits: KnowledgeHit[] = []
+  const degraded: KnowledgeDegrade[] = []
+  try {
+    const retrieval = await data.retrieveKnowledge(kbIds, text)
+    hits = retrieval.hits
+    degraded.push(...retrieval.degraded)
+  } catch (error) {
+    degraded.push({ baseName: '', message: (error as Error).message })
+  }
+  for (const item of degraded) {
+    emitEvent({
+      type: 'notice',
+      message: translate(language, 'harness.knowledgeDegrade', [
+        item.baseName || translate(language, 'knowledge.name'),
+        item.message
+      ])
+    })
+  }
+  const durationMs = Date.now() - searchStartedAt
+  const searchFailed = degraded.length > 0 && hits.length === 0
+  const result = knowledgeEventResult(language, hits)
+  const details = { hits, degraded }
+  /* 检索先于首个模型请求：工具事件附着到首个步骤，事件流与落库保持同一份结果 */
+  store.appendTurnToolEvent(sessionId, turnId, {
+    toolCallId,
+    toolName: 'search_knowledge',
+    toolSource: 'rag',
+    args: { query: text },
+    result,
+    details,
+    isError: searchFailed,
+    durationMs,
+    stepNo: 1
+  })
+  emitEvent({
+    type: 'tool_end',
+    toolCallId,
+    toolName: 'search_knowledge',
+    isError: searchFailed,
+    result,
+    details,
+    durationMs
+  })
+  return knowledgeContextText(language, hits)
 }
 
 /* 失败轮次补齐错误提示：用户提问在发送时已落库，这里只向本轮追加助手提示 */
@@ -263,7 +361,13 @@ export async function runTurn(
     }
     /* 运行提示 / 重试提示落库：会话观测按步骤展示，不单独计步 */
     if ((event.type === 'notice' || event.type === 'retry') && turnId) {
-      store.appendTurnNotice(sessionId, turnId, event.message, event.type)
+      store.appendTurnNotice(
+        sessionId,
+        turnId,
+        event.message,
+        event.type,
+        event.type === 'notice' ? (event.status ?? 'success') : 'success'
+      )
     }
     /* 用户已终止：错误事件转成正常结束，避免弹出「调用失败」 */
     if (event.type === 'error' && abortRequested.has(sessionId)) {
@@ -347,6 +451,12 @@ export async function runTurn(
       return
     }
 
+    /* 知识库检索：Agent 绑定的库在本轮提问前自动检索，命中片段随提问上下文下发 */
+    const knowledgeContext =
+      agent.kbIds.length > 0
+        ? await retrieveTurnKnowledge(sessionId, turnId, agent.kbIds, text, language, emitEvent)
+        : ''
+
     /* 技能 / MCP 清单：只取当前 Agent 选中的资源，摘要随系统提示下发，正文由 read_skill 按需读取 */
     const skills = resolveSkills(data.listSkills(), agent.skillIds)
     const mcpServers = data.listMcpServers().filter((item) => agent.mcpIds.includes(item.id))
@@ -366,10 +476,9 @@ export async function runTurn(
       tools: agent.tools
     })
     /* 历史消息不携带 system 提示：系统指令始终取当前设置，保证旧对话也随设置变更生效 */
-    /* 模型上下文与完整历史分离：无摘要时取最近窗口，有摘要时取上次摘要后的全部增量 */
-    const historyRows = summary.summary
-      ? store.listHistoryMessagesAfter(sessionId, summary.lastMessageId)
-      : store.listHistoryMessages(sessionId)
+    /* 模型上下文与完整历史分离：历史只取本轮开始前的消息，当前提问由 prompt 单独下发，避免重复 */
+    const historyAfterId = Math.max(summary.lastMessageId, turnId)
+    const historyRows = store.listHistoryMessagesAfter(sessionId, historyAfterId)
     const history = buildHistory(historyRows, language, Boolean(summary.summary))
 
     /*
@@ -417,6 +526,8 @@ export async function runTurn(
       skillsDir: data.getSkillsDir(),
       /* 内置工具：由 Agent 配置决定下发的工具域 */
       tools: agent.tools,
+      /* 知识库检索上下文：运行时拼到本轮提问前，不进入系统提示词 */
+      knowledgeContext,
       text
     }
     /*

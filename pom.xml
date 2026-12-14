@@ -4,7 +4,7 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>com.xuxueli</groupId>
 	<artifactId>xxl-ai</artifactId>
-	<version>1.9.1-SNAPSHOT</version>
+	<version>2.0.1-SNAPSHOT</version>
 	<packaging>pom</packaging>
 
 	<name>${project.artifactId}</name>
@@ -45,10 +45,12 @@
 		<ip2region.version>3.3.8</ip2region.version>
 		<!-- spring-ai -->
 		<spring-ai.version>2.1.0</spring-ai.version>
-		<!-- milvus -->
-		<milvus.version>3.0.14</milvus.version>
 		<!-- mcp sdk -->
-		<mcp-sdk.version>2.2.0</mcp-sdk.version>
+		<mcp-sdk.version>2.2.1</mcp-sdk.version>
+		<!-- milvus -->
+		<milvus.version>3.0.15</milvus.version>
+		<!-- jsoup（Tika 4 HTML 解析要求 1.23.1，覆盖 flexmark 传递的旧版本） -->
+		<jsoup.version>1.24.1</jsoup.version>
 
 	</properties>
 
@@ -119,6 +121,17 @@
 				<artifactId>spring-ai-milvus-store</artifactId>
 				<version>${spring-ai.version}</version>
 			</dependency>
+			<!-- spring-ai：Tika 文档解析（Word/PDF/PPT/TXT/MD 文本提取） -->
+			<dependency>
+				<groupId>org.springframework.ai</groupId>
+				<artifactId>spring-ai-tika-document-reader</artifactId>
+				<version>${spring-ai.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.springframework.ai</groupId>
+				<artifactId>spring-ai-redis-store</artifactId>
+				<version>${spring-ai.version}</version>
+			</dependency>
 			<!-- spring-ai-agent-utils：技能/工具（SKILL.md） -->
 			<dependency>
 				<groupId>org.springaicommunity</groupId>
@@ -136,6 +149,12 @@
 				<groupId>io.milvus</groupId>
 				<artifactId>milvus-sdk-java</artifactId>
 				<version>${milvus.version}</version>
+			</dependency>
+			<!-- jsoup（Tika 4 HTML 解析要求 1.23.1） -->
+			<dependency>
+				<groupId>org.jsoup</groupId>
+				<artifactId>jsoup</artifactId>
+				<version>${jsoup.version}</version>
 			</dependency>
 			<!-- mcp：官方 Java MCP SDK（stdio/http/sse 客户端、工具调用） -->
 			<dependency>

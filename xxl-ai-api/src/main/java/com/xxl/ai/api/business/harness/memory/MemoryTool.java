@@ -120,9 +120,19 @@ public class MemoryTool {
         String userPrompt = buildUserPrompt(oldMemory, newMsgs);
 
         // 单轮流式对话聚合为完整文本（不注入工具/Advisor，不对外回调）
-        LlmChatTool.ChatText chatText = llmChatTool.chat(runtime, systemPrompt, new ArrayList<>(), new ArrayList<>(),
-                userPrompt, new ArrayList<>(), null, "xxl-ai-session-memory-" + agent.getId(), null, null, null, null);
-        String content = chatText == null ? null : chatText.getContent();
+        LlmChatTool.ChatText chatText = llmChatTool.chat(runtime,
+                systemPrompt,
+                new ArrayList<>(),
+                new ArrayList<>(),
+                userPrompt,
+                java.util.Collections.emptyList(),
+                java.util.Collections.emptyList(),
+                "xxl-ai-session-memory-" + agent.getId(),
+                null,
+                null,
+                null,
+                null);
+        String content = chatText == null ? null : chatText.content();
         return limitLength(normalizeMarkdown(content), limit);
     }
 

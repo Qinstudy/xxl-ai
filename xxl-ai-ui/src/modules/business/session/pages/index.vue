@@ -77,7 +77,7 @@
     </div>
 
     <!-- 对话明细抽屉 -->
-    <el-drawer v-model="drawer.visible" class="session-detail-drawer" :title="t('business.session.detail')" size="820px" append-to-body>
+    <el-drawer v-model="drawer.visible" class="session-detail-drawer" :title="t('business.session.detail')" size="960px" append-to-body>
       <div class="session-detail" v-loading="drawer.loading">
         <!-- 元信息卡片：标题 + 访客/时间标签 -->
         <div class="session-detail-meta">
@@ -86,6 +86,10 @@
               ><el-icon><ChatLineSquare /></el-icon
             ></span>
             <span class="meta-title" :title="drawer.session.title">{{ drawer.session.title }}</span>
+            <el-radio-group v-model="viewMode" size="small" class="meta-mode-switch">
+              <el-radio-button value="trace">{{ t('business.session.viewModeTrace') }}</el-radio-button>
+              <el-radio-button value="detail">{{ t('business.session.viewModeDetail') }}</el-radio-button>
+            </el-radio-group>
           </div>
           <div class="meta-chips">
             <span class="meta-chip">
@@ -101,8 +105,13 @@
           </div>
         </div>
 
-        <div class="session-detail-msgs">
-          <div v-for="(msg, index) in drawer.messages" :key="msg.id" class="detail-msg" :class="msg.role">
+        <!-- 会话轨迹：消息 → 步骤 → 事件，与聊天过程共用步骤模型 -->
+        <div v-if="viewMode === 'trace'" class="session-detail-trace">
+          <SessionTrace :messages="drawer.messages" :file-link-base="traceFileLinkBase" />
+        </div>
+        <!-- 消息明细与交付产物视图：支持 RAG 引用、工具证据胶囊、交互澄清卡、产物预览及 Trace 抽屉 -->
+        <div v-else class="session-detail-msgs">
+          <div v-for="(msg, index) in drawer.messageItems" :key="msg.id" class="detail-msg" :class="msg.role">
             <div class="detail-msg-role">{{ msg.role === 'user' ? t('business.chat.roleUser') : t('business.chat.roleAssistant') }}</div>
             <div class="detail-msg-bubble">
               <!-- 1、RAG 知识库引用折叠卡片 -->
@@ -159,7 +168,7 @@
               </div>
 
               <!-- 3、助手：执行过程（思考 / 工具 / 正文 / 提示）；用户：纯文本 -->
-              <MessageTimeline v-if="msg.role === 'assistant'" :message="msg" collapsible-answer />
+              <MessageTimeline v-if="msg.role === 'assistant'" :message="msg" :file-link-base="traceFileLinkBase" />
               <span v-else class="detail-msg-content">{{ msg.content }}</span>
               <!-- 3.2、对话意图澄清交互卡片（后台历史只读展示，[FEAT-016] HITL P0） -->
               <ChatInteractionCard
@@ -196,7 +205,7 @@
               </div>
             </div>
           </div>
-          <el-empty v-if="!drawer.loading && drawer.messages.length === 0" :description="t('common.emptyData')" :image-size="60" />
+          <el-empty v-if="!drawer.loading && drawer.messageItems.length === 0" :description="t('common.emptyData')" :image-size="60" />
         </div>
       </div>
       <template #footer>
@@ -231,25 +240,31 @@
 
 <script setup lang="ts">
 defineOptions({ name: 'Session' })
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { t } from '@/i18n'
 import { Pagination } from '@/components'
 import { downloadSessionArtifact, previewSessionArtifact, sessionApi } from '../api'
+import { chatApi } from '@/modules/business/chat/api'
 import { useArtifactActions } from '@/modules/business/chat/composables/useArtifactActions'
 import ArtifactCards from '@/modules/business/chat/components/ArtifactCards.vue'
 import ArtifactPreviewDialog from '@/modules/business/chat/components/ArtifactPreviewDialog.vue'
 import ChatInteractionCard from '@/modules/business/chat/components/ChatInteractionCard.vue'
 import { useAgentOptions } from '@/modules/business/agent/composables/useAgentOptions'
+import SessionTrace from '@/modules/business/chat/components/SessionTrace.vue'
 import TraceInspectorDrawer from '@/modules/business/chat/components/TraceInspectorDrawer.vue'
 import MessageTimeline from '@/modules/business/chat/components/MessageTimeline.vue'
-import { buildMessageView } from '@/modules/business/chat/utils/turnSteps'
+import { buildMessageSteps } from '@/modules/business/chat/utils/turnSteps'
+import { parseTimeValue } from '@/modules/business/chat/utils/time'
 import { parseSessionMsgExt, type SessionDTO, type SessionMessage, type SessionMsgExt, type SessionQuery, type SubTaskTraceItem } from '../types'
 import type { ChatMessage } from '@/modules/business/chat/types'
 import type { FormInstance } from 'element-plus'
 import type { TableState } from '@/types'
 
 const route = useRoute()
+
+/** 抽屉详情视图切换：步骤轨迹 / 消息明细与产物 */
+const viewMode = ref<'trace' | 'detail'>('trace')
 
 /** 对话消息（兼容 MessageTimeline 与全链路可观测扩展字段） */
 interface SessionMsgItem extends ChatMessage {
@@ -258,19 +273,9 @@ interface SessionMsgItem extends ChatMessage {
   extData?: SessionMsgExt
 }
 
-/** 解析时间文本为毫秒：兼容 yyyy-MM-dd HH:mm:ss 与 ISO */
-function parseTimestamp(value?: string): number | undefined {
-  if (!value) return undefined
-  const direct = new Date(value).getTime()
-  if (!Number.isNaN(direct)) return direct
-  const fallback = new Date(value.replace(/-/g, '/').replace('T', ' ').replace(/\.\d+/, '')).getTime()
-  return Number.isNaN(fallback) ? undefined : fallback
-}
-
-/** 会话消息 → 渲染消息（事件按发生顺序重建执行过程，同时解析 extJson 全链路数据） */
+/** 会话消息 → 渲染消息（按步骤模型重建执行过程，同时解析 extJson 全链路数据） */
 function toChatMessage(msg: SessionMessage): SessionMsgItem {
   const running = msg.status === 'running'
-  const view = buildMessageView(msg, msg.events)
   return {
     id: msg.id,
     sessionId: msg.sessionId,
@@ -278,21 +283,19 @@ function toChatMessage(msg: SessionMessage): SessionMsgItem {
     role: msg.role,
     status: msg.status,
     content: msg.content,
+    attachments: msg.attachments ?? [],
     error: msg.error,
-    parts: view.parts,
-    steps: view.steps,
+    steps: buildMessageSteps(msg, msg.events),
     addTime: msg.addTime,
     updateTime: msg.updateTime,
     pending: running,
-    failed: msg.status === 'error' || msg.status === 'truncated',
-    startedAt: parseTimestamp(msg.startedAt ?? msg.addTime),
-    endedAt: running ? undefined : parseTimestamp(msg.endedAt ?? msg.updateTime),
+    startedAt: parseTimeValue(msg.startedAt ?? msg.addTime),
+    endedAt: running ? undefined : parseTimeValue(msg.endedAt ?? msg.updateTime),
     extJson: msg.extJson,
     showReferences: false,
     extData: parseSessionMsgExt(msg.extJson)
   }
 }
-
 // ---------------------- 响应式数据 ----------------------
 
 const queryRef = ref<FormInstance>() /* 搜索栏表单 */
@@ -313,15 +316,23 @@ const { agentOptions, loadAgentOptions } = useAgentOptions()
 
 const table = ref<TableState<SessionDTO>>({ list: [], total: 0, loading: true, showSearch: true, ids: [] })
 
+/** 工作区文件地址前缀：会话明细中的文件卡片与聊天区共用同一挂载地址 */
+const traceFileLinkBase = computed(() => {
+  const { agentUuid, visitorId } = drawer.value.session
+  if (!agentUuid || !visitorId) return ''
+  return chatApi.workspaceFileBase(agentUuid, visitorId)
+})
+
 const drawer = ref<{
   visible: boolean
   loading: boolean
   session: Partial<SessionDTO>
-  messages: SessionMsgItem[]
+  messages: SessionMessage[]
+  messageItems: SessionMsgItem[]
   total: number
   pageNum: number
   pageSize: number
-}>({ visible: false, loading: false, session: {}, messages: [], total: 0, pageNum: 1, pageSize: 10 })
+}>({ visible: false, loading: false, session: {}, messages: [], messageItems: [], total: 0, pageNum: 1, pageSize: 10 })
 
 /** 交付物产物在线预览与下载操作（[FEAT-005]） */
 const {
@@ -379,6 +390,7 @@ function resetQuery() {
 function openDetail(row: SessionDTO) {
   drawer.value.session = row
   drawer.value.messages = []
+  drawer.value.messageItems = []
   drawer.value.total = 0
   drawer.value.pageNum = 1
   drawer.value.visible = true
@@ -386,7 +398,7 @@ function openDetail(row: SessionDTO) {
   loadMessages()
 }
 
-/** 加载当前分页的对话消息（页面内按时间正序） */
+/** 加载当前分页的对话消息（按时间正序，从早到晚） */
 function loadMessages() {
   if (drawer.value.session.id == null) return
   drawer.value.loading = true
@@ -398,7 +410,8 @@ function loadMessages() {
       pageSize: drawer.value.pageSize
     })
     .then((response) => {
-      drawer.value.messages = response.data.data.map(toChatMessage)
+      drawer.value.messages = response.data.data
+      drawer.value.messageItems = response.data.data.map(toChatMessage)
       drawer.value.total = response.data.total
     })
     .finally(() => {
@@ -408,7 +421,7 @@ function loadMessages() {
 
 /** 展开/收起 RAG 引用来源 */
 function toggleReferences(index: number) {
-  const msg = drawer.value.messages[index]
+  const msg = drawer.value.messageItems[index]
   if (msg) msg.showReferences = !msg.showReferences
 }
 
@@ -540,31 +553,45 @@ getList()
   word-break: break-all;
 }
 
-/* 对话明细：消息列表 */
-.detail-msg {
-  margin-bottom: 16px;
+/* 会话轨迹：占满抽屉正文剩余高度 */
+.session-detail {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
 }
 
-.detail-msg-role {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--el-text-color-secondary);
-  margin-bottom: 6px;
+/* 窄屏（手机）允许横向拖动查看完整轨迹：底部常驻横向滚动条 */
+.session-detail-trace {
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 6px;
 }
 
-.detail-msg-bubble {
-  padding: 10px 14px;
-  border-radius: 8px;
-  font-size: 14px;
-  line-height: 1.7;
-  word-break: break-word;
-  background: var(--el-fill-color-light);
-  color: var(--el-text-color-primary);
+.session-detail-trace::-webkit-scrollbar {
+  height: 8px;
 }
 
-.detail-msg.assistant .detail-msg-bubble {
-  background: #fff;
-  border: 1px solid var(--el-border-color-light);
+.session-detail-trace::-webkit-scrollbar-thumb {
+  background: var(--el-border-color);
+  border-radius: 4px;
+}
+
+.meta-mode-switch {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.session-detail-msgs {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 4px;
 }
 
 .detail-msg.user .detail-msg-bubble {
@@ -742,6 +769,11 @@ getList()
 .pill-ms {
   font-size: 11px;
   opacity: 0.85;
+}
+
+/* 抽屉固定宽度在手机端不超出视口 */
+:global(.session-detail-drawer) {
+  max-width: 100vw;
 }
 
 </style>

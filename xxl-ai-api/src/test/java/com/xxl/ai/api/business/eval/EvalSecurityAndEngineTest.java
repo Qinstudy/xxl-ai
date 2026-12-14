@@ -333,10 +333,10 @@ public class EvalSecurityAndEngineTest {
                     String sid = invocation.getArgument(7);
                     if (sid.startsWith("eval-rag-")) {
                         tc.addTokenUsage(20, 30, 50);
-                        return new LlmChatTool.ChatText("XXL-AI 是企业级 AI 应用开发平台。", "");
+                        return new LlmChatTool.ChatText("XXL-AI 是企业级 AI 应用开发平台。", "", false, null, 0);
                     }
                     tc.addTokenUsage(40, 10, 50);
-                    return new LlmChatTool.ChatText("{\"score\": 0.9, \"reason\": \"准确\"}", "");
+                    return new LlmChatTool.ChatText("{\"score\": 0.9, \"reason\": \"准确\"}", "", false, null, 0);
                 });
 
         EvalEngineTool.CaseResult fullRagRes = realEvalEngineTool.runRagCase(1L, List.of(1L), evalCase, judgeRuntime, judgeRuntime);

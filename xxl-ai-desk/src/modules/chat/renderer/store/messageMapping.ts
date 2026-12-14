@@ -45,7 +45,9 @@ export function appendPart(message: UiMessage, part: MessagePart): void {
         last.type !== 'text' ||
         part.type !== 'text' ||
         Boolean(last.retry) === Boolean(part.retry)
-      if (sameError && sameScope && sameRetry) {
+      /* 重试提示是独立事件：逐条成段展示，不能与上一条拼接成一行 */
+      const retryPart = part.type === 'text' && part.retry
+      if (sameError && sameScope && sameRetry && !retryPart) {
         last.text += part.text
         return
       }
@@ -112,8 +114,8 @@ function mapAssistant(record: StoredMessage, events: StoredMessageEvent[]): UiMe
     parts: [],
     attachments: [],
     addTime: record.addTime,
-    startedAt: toTimestamp(record.addTime),
-    endedAt: running ? undefined : toTimestamp(record.updateTime),
+    startedAt: toTimestamp(record.startedAt),
+    endedAt: running ? undefined : toTimestamp(record.endedAt),
     status: running ? '' : (record.status as MessageStatus | ''),
     pending: running
   }
@@ -134,23 +136,26 @@ function mapAssistant(record: StoredMessage, events: StoredMessageEvent[]): UiMe
       /* 事件正文属于执行过程：展开时展示，最终正文只取 record.content */
       if (item.kind === 'answer') {
         if (!item.result) continue
-        if (
-          item.id === lastAnswerId &&
-          record.content &&
-          record.status !== 'error' &&
-          record.status !== 'aborted'
-        ) {
+        /*
+         * 最后一个模型步骤正文即最终正文（record.content 已包含失败 / 中断时追加的备注），
+         * 过程区不再重复展示，避免终态错误提示同时出现在过程与正文。
+         */
+        if (item.id === lastAnswerId && record.content) {
           continue
         }
         appendPart(message, { type: 'text', text: item.result, processOnly: true })
         continue
       }
       if (item.kind === 'notice' || item.kind === 'retry' || item.kind === 'error') {
+        /* 错误是消息终态，正文由 record.content / record.error 展示；中止提示同样归入正文 */
+        if (item.kind === 'error' || (item.kind === 'notice' && item.status === 'aborted')) {
+          continue
+        }
         if (item.result) {
           appendPart(message, {
             type: 'text',
             text: item.result,
-            error: item.kind === 'error',
+            error: item.status === 'error',
             retry: item.kind === 'retry',
             processOnly: true
           })
@@ -169,6 +174,12 @@ function mapAssistant(record: StoredMessage, events: StoredMessageEvent[]): UiMe
       text: record.content,
       error: record.status === 'error' || record.status === 'truncated'
     })
+  } else if (
+    record.error &&
+    (record.status === 'error' || record.status === 'truncated')
+  ) {
+    /* 失败但无最终正文：直接把错误信息作为终态正文，避免只剩无内容提示 */
+    appendPart(message, { type: 'text', text: record.error, error: true })
   }
   refreshContent(message)
   if (record.status === 'error' || record.status === 'truncated') {

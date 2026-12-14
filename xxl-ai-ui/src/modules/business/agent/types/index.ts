@@ -46,6 +46,8 @@ export interface Agent {
   topP?: number
   /** 单次生成最大Token数，空表示默认 */
   maxTokens?: number
+  /** 资源权限：0-仅可查看、1-工作区内修改（2-完全权限预留，暂未开放） */
+  resourcePermission?: number
   /** 发布状态：0-未发布、1-已发布 */
   publishStatus?: number
   /** 访问 UUID（发布后生成） */
@@ -89,4 +91,5 @@ export type AgentForm = Pick<
   | 'temperature'
   | 'topP'
   | 'maxTokens'
+  | 'resourcePermission'
 >

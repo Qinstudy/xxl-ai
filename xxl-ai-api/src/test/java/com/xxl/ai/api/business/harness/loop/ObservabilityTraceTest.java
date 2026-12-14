@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.xxl.ai.api.business.harness.model.LlmChatTool;
 import com.xxl.ai.api.business.harness.model.LlmModelFactory;
 import com.xxl.ai.api.business.harness.rag.RagTool;
+import com.xxl.ai.api.business.harness.rag.impl.MilvusRagTool;
 import com.xxl.ai.api.business.harness.tool.ObservableToolCallback;
 import com.xxl.ai.api.business.supplier.model.SupplierRuntime;
 import org.junit.jupiter.api.Assertions;
@@ -226,7 +227,7 @@ public class ObservabilityTraceTest {
         List<TraceCollector.RagReference> refs = List.of(ref1, ref2);
         collector.addReferences(refs);
 
-        RagTool ragTool = new RagTool();
+        RagTool ragTool = new MilvusRagTool();
         String mergedPrompt = ragTool.injectContextPrompt("你是《三体》知识问答助手。", refs);
 
         Assertions.assertTrue(mergedPrompt.contains("## 知识库检索参考资料（RAG Context）"));

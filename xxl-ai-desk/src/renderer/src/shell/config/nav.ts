@@ -4,7 +4,7 @@
 */
 
 /* 一级板块标识 */
-export type SectionKey = 'home' | 'schedule' | 'plugin' | 'apps' | 'settings'
+export type SectionKey = 'home' | 'bot' | 'schedule' | 'plugin' | 'apps' | 'settings'
 
 /* 子菜单项公共字段 */
 interface NavItemBase {
@@ -31,6 +31,16 @@ export interface NavSection {
 
 /* 应用中心 / 扩展中心 / 系统设置 三个板块的子菜单 */
 export const NAV_SECTIONS: Record<Exclude<SectionKey, 'home'>, NavSection> = {
+  bot: {
+    key: 'bot',
+    titleKey: 'bot.title',
+    entryPath: '/bot/chat',
+    items: [
+      { key: 'chat', labelKey: 'bot.nav.chat', icon: 'User', path: '/bot/chat' },
+      { key: 'tasks', labelKey: 'bot.nav.tasks', icon: 'Message', path: '/bot/tasks' },
+      { key: 'config', labelKey: 'bot.nav.config', icon: 'Setting', path: '/bot/config' }
+    ]
+  },
   schedule: {
     key: 'schedule',
     titleKey: 'schedule.title',
@@ -59,14 +69,15 @@ export const NAV_SECTIONS: Record<Exclude<SectionKey, 'home'>, NavSection> = {
       { key: 'mcp', labelKey: 'plugin.mcp', icon: 'Connection', path: '/plugin/mcp' },
       { key: 'skill', labelKey: 'plugin.skill', icon: 'Notebook', path: '/plugin/skill' },
       { key: 'builtin', labelKey: 'plugin.builtin', icon: 'Operation', path: '/plugin/builtin' },
-      /* 长期记忆：按项目沉淀，与能力配置分组展示 */
+      /* 知识库与长期记忆：能力沉淀类配置，与工具配置分组展示 */
       {
-        key: 'memory',
-        labelKey: 'plugin.memory',
-        icon: 'Collection',
-        path: '/plugin/memory',
+        key: 'knowledge',
+        labelKey: 'plugin.knowledge',
+        icon: 'Reading',
+        path: '/plugin/knowledge',
         divider: true
-      }
+      },
+      { key: 'memory', labelKey: 'plugin.memory', icon: 'Collection', path: '/plugin/memory' }
     ]
   },
   settings: {
@@ -91,6 +102,7 @@ export const NAV_SECTIONS: Record<Exclude<SectionKey, 'home'>, NavSection> = {
 /* 各板块入口路径（图标栏切换用） */
 export const SECTION_ENTRY: Record<SectionKey, string> = {
   home: '/',
+  bot: NAV_SECTIONS.bot.entryPath,
   schedule: NAV_SECTIONS.schedule.entryPath,
   plugin: NAV_SECTIONS.plugin.entryPath,
   apps: NAV_SECTIONS.apps.entryPath,
@@ -100,6 +112,7 @@ export const SECTION_ENTRY: Record<SectionKey, string> = {
 /* 各板块图标（全局注册的图标组件名）：图标栏与顶栏标题共用同一来源 */
 export const SECTION_ICON: Record<SectionKey, string> = {
   home: 'ChatDotRound',
+  bot: 'User',
   schedule: 'AlarmClock',
   plugin: 'SetUp',
   apps: 'ShoppingTrolley',
@@ -108,6 +121,9 @@ export const SECTION_ICON: Record<SectionKey, string> = {
 
 /* 由路由路径解析所属一级板块 */
 export function sectionOfPath(path: string): SectionKey {
+  if (path.startsWith('/bot')) {
+    return 'bot'
+  }
   if (path.startsWith('/schedule')) {
     return 'schedule'
   }

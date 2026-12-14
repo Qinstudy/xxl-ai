@@ -15,6 +15,8 @@ interface StepViewMeta {
   titleKey: I18nKey
   /** 图标组件名（Element Plus 图标已全局注册） */
   icon: string
+  /** 标题与参数摘要之间的分隔符（缺省为空格） */
+  separator?: string
   /** 是否在聊天时间线展示 */
   chatVisible: boolean
 }
@@ -37,6 +39,7 @@ const STEP_VIEWS: Record<StepKind, StepViewMeta> = {
   fileList: { titleKey: 'business.chat.tool.listDir', icon: 'Folder', chatVisible: true },
   fileGlob: { titleKey: 'business.chat.tool.glob', icon: 'Search', chatVisible: true },
   fileSearch: { titleKey: 'business.chat.tool.search', icon: 'Search', chatVisible: true },
+  ragSearch: { titleKey: 'business.chat.tool.knowledge', icon: 'Collection', separator: '·', chatVisible: true },
   unknownTool: { titleKey: 'business.chat.tool.generic', icon: 'Tools', chatVisible: true }
 }
 
@@ -79,15 +82,23 @@ export function stepIcon(kind: StepKind): string {
   return STEP_VIEWS[kind].icon
 }
 
+/** 标题与参数摘要之间的分隔符 */
+export function stepSeparator(kind: StepKind): string {
+  return STEP_VIEWS[kind].separator ?? ''
+}
+
 /** 是否在聊天时间线展示 */
 export function stepChatVisible(kind: StepKind): boolean {
   return STEP_VIEWS[kind].chatVisible
 }
 
-/** 工具 → 步骤类型：优先运行时 source，兼容旧数据按 `__` 推断 MCP */
+/** 工具 → 步骤类型：来源由运行时 source 显式提供 */
 export function resolveToolStepKind(source: ToolSource | undefined, toolName: string): ToolStepKind {
-  if (source === 'mcp' || toolName.includes('__')) {
+  if (source === 'mcp') {
     return 'mcpTool'
+  }
+  if (source === 'rag') {
+    return 'ragSearch'
   }
   return TOOL_KIND_BY_NAME[toolName] ?? 'unknownTool'
 }
@@ -95,11 +106,10 @@ export function resolveToolStepKind(source: ToolSource | undefined, toolName: st
 /** 步骤参数摘要 */
 export function stepDetail(kind: StepKind, args: ToolArgs, label?: string, toolName?: string): string {
   switch (kind) {
-    case 'mcpTool': {
-      if (label) return clip(label)
-      const parts = (toolName ?? '').split('__')
-      return clip(parts.length > 1 ? `${parts[0]} · ${parts.slice(1).join('_')}` : (toolName ?? ''))
-    }
+    case 'mcpTool':
+      return clip(label || toolName || '')
+    case 'ragSearch':
+      return clip(label || pick(args, 'query'))
     case 'skillLoad': {
       const name = pick(args, 'name')
       const path = pick(args, 'path')

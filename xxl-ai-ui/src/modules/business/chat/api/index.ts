@@ -5,6 +5,7 @@
  * @author xuxueli 2026-11-22
  */
 import { request } from '@/utils/request'
+import { t } from '@/i18n'
 import type { Response } from '@/types'
 import type { AgentChatInfo, WorkspaceFileEntry } from '../types'
 import type { ArtifactPreviewDTO, Session, SessionAttachment, SessionMessage } from '@/modules/business/session/types'
@@ -167,7 +168,7 @@ export const chatApi = {
   },
 
   /**
-   * 删除待发送附件：仅允许工作区 tmp 目录
+   * 删除工作区文件或目录：目录递归删除
    */
   deleteFile(uuid: string, visitorId: string, path: string): Promise<Response<string>> {
     return request({
@@ -238,7 +239,7 @@ export const chatApi = {
       signal
     })
     if (!response.ok || !response.body) {
-      throw new Error(`请求失败，HTTP ${response.status}`)
+      throw new Error(t('business.chat.requestFailed', [response.status]))
     }
     return response.body.getReader()
   },
@@ -262,7 +263,7 @@ export const chatApi = {
     if (token) headers['X-Visitor-Token'] = token
     const response = await fetch(`${BASE}/chat/resume?${params.toString()}`, { method: 'POST', headers, signal })
     if (!response.ok || !response.body) {
-      throw new Error(`请求失败，HTTP ${response.status}`)
+      throw new Error(t('business.chat.requestFailed', [response.status]))
     }
     return response.body.getReader()
   },

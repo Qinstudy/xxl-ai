@@ -32,8 +32,9 @@ const emit = defineEmits<{
   stop: []
 }>()
 
-/* 输入草稿：由父组件按会话注入，实现会话间草稿隔离 */
+/* 输入草稿与待发送附件：由父组件按会话注入，实现会话间隔离与持久化 */
 const draft = defineModel<string>('draft', { default: '' })
+const attachments = defineModel<WorkspaceFile[]>('attachments', { default: () => [] })
 
 const router = useRouter()
 const project = useProjectStore()
@@ -43,8 +44,6 @@ const settings = useSettingsStore()
 const provider = useProviderStore()
 const inputRef = ref()
 const boxRef = ref<HTMLElement | null>(null)
-/* 本轮待上传文件：仅下一条消息生效，发送后清空 */
-const attachments = ref<WorkspaceFile[]>([])
 
 /* 当前项目：已存在会话锁定归属项目，新建对话取选中项目 */
 const activeProject = computed(() => {
@@ -52,11 +51,29 @@ const activeProject = computed(() => {
   return project.projects.find((item) => item.id === projectId) ?? null
 })
 
-/* 切换会话 / 项目时丢弃上一轮的关联文件，避免跨会话误带 */
+/* 切换项目时丢弃上一轮的关联文件，避免跨项目误带（会话切换由各自会话状态保留） */
 watch(
-  () => `${chat.currentId}|${activeProject.value?.id ?? ''}`,
+  () => activeProject.value?.id ?? '',
   () => {
     attachments.value = []
+  }
+)
+
+/* 聚焦输入框：面板激活挂载、或禁用解除（供应商晚于输入框加载）时使用 */
+function focusInput(): void {
+  if (props.disabled) {
+    return
+  }
+  inputRef.value?.focus()
+}
+
+/* 禁用解除后补一次聚焦：输入框挂载时数据可能尚未就绪 */
+watch(
+  () => props.disabled,
+  (disabled) => {
+    if (!disabled) {
+      focusInput()
+    }
   }
 )
 
@@ -65,6 +82,8 @@ let resizeObserver: ResizeObserver | null = null
 let lastWidth = 0
 
 onMounted(() => {
+  /* 面板激活时输入框重新挂载：主动聚焦，避免切换 / 新建会话后按键丢失 */
+  focusInput()
   if (!boxRef.value) {
     return
   }
@@ -91,7 +110,7 @@ function editText(content: string): void {
   nextTick(() => inputRef.value?.focus())
 }
 
-defineExpose({ editText })
+defineExpose({ editText, focusInput })
 
 /* 已存在会话时锁定为所属项目（项目不可改）；新建对话时可自由选择 */
 const locked = computed(() => Boolean(chat.currentId))
@@ -274,8 +293,11 @@ function onSend(): void {
   attachments.value = []
 }
 
-/* 键盘处理：Enter 发送，Shift+Enter 保留换行 */
+/* 键盘处理：Enter 发送，Shift+Enter 保留换行；输入法组合态（中文候选）不拦截 */
 function onKeydown(event: KeyboardEvent): void {
+  if (event.isComposing || event.keyCode === 229) {
+    return
+  }
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
     onSend()

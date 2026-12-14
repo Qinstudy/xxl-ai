@@ -1,5 +1,7 @@
 package com.xxl.ai.api.business.agent.model.dto;
 
+import com.xxl.ai.api.business.agent.enums.ResourcePermissionEnum;
+
 import java.util.List;
 
 /**
@@ -29,6 +31,7 @@ public class AgentDTO {
     private Double temperature;     /* 模型采样温度：0.0~2.0，空表示默认 */
     private Double topP;            /* 模型核采样：0.0~1.0，空表示默认 */
     private Integer maxTokens;      /* 单次生成最大Token数，空表示默认 */
+    private int resourcePermission = ResourcePermissionEnum.DEFAULT.getCode(); /* 资源权限：0-仅可查看、1-工作区内修改 */
     private int publishStatus;      /* 发布状态：0-未发布、1-已发布 */
     private String uuid;            /* 访问UUID */
     private String addTime;         /* 新增时间（格式化字符串） */
@@ -192,6 +195,14 @@ public class AgentDTO {
 
     public void setMaxTokens(Integer maxTokens) {
         this.maxTokens = maxTokens;
+    }
+
+    public int getResourcePermission() {
+        return resourcePermission;
+    }
+
+    public void setResourcePermission(int resourcePermission) {
+        this.resourcePermission = resourcePermission;
     }
 
     public int getPublishStatus() {

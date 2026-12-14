@@ -640,7 +640,7 @@ public class SubAgentTool implements DisposableBean {
                         traceCollector.addReferences(taggedRefs);
                     }
                     if (eventConsumer != null && traceCollector != null) {
-                        eventConsumer.accept(ChatStreamTool.EVENT_REFERENCE, traceCollector.toReferencesJson());
+                        eventConsumer.accept(ChatTool.EVENT_REFERENCE, traceCollector.toReferencesJson());
                     }
                 }
             }
@@ -663,12 +663,12 @@ public class SubAgentTool implements DisposableBean {
             }
             ToolCallback[] wrappedSubTools = ObservableToolCallback.wrapAll(taggedSubTools, traceCollector, toolJson -> {
                 if (eventConsumer != null) {
-                    eventConsumer.accept(ChatStreamTool.EVENT_TOOL, toolJson);
+                    eventConsumer.accept(ChatTool.EVENT_TOOL, toolJson);
                 }
             }, toolApprovalGuard, ToolApprovalGuard.AccessMode.PUBLIC_ANON);
 
             // 4、构建推理超参数（显式锁定子智能体模型代码，防覆盖）
-            OpenAiChatOptions chatOptions = ChatStreamTool.buildChatOptions(subAgent, runtime.getModelName(), traceCollector);
+            OpenAiChatOptions chatOptions = ChatTool.buildChatOptions(subAgent, runtime.getModelName(), traceCollector);
             String systemPrompt = StringTool.isNotBlank(subAgent.getSystemPrompt()) ? subAgent.getSystemPrompt().trim() : "";
 
             // 5、调用大模型（单次无历史会话，Token 统计与 Span 汇聚进主 traceCollector）
@@ -856,7 +856,7 @@ public class SubAgentTool implements DisposableBean {
                         traceCollector.addReferences(taggedRefs);
                     }
                     if (eventConsumer != null && traceCollector != null) {
-                        eventConsumer.accept(ChatStreamTool.EVENT_REFERENCE, traceCollector.toReferencesJson());
+                        eventConsumer.accept(ChatTool.EVENT_REFERENCE, traceCollector.toReferencesJson());
                     }
                 }
             }
@@ -879,12 +879,12 @@ public class SubAgentTool implements DisposableBean {
             }
             ToolCallback[] wrappedSubTools = ObservableToolCallback.wrapAll(taggedSubTools, traceCollector, toolJson -> {
                 if (eventConsumer != null) {
-                    eventConsumer.accept(ChatStreamTool.EVENT_TOOL, toolJson);
+                    eventConsumer.accept(ChatTool.EVENT_TOOL, toolJson);
                 }
             }, toolApprovalGuard, ToolApprovalGuard.AccessMode.PUBLIC_ANON);
 
             // 4、构建推理超参数与系统指令
-            OpenAiChatOptions chatOptions = ChatStreamTool.buildChatOptions(parentAgent, runtime.getModelName(), traceCollector);
+            OpenAiChatOptions chatOptions = ChatTool.buildChatOptions(parentAgent, runtime.getModelName(), traceCollector);
             String systemPrompt = StringTool.isNotBlank(taskInput.getSystemInstruction())
                     ? taskInput.getSystemInstruction().trim()
                     : "你是一名资深专职专家，专注于协助主智能体深度解答专项业务问题。请根据给定问题给出全面、严谨、深度的研究分析报告。";
@@ -1176,7 +1176,7 @@ public class SubAgentTool implements DisposableBean {
             synchronized (toolTrace) {
                 json = GSON.toJson(toolTrace);
             }
-            eventConsumer.accept(ChatStreamTool.EVENT_TOOL, json);
+            eventConsumer.accept(ChatTool.EVENT_TOOL, json);
         } catch (Exception ignored) {
         }
     }

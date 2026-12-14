@@ -6,7 +6,7 @@
 	<parent>
 		<groupId>com.xuxueli</groupId>
 		<artifactId>xxl-ai</artifactId>
-		<version>1.9.1-SNAPSHOT</version>
+		<version>2.0.1-SNAPSHOT</version>
 	</parent>
 	<artifactId>xxl-ai-api</artifactId>
 	<packaging>jar</packaging>
@@ -99,10 +99,20 @@
 			<groupId>org.springframework.ai</groupId>
 			<artifactId>spring-ai-vector-store-advisor</artifactId>
 		</dependency>
-		<!-- spring-ai：Milvus 向量存储（替代手写 MilvusTool） -->
+		<!-- spring-ai：Milvus 向量存储 -->
 		<dependency>
 			<groupId>org.springframework.ai</groupId>
 			<artifactId>spring-ai-milvus-store</artifactId>
+		</dependency>
+		<!-- spring-ai：Tika 文档解析（Word/PDF/PPT/TXT/MD 文本提取） -->
+		<dependency>
+			<groupId>org.springframework.ai</groupId>
+			<artifactId>spring-ai-tika-document-reader</artifactId>
+		</dependency>
+		<!-- spring-ai：Redis 向量存储（Redis Query Engine + RedisJSON） -->
+		<dependency>
+			<groupId>org.springframework.ai</groupId>
+			<artifactId>spring-ai-redis-store</artifactId>
 		</dependency>
 		<!-- spring-ai-agent-utils：SkillsTool 技能系统（SKILL.md 知识模块，要求 Spring AI 2.0.0+） -->
 		<dependency>

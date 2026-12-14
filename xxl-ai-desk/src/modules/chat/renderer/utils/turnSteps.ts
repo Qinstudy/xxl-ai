@@ -15,7 +15,8 @@ import type {
   StepStatus,
   StepTelemetry,
   StoredMessage,
-  StoredMessageEvent
+  StoredMessageEvent,
+  ToolSource
 } from '@modules/chat/shared'
 
 /* 模型请求数据 */
@@ -25,7 +26,6 @@ interface LlmData {
   httpStatus?: number
   request?: string
   response?: string
-  reasoning?: string
   contextWindow?: number
   contextBreakdown?: unknown
 }
@@ -50,18 +50,36 @@ function parseJson<T>(value: string): T | null {
   }
 }
 
-/* Pi 原始响应 → 正文：只取 text 内容块 */
-function responseText(value: string | undefined): string {
+/* 原始响应内容块 */
+interface ResponsePart {
+  type?: string
+  text?: string
+  thinking?: string
+  redacted?: boolean
+}
+
+/* Pi 原始响应 → 内容块：非法或缺省时返回空数组 */
+function responseContent(value: string | undefined): ResponsePart[] {
   if (!value) {
-    return ''
+    return []
   }
-  const raw = parseJson<{ content?: Array<{ type?: string; text?: string }> }>(value)
-  if (!Array.isArray(raw?.content)) {
-    return ''
-  }
-  return raw.content
+  const raw = parseJson<{ content?: ResponsePart[] }>(value)
+  return Array.isArray(raw?.content) ? raw.content : []
+}
+
+/* 内容块 → 正文：只取 text */
+function responseText(parts: ResponsePart[]): string {
+  return parts
     .filter((part) => part.type === 'text')
     .map((part) => part.text ?? '')
+    .join('')
+}
+
+/* 内容块 → 思考：只取未脱敏的 thinking */
+function responseReasoning(parts: ResponsePart[]): string {
+  return parts
+    .filter((part) => part.type === 'thinking' && !part.redacted)
+    .map((part) => part.thinking ?? '')
     .join('')
 }
 
@@ -85,19 +103,19 @@ function stepStatus(status: string): StepStatus {
     : 'running'
 }
 
+/* 工具来源：只接受已知值，历史 / 脏数据回落 undefined */
+function toolSourceOf(value: string | undefined): ToolSource | undefined {
+  return value === 'builtin' || value === 'mcp' || value === 'rag' ? value : undefined
+}
+
 /* 工具事件的步骤类型 */
 function toolStepKind(tool: ToolData): StepKind {
-  const source = tool.toolSource === 'mcp' ? 'mcp' : tool.toolSource === 'builtin' ? 'builtin' : undefined
-  return resolveToolStepKind(source, tool.toolName ?? '')
+  return resolveToolStepKind(toolSourceOf(tool.toolSource), tool.toolName ?? '')
 }
 
 /* 模型请求 → telemetry */
-function telemetryOf(event: { llmData: string; tokenData: string }): StepTelemetry | undefined {
-  const llm = parseJson<LlmData>(event.llmData)
-  if (!llm) {
-    return undefined
-  }
-  const tokens = parseJson<Record<string, unknown>>(event.tokenData)
+function telemetryOf(llm: LlmData, tokenData: string): StepTelemetry {
+  const tokens = parseJson<Record<string, unknown>>(tokenData)
   return {
     providerId: llm.providerId,
     modelId: llm.modelId,
@@ -148,20 +166,24 @@ export function buildMessageSteps(message: StoredMessage, events: StoredMessageE
       step.startedAt = toTimestamp(event.startedAt)
       step.endedAt = toTimestamp(event.endedAt)
       step.durationMs = event.durationMs
-      step.telemetry = telemetryOf(event)
-      /* 模型事件：reasoning 存思考，response 为 Pi 原始响应 */
+      /* 模型事件：思考与正文统一从原始响应内容块派生 */
       const llm = parseJson<LlmData>(event.llmData)
-      if (llm?.reasoning) {
+      if (llm) {
+        step.telemetry = telemetryOf(llm, event.tokenData)
+      }
+      const content = responseContent(llm?.response)
+      const reasoning = responseReasoning(content)
+      if (reasoning) {
         pushItem(step, {
           kind: 'thinking',
           status: step.status,
-          result: llm.reasoning,
+          result: reasoning,
           startedAt: step.startedAt,
           endedAt: step.endedAt,
           durationMs: step.durationMs
         })
       }
-      const response = responseText(llm?.response)
+      const response = responseText(content)
       if (response) {
         pushItem(step, {
           kind: 'answer',
@@ -181,33 +203,48 @@ export function buildMessageSteps(message: StoredMessage, events: StoredMessageE
         continue
       }
       const step = ensureStep(event.stepNo)
+      const startedAt = toTimestamp(event.startedAt)
+      const endedAt = toTimestamp(event.endedAt)
+      /* 工具事件可能先于模型事件到达补充快照：补齐合成步骤的时间 */
+      if (!step.startedAt) {
+        step.startedAt = startedAt
+      }
+      if (!step.endedAt) {
+        step.endedAt = endedAt
+      }
       const patch = {
         kind: toolStepKind(tool),
         status: (tool.isError ? 'error' : stepStatus(event.status)) as StepStatus,
         toolName: tool.toolName,
         toolLabel: resolveToolLabel(tool.toolLabel, tool.details),
-        source: (tool.toolSource === 'mcp' ? 'mcp' : tool.toolSource === 'builtin' ? 'builtin' : undefined) as
-          | 'builtin'
-          | 'mcp'
-          | undefined,
+        source: toolSourceOf(tool.toolSource),
         result: tool.result,
         details: tool.details,
         durationMs: event.durationMs,
-        endedAt: toTimestamp(event.endedAt)
+        endedAt
       }
       pushItem(step, {
         ...patch,
         args: tool.args,
-        startedAt: toTimestamp(event.startedAt)
+        startedAt
       })
-      if (patch.status === 'error') {
-        step.status = 'error'
+      /* 工具失败或中止提升步骤状态；成功工具不改变模型步骤状态 */
+      if (patch.status === 'error' || patch.status === 'aborted') {
+        step.status = patch.status
       }
       continue
     }
 
-    /* 运行提示 / 重试 / 错误 */
+    /* 运行提示 / 重试 / 错误：挂到事件步骤号，缺失时由 ensureStep 顺延 */
     const step = ensureStep(event.stepNo)
+    const status = stepStatus(event.status)
+    const startedAt = toTimestamp(event.startedAt)
+    if (!step.startedAt) {
+      step.startedAt = startedAt
+    }
+    if (!step.endedAt) {
+      step.endedAt = toTimestamp(event.endedAt)
+    }
     pushItem(step, {
       kind:
         event.eventType === 'error'
@@ -215,20 +252,29 @@ export function buildMessageSteps(message: StoredMessage, events: StoredMessageE
           : event.eventType === 'retry'
             ? 'retry'
             : 'notice',
-      status: stepStatus(event.status),
+      status,
       result: event.eventType === 'error' ? event.error : event.notice,
-      startedAt: toTimestamp(event.startedAt),
+      startedAt,
       endedAt: toTimestamp(event.endedAt),
       durationMs: event.durationMs
     })
+    /* 错误 / 中止是步骤终态，提示类事件不改变步骤状态 */
+    if (status === 'error' || status === 'aborted') {
+      step.status = status
+    }
+  }
+
+  /* 步骤内事件按发生时间稳定排序；同时间保持构建顺序，避免依赖事件自增 id */
+  for (const step of steps.values()) {
+    step.items.sort((a, b) => a.startedAt - b.startedAt)
   }
 
   /* 无事件（失败轮次等）：助手最终正文兜底为一个回答步骤 */
   if (steps.size === 0 && message.content) {
     const step = ensureStep(1)
     step.status = stepStatus(message.status)
-    step.startedAt = toTimestamp(message.addTime)
-    step.endedAt = toTimestamp(message.updateTime)
+    step.startedAt = toTimestamp(message.startedAt)
+    step.endedAt = toTimestamp(message.endedAt)
     pushItem(step, {
       kind: 'answer',
       status: step.status,

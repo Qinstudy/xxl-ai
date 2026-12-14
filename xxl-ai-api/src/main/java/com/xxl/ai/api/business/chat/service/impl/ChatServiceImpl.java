@@ -5,7 +5,7 @@ import com.xxl.ai.api.business.agent.model.entity.Agent;
 import com.xxl.ai.api.business.chat.service.ChatFileService;
 import com.xxl.ai.api.business.chat.service.ChatService;
 import com.xxl.ai.api.business.harness.content.ContentTool;
-import com.xxl.ai.api.business.harness.loop.ChatStreamTool;
+import com.xxl.ai.api.business.harness.loop.ChatTool;
 import com.xxl.ai.api.business.session.mapper.SessionMapper;
 import com.xxl.ai.api.business.session.mapper.SessionMessageMapper;
 import com.xxl.ai.api.business.session.model.dto.ArtifactDownloadDTO;
@@ -30,7 +30,7 @@ import java.util.Map;
  * 对话流式 Service 实现
  *
  * Agent 校验与会话/消息元数据分别委托 AgentMapper 与 session 模块的 SessionService；
- * 流式对话的生成与下发委托 ChatStreamTool。
+ * 流式对话的生成与下发委托 ChatTool。
  *
  * @author xxl-ai 2026-09-05
  */
@@ -48,7 +48,7 @@ public class ChatServiceImpl implements ChatService {
     @Resource
     private SessionMessageMapper sessionMessageMapper;
     @Resource
-    private ChatStreamTool chatStreamTool;
+    private ChatTool chatTool;
     @Resource
     private ChatFileService chatFileService;
     @Resource
@@ -125,16 +125,16 @@ public class ChatServiceImpl implements ChatService {
             String turnContent = contentTool.buildUserContent(content, normalizedAttachments);
             try {
                 // 任务队列属系统内部流转，使用 agent_id（uuid 仅用于 C 端投放入口）
-                chatStreamTool.submit(msgId, agent.getId(), sessionId, turnContent, variables);
+                chatTool.submit(msgId, agent.getId(), sessionId, turnContent, variables);
             } catch (Exception submitError) {
                 // 投递失败：占位消息回填失败态，避免永远停留在生成中（无任务可消费）
                 sessionService.fail(msgId, sessionId);
                 throw submitError;
             }
-            return chatStreamTool.open(msgId, null);
+            return chatTool.monitor(msgId, null);
         } catch (Exception e) {
             logger.warn("Agent 对话提交失败, uuid={}, err={}", uuid, e.getMessage());
-            return chatStreamTool.error(e.getMessage());
+            return chatTool.submitError(e.getMessage());
         }
     }
 
@@ -144,25 +144,25 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public SseEmitter resume(long msgId, String visitorId, String lastEventId) {
         if (msgId <= 0) {
-            return chatStreamTool.error(I18nUtil.getString("chat_error_stream_invalid"));
+            return chatTool.submitError(I18nUtil.getString("chat_error_stream_invalid"));
         }
         if (StringTool.isBlank(visitorId)) {
-            return chatStreamTool.error("访客标识不能为空");
+            return chatTool.submitError("访客标识不能为空");
         }
         SessionMessage msg = sessionMessageMapper.load(msgId);
         if (msg == null) {
-            return chatStreamTool.error("会话消息不存在");
+            return chatTool.submitError("会话消息不存在");
         }
         Session session = sessionMapper.load(msg.getSessionId());
         if (session == null || StringTool.isBlank(session.getVisitorId())
                 || !visitorId.trim().equals(session.getVisitorId())) {
-            return chatStreamTool.error("无权访问该会话流");
+            return chatTool.submitError("无权访问该会话流");
         }
-        return chatStreamTool.open(msgId, lastEventId);
+        return chatTool.monitor(msgId, lastEventId);
     }
 
     /**
-     * 主动终止本节点会话进行中的生成：校验访客归属 → 标记终止 → 中断生成 → 回收工具调用进程
+     * 主动终止会话生成（校验访客归属）：本节点立即中断生成、回收工具进程并落库终止态；其它节点的在途生成由 5s 状态感知线程同步终止（幂等，无进行中生成亦成功）
      */
     @Override
     public Response<String> stop(long sessionId, String visitorId) {
@@ -180,11 +180,7 @@ public class ChatServiceImpl implements ChatService {
                 || !visitorId.trim().equals(session.getVisitorId())) {
             return Response.ofFail("无权操作该会话");
         }
-        boolean cancelled = chatStreamTool.cancel(sessionId);
-        // 本节点无进行中生成（worker 重启/任务丢失/已卡死）：把残留的生成中消息结算为中断，避免永远运行中
-        if (!cancelled) {
-            chatStreamTool.settle(sessionId);
-        }
+        chatTool.cancelTask(sessionId);
         return Response.ofSuccess();
     }
 

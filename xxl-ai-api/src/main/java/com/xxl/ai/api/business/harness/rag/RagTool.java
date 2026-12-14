@@ -2,6 +2,7 @@ package com.xxl.ai.api.business.harness.rag;
 
 import com.xxl.ai.api.business.harness.loop.TraceCollector;
 import com.xxl.ai.api.business.harness.model.LlmModelFactory;
+import com.xxl.ai.api.business.harness.tool.ToolCallListener;
 import com.xxl.ai.api.business.knowledge.mapper.KnowledgeBaseMapper;
 import com.xxl.ai.api.business.knowledge.mapper.KnowledgeDocMapper;
 import com.xxl.ai.api.business.knowledge.model.entity.KnowledgeBase;
@@ -14,10 +15,6 @@ import com.xxl.tool.cache.iface.Cache;
 import com.xxl.tool.core.CollectionTool;
 import com.xxl.tool.core.StringTool;
 import com.xxl.tool.response.Response;
-import io.milvus.client.MilvusServiceClient;
-import io.milvus.param.ConnectParam;
-import io.milvus.param.IndexType;
-import io.milvus.param.MetricType;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,11 +22,9 @@ import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.Filter.Expression;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
-import org.springframework.ai.vectorstore.milvus.MilvusVectorStore;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -40,24 +35,26 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * RAG 工具（harness，spring-ai + Milvus）
+ * RAG 工具抽象（harness，spring-ai 向量存储）
  *
- * 知识库向量化 / 检索 / 清理 / Advisor 装配与显式检索一站式，内部收敛分片、嵌入模型解析、Milvus 存储与会话隔离：
+ * 知识库向量化 / 检索 / 清理 / Advisor 装配与显式检索一站式，内部收敛分片、嵌入模型解析、向量存储（Milvus / Redis）与会话隔离：
  *  - 向量化：分片 → Document（含 docId/chunkIndex 元数据）→ VectorStore.add（内部嵌入，先清旧向量）
  *  - 检索：VectorStore.similaritySearch，返回 {text,docId,chunkIndex,score}
  *  - 清理：按 docId 元数据过滤删除 / 失效向量存储缓存
  *  - Advisor：为对话装配 QuestionAnswerAdvisor 上下文注入
  *  - 对话显式检索（[FEAT-003]）：按知识库前置检索命中分片、补齐知识库名与文档名、生成结构化引用来源并注入系统提示词
  *
- * 面向业务提供「知识库ID」与「知识库实体」两套入口；集合名 kb_base_{baseId}，实例按知识库ID缓存复用，
- * 缓存条目记录嵌入模型配置指纹，指纹变化（供应商连接/模型配置变更）后自动重建。
+ * 面向业务提供「知识库ID」与「知识库实体」两套入口；具体向量库由 {@code impl} 子包实现（Milvus / Redis），
+ * 实例按知识库ID缓存复用，缓存条目记录嵌入模型配置指纹，指纹变化（供应商连接/模型配置变更）后自动重建。
  *
  * @author xxl-ai 2026-09-12
  */
-@Component
-public class RagTool {
+public abstract class RagTool {
 
-    private static final Logger logger = LoggerFactory.getLogger(RagTool.class);
+    /** 检索文档元数据：文档ID */
+    protected static final String META_DOC_ID = "docId";
+    /** 检索文档元数据：分片序号 */
+    protected static final String META_CHUNK_INDEX = "chunkIndex";
 
     /** 向量存储缓存容量上限 */
     private static final int CACHE_MAX = 1000;
@@ -66,37 +63,32 @@ public class RagTool {
     /** 默认检索数量 */
     private static final int DEFAULT_TOP_K = 5;
 
-    @Value("${xxl-ai.milvus.uri:http://127.0.0.1:19530}")
-    private String uri;
-    @Value("${xxl-ai.milvus.username:}")
-    private String username;
-    @Value("${xxl-ai.milvus.password:}")
-    private String password;
-    @Value("${xxl-ai.milvus.database:default}")
-    private String database;
+    private static final Logger logger = LoggerFactory.getLogger(RagTool.class);
 
     @Resource
-    private SupplierService supplierService;
+    protected SupplierService supplierService;
     @Resource
-    private LlmModelFactory llmModelFactory;
+    protected LlmModelFactory llmModelFactory;
     @Resource
-    private KnowledgeBaseMapper knowledgeBaseMapper;
+    protected KnowledgeBaseMapper knowledgeBaseMapper;
     @Resource
-    private KnowledgeDocMapper knowledgeDocMapper;
+    protected KnowledgeDocMapper knowledgeDocMapper;
     @Resource
     private RagBm25Tool ragBm25Tool;
 
-    /** 向量存储缓存（baseId → 配置指纹 + MilvusVectorStore），5min 过期 */
+    /** 向量存储缓存（baseId → 配置指纹 + VectorStore），5min 过期 */
     private final Cache<Long, VectorStoreEntry> vectorStoreCache = CacheTool.<Long, VectorStoreEntry>newLRUCache(CACHE_MAX)
             .expireAfterWrite(CACHE_EXPIRE)
             .build();
-    /** Milvus 客户端（懒加载单例） */
-    private volatile MilvusServiceClient milvusClient;
 
     // ==================== 面向知识库ID的入口 ====================
 
     /**
      * 文档向量化（按知识库ID）
+     *
+     * @param baseId  知识库ID
+     * @param docId   文档ID
+     * @param content 文档内容
      *
      * @return 分片数
      */
@@ -106,6 +98,10 @@ public class RagTool {
 
     /**
      * 向量检索（按知识库ID）
+     *
+     * @param baseId 知识库ID
+     * @param query  检索内容
+     * @param topK   检索数量（<=0 则按知识库配置或缺省值 DEFAULT_TOP_K）
      *
      * @return 命中记录 [{text, docId, chunkIndex, score}]
      */
@@ -162,7 +158,7 @@ public class RagTool {
         }
         if (CollectionTool.isNotEmpty(docIds)) {
             // 向量存储只解析一次，避免逐文档重复加载模型配置；初始化失败按静默跳过处理
-            MilvusVectorStore vectorStore = null;
+            VectorStore vectorStore = null;
             try {
                 vectorStore = resolveVectorStore(knowledgeBase);
             } catch (Exception e) {
@@ -193,32 +189,43 @@ public class RagTool {
     // ==================== 面向知识库实体的向量操作 ====================
 
     /**
-     * 文档向量化：按知识库切分参数拆分内容，写入向量库（自动带入 docId/chunkIndex 元数据）
+     * 文档向量化：分片 → 嵌入 → 写入向量库（先清理旧向量再写入，支持重复向量化）
      *
-     * @return 实际拆分并写入的分片数量
-     * @throws IllegalArgumentException 参数不合法或无有效分片
-     * @throws IllegalStateException    写入向量库异常
+     * @param kb      知识库（需已配置嵌入供应商/模型）
+     * @param docId   文档ID
+     * @param content 文档内容
+     *
+     * @return 分片数
+     * @throws IllegalArgumentException 内容为空 / 未配置嵌入模型 / 无可分片内容
+     * @throws IllegalStateException    向量写入失败
      */
     public int vectorize(KnowledgeBase kb, long docId, String content) {
+
         if (StringTool.isBlank(content)) {
             throw new IllegalArgumentException("文档内容为空，无法向量化");
         }
-        MilvusVectorStore vectorStore = resolveVectorStore(kb);
+        // 解析知识库向量存储（未配置嵌入模型时拒绝）
+        VectorStore vectorStore = resolveVectorStore(kb);
         if (vectorStore == null) {
             throw new IllegalArgumentException("知识库未配置有效的向量化模型，请先配置");
         }
+        // 1、文本分片
         List<String> chunks = split(content, kb.getChunkSize(), kb.getChunkOverlap());
         if (CollectionTool.isEmpty(chunks)) {
             throw new IllegalArgumentException("文档无可分片内容");
         }
+
         try {
             // 清理旧向量，支持重复向量化
             deleteByDoc(vectorStore, docId);
+
+            // 2、文本分片 → Document（含 docId/chunkIndex 元数据）
             List<Document> documents = new ArrayList<>(chunks.size());
             for (int i = 0; i < chunks.size(); i++) {
                 documents.add(buildDocument(docId, i, chunks.get(i)));
             }
-            vectorStore.add(documents);
+            // 3、写入向量库（内部嵌入，实现类可追加写入校验）
+            addDocuments(vectorStore, docId, documents);
             if (ragBm25Tool != null) {
                 ragBm25Tool.evict(kb.getId());
             }
@@ -235,9 +242,15 @@ public class RagTool {
      * 2. BM25 稀疏检索召回（分片级精确命中专有名词、错误码）；
      * 3. RRF 倒数排名融合重排（加权融合，QA问答对 1.15x 权重增益，关键词强命中救援召回）。
      *
+     * @param kb    知识库（需已配置嵌入供应商/模型）
+     * @param query 检索内容
+     * @param topK  检索数量（&lt;=0 则按知识库配置或缺省值 DEFAULT_TOP_K）
+     *
      * @return 命中列表，每个元素包含 {text, docId, chunkIndex, score, matchType, vectorScore, bm25Score, rrfScore}
+     * @throws IllegalArgumentException 检索内容为空 / 未配置嵌入模型
      */
     public List<Map<String, Object>> search(KnowledgeBase kb, String query, int topK) {
+
         if (StringTool.isBlank(query)) {
             throw new IllegalArgumentException("检索内容不能为空");
         }
@@ -246,7 +259,7 @@ public class RagTool {
 
         // 1. 向量路候选召回
         List<Map<String, Object>> vectorHits = new ArrayList<>();
-        MilvusVectorStore vectorStore = null;
+        VectorStore vectorStore = null;
         try {
             vectorStore = resolveVectorStore(kb);
             if (vectorStore != null) {
@@ -262,8 +275,8 @@ public class RagTool {
                         item.put("score", doc.getScore() != null ? doc.getScore() : 0.0d);
                         Map<String, Object> meta = doc.getMetadata();
                         if (meta != null) {
-                            item.put("docId", meta.get("docId"));
-                            item.put("chunkIndex", meta.get("chunkIndex"));
+                            item.put("docId", meta.get(META_DOC_ID));
+                            item.put("chunkIndex", meta.get(META_CHUNK_INDEX));
                         }
                         vectorHits.add(item);
                     }
@@ -342,7 +355,7 @@ public class RagTool {
         List<Map<String, Object>> vectorHits = new ArrayList<>();
         if (!"BM25".equals(activeMode)) {
             try {
-                MilvusVectorStore vectorStore = resolveVectorStore(kb);
+                VectorStore vectorStore = resolveVectorStore(kb);
                 if (vectorStore != null) {
                     List<Document> documents = vectorStore.similaritySearch(SearchRequest.builder()
                             .query(query)
@@ -355,8 +368,8 @@ public class RagTool {
                             item.put("score", doc.getScore() != null ? doc.getScore() : 0.0d);
                             Map<String, Object> meta = doc.getMetadata();
                             if (meta != null) {
-                                item.put("docId", meta.get("docId"));
-                                item.put("chunkIndex", meta.get("chunkIndex"));
+                                item.put("docId", meta.get(META_DOC_ID));
+                                item.put("chunkIndex", meta.get(META_CHUNK_INDEX));
                             }
                             vectorHits.add(item);
                         }
@@ -594,54 +607,128 @@ public class RagTool {
     }
 
     /**
+     * 按文档ID删除向量（容错静默）
+     *
+     * @param vectorStore 向量存储实例（可为 null，表示解析失败或未配置嵌入模型）
+     * @param docId       文档ID
+     */
+    private void deleteByDoc(VectorStore vectorStore, long docId) {
+        if (vectorStore == null) {
+            return;
+        }
+        try {
+            Expression expression = new FilterExpressionBuilder().eq(META_DOC_ID, docId).build();
+            vectorStore.delete(expression);
+        } catch (Exception e) {
+            logger.warn("清理文档向量失败, docId={}, err={}", docId, e.getMessage());
+        }
+    }
+
+    // ==================== 面向知识库的 RAG Advisor 构建 ====================
+
+    /**
      * 为知识库构建 RAG Advisor（QuestionAnswerAdvisor，检索上下文自动注入系统提示词）
      *
+     * @param listener 工具轨迹监听器（可空）：非空时把检索过程作为知识库事件回传
      * @return RAG Advisor；知识库未配置嵌入模型时返回 null
      */
-    public Advisor buildAdvisor(KnowledgeBase kb) {
-        MilvusVectorStore vectorStore = resolveVectorStore(kb);
+    public Advisor buildRagAdvisor(KnowledgeBase kb, ToolCallListener listener) {
+        // 解析知识库向量存储
+        VectorStore vectorStore = resolveVectorStore(kb);
         if (vectorStore == null) {
             return null;
         }
-        return QuestionAnswerAdvisor.builder(vectorStore)
+        // 构建 QuestionAnswerAdvisor，检索上下文自动注入系统提示
+        QuestionAnswerAdvisor advisor = QuestionAnswerAdvisor.builder(vectorStore)
                 .searchRequest(SearchRequest.builder().topK(defaultTopK(kb)).build())
                 .build();
+        if (listener == null) {
+            return advisor;
+        }
+        // 包装为 RagTraceAdvisor，检索过程作为知识库事件回传
+        return new RagTraceAdvisor(advisor, kb.getName(), listener);
     }
 
     // ==================== 内部实现（嵌入模型 / 向量存储 / 分片） ====================
 
     /**
+     * 构建知识库向量存储（具体向量库由实现类装配）
+     *
+     * @param kb      知识库（需已配置嵌入供应商/模型）
+     * @param runtime 知识库嵌入模型运行时配置
+     *
+     * @return 向量存储
+     */
+    protected abstract VectorStore buildVectorStore(KnowledgeBase kb, SupplierRuntime runtime);
+
+    /**
+     * 写入向量文档；实现类可覆盖以追加写入后的校验（缺省直接写入）
+     *
+     * @param vectorStore 向量存储
+     * @param docId       文档ID
+     * @param documents   待写入分片
+     */
+    protected void addDocuments(VectorStore vectorStore, long docId, List<Document> documents) {
+        vectorStore.add(documents);
+    }
+
+    // ==================== 内部工具方法（知识库/嵌入模型解析） ====================
+
+    /**
+     * 加载知识库（不存在抛异常）
+     */
+    private KnowledgeBase requireBase(long baseId) {
+        KnowledgeBase knowledgeBase = knowledgeBaseMapper.load(baseId);
+        if (knowledgeBase == null) {
+            throw new IllegalArgumentException("知识库不存在, baseId=" + baseId);
+        }
+        return knowledgeBase;
+    }
+
+    /**
      * 解析知识库向量存储：按知识库ID缓存，嵌入模型配置指纹变化后自动重建
      *
+     * @param kb 知识库（需已配置嵌入供应商/模型）
      * @return 向量存储；知识库未配置有效嵌入模型时返回 null
      */
-    private MilvusVectorStore resolveVectorStore(KnowledgeBase kb) {
+    private VectorStore resolveVectorStore(KnowledgeBase kb) {
+
+        // 加载知识库嵌入模型运行时配置
         SupplierRuntime runtime = loadEmbeddingRuntime(kb);
         if (runtime == null) {
             return null;
         }
+
+        // 解析向量存储缓存：按知识库ID缓存，嵌入模型配置指纹变化后自动重建
         String fingerprint = llmModelFactory.configFingerprint(runtime);
         VectorStoreEntry entry = vectorStoreCache.getIfPresent(kb.getId());
         if (entry != null && entry.fingerprint.equals(fingerprint)) {
             return entry.store;
         }
-        return buildVectorStore(kb, runtime, fingerprint);
+
+        // 构建向量存储并缓存
+        VectorStore store = buildVectorStore(kb, runtime);
+        vectorStoreCache.put(kb.getId(), new VectorStoreEntry(fingerprint, store));
+        return store;
     }
 
     /**
      * 加载知识库嵌入模型的运行时配置（未配置嵌入供应商/模型或配置无效时返回 null）
      */
     private SupplierRuntime loadEmbeddingRuntime(KnowledgeBase kb) {
+        // 基础校验
         if (kb == null || kb.getEmbedSupplierId() == 0 || kb.getEmbedModelId() == 0) {
             return null;
         }
         try {
+            // 加载知识库嵌入模型运行时配置
             Response<SupplierRuntime> runtimeResp = supplierService.loadRuntime(kb.getSpaceId(),
                     kb.getEmbedSupplierId(), kb.getEmbedModelId());
             if (!runtimeResp.isSuccess() || runtimeResp.getData() == null) {
                 logger.warn("知识库嵌入模型加载失败, baseId={}, err={}", kb.getId(), runtimeResp.getMsg());
                 return null;
             }
+            // 检查模型类型是否为嵌入模型
             SupplierRuntime runtime = runtimeResp.getData();
             if (!ModelTypeEnum.isEmbedding(runtime.getModelType())) {
                 logger.warn("知识库嵌入模型配置错误（非嵌入模型）, baseId={}", kb.getId());
@@ -655,36 +742,6 @@ public class RagTool {
     }
 
     /**
-     * 构建知识库向量存储并写入缓存；嵌入模型实例由向量存储持有，随缓存条目一起替换
-     */
-    private MilvusVectorStore buildVectorStore(KnowledgeBase kb, SupplierRuntime runtime, String fingerprint) {
-        long baseId = kb.getId();
-        MilvusVectorStore store = MilvusVectorStore.builder(getMilvusClient(), llmModelFactory.buildEmbeddingModel(runtime))
-                .databaseName(database)
-                .collectionName(collectionName(baseId))
-                .metricType(MetricType.COSINE)
-                .indexType(IndexType.FLAT)
-                .initializeSchema(true)
-                .build();
-        // 手动构建的实例不会触发 Spring 生命周期回调，需主动初始化（建集合 + 建索引 + 加载）
-        try {
-            store.afterPropertiesSet();
-        } catch (Exception e) {
-            throw new IllegalStateException("向量集合初始化失败, collection=" + collectionName(baseId), e);
-        }
-        vectorStoreCache.put(baseId, new VectorStoreEntry(fingerprint, store));
-        logger.debug("向量存储构建完成, baseId={}", baseId);
-        return store;
-    }
-
-    /**
-     * 集合名称：按知识库隔离（知识库ID全局唯一）
-     */
-    private String collectionName(long baseId) {
-        return "kb_base_" + baseId;
-    }
-
-    /**
      * 知识库默认检索数量
      */
     private int defaultTopK(KnowledgeBase knowledgeBase) {
@@ -693,28 +750,28 @@ public class RagTool {
 
     /**
      * 构建检索文档（含 docId / chunkIndex 元数据）
+     *
+     * <pre>
+     *      // 文档结构
+     *      {
+     *          "text": "分片文本",
+     *          "metadata": {
+     *              "docId": 123456789,
+     *              "chunkIndex": 0
+     *          }
+     *      }
+     * </pre>
+     *
+     * @param docId      文档ID
+     * @param chunkIndex 分片序号
+     * @param text       分片文本
+     * @return 检索文档
      */
     private Document buildDocument(long docId, int chunkIndex, String text) {
         Map<String, Object> metadata = new LinkedHashMap<>();
-        metadata.put("docId", docId);
-        metadata.put("chunkIndex", chunkIndex);
+        metadata.put(META_DOC_ID, docId);
+        metadata.put(META_CHUNK_INDEX, chunkIndex);
         return new Document(text, metadata);
-    }
-
-    /**
-     * 按文档ID过滤删除向量（MilvusVectorStore.delete 支持 Expression 过滤）
-     */
-    private void deleteByDoc(MilvusVectorStore vectorStore, long docId) {
-        if (vectorStore == null) {
-            return;
-        }
-        try {
-            FilterExpressionBuilder b = new FilterExpressionBuilder();
-            Expression filter = b.eq("docId", docId).build();
-            vectorStore.delete(filter);
-        } catch (Exception e) {
-            logger.warn("清理文档向量异常（非致命，继续执行）, docId={}, err={}", docId, e.getMessage());
-        }
     }
 
     /**
@@ -725,44 +782,16 @@ public class RagTool {
     }
 
     /**
-     * 获取 Milvus 客户端（懒加载单例）
-     */
-    private MilvusServiceClient getMilvusClient() {
-        if (milvusClient == null) {
-            synchronized (this) {
-                if (milvusClient == null) {
-                    ConnectParam.Builder builder = ConnectParam.newBuilder()
-                            .withUri(uri)
-                            .withDatabaseName(database);
-                    if (StringTool.isNotBlank(username)) {
-                        builder.withAuthorization(username, password);
-                    }
-                    milvusClient = new MilvusServiceClient(builder.build());
-                }
-            }
-        }
-        return milvusClient;
-    }
-
-    /**
      * 向量存储缓存条目：记录构建时的嵌入模型配置指纹，指纹变化即重建
      */
     private static class VectorStoreEntry {
         private final String fingerprint;
-        private final MilvusVectorStore store;
+        private final VectorStore store;
 
-        private VectorStoreEntry(String fingerprint, MilvusVectorStore store) {
+        private VectorStoreEntry(String fingerprint, VectorStore store) {
             this.fingerprint = fingerprint;
             this.store = store;
         }
-    }
-
-    private KnowledgeBase requireBase(long baseId) {
-        KnowledgeBase kb = knowledgeBaseMapper.load(baseId);
-        if (kb == null) {
-            throw new IllegalArgumentException("知识库不存在, baseId=" + baseId);
-        }
-        return kb;
     }
 
 }

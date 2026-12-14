@@ -1,7 +1,6 @@
 package com.xxl.ai.api.business.session;
 
-import com.xxl.ai.api.business.harness.session.SessionEventTool;
-import com.xxl.ai.api.business.harness.session.SessionStateTool;
+import com.xxl.ai.api.business.harness.session.SessionTool;
 import com.xxl.ai.api.business.harness.skill.SkillArtifactTool;
 import com.xxl.ai.api.business.session.mapper.SessionEventMapper;
 import com.xxl.ai.api.business.session.mapper.SessionMapper;
@@ -36,9 +35,7 @@ public class SessionServiceSecurityTest {
     @Mock
     private SessionEventMapper sessionEventMapper;
     @Mock
-    private SessionEventTool sessionEventTool;
-    @Mock
-    private SessionStateTool sessionStateTool;
+    private SessionTool sessionTool;
     @Mock
     private SkillArtifactTool skillArtifactTool;
 

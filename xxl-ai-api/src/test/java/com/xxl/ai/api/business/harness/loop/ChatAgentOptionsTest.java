@@ -84,7 +84,7 @@ public class ChatAgentOptionsTest {
         agent.setTopP(0.9);
         agent.setMaxTokens(8192);
 
-        OpenAiChatOptions options = ChatStreamTool.buildChatOptions(agent, "glm-4-flash", null);
+        OpenAiChatOptions options = ChatTool.buildChatOptions(agent, "glm-4-flash", null);
         assertNotNull(options);
         assertEquals("glm-4-flash", options.getModel());
         assertEquals(0.7, options.getTemperature());

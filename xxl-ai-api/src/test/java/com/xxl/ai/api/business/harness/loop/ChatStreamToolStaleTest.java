@@ -1,8 +1,7 @@
 package com.xxl.ai.api.business.harness.loop;
 
-import com.xxl.ai.api.business.harness.session.SessionEventTool;
-import com.xxl.ai.api.business.harness.session.SessionResultTool;
-import com.xxl.ai.api.business.harness.session.SessionStateTool;
+import com.xxl.ai.api.business.harness.session.SessionTool;
+import com.xxl.ai.api.framework.util.I18nUtil;
 import com.xxl.ai.api.business.session.constant.SessionEventStatusEnum;
 import com.xxl.ai.api.business.session.constant.SessionMessageStatusEnum;
 import com.xxl.ai.api.business.session.constant.SessionStatusEnum;
@@ -12,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -21,12 +21,13 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * ChatStreamTool 生成超时判定（应用层 startedAt 优先，避免 DB 时区错位）单元测试
+ * ChatTool 生成超时判定（应用层 startedAt 优先，避免 DB 时区错位）单元测试
  *
  * @author xxl-ai 2026-12-07
  */
@@ -36,14 +37,10 @@ public class ChatStreamToolStaleTest {
     @Mock
     private SessionMessageMapper sessionMessageMapper;
     @Mock
-    private SessionResultTool sessionResultTool;
-    @Mock
-    private SessionEventTool sessionEventTool;
-    @Mock
-    private SessionStateTool sessionStateTool;
+    private SessionTool sessionTool;
 
     @InjectMocks
-    private ChatStreamTool chatStreamTool;
+    private ChatTool chatTool;
 
     @Test
     void testSettleStalePrefersStartedAtOverUtcAddTime() {
@@ -57,9 +54,9 @@ public class ChatStreamToolStaleTest {
         msg.setAddTime(new Date(now - 8L * 3600 * 1000));
         when(sessionMessageMapper.load(101L)).thenReturn(msg);
 
-        Boolean settled = ReflectionTestUtils.invokeMethod(chatStreamTool, "settleStale", 101L);
+        Boolean settled = ReflectionTestUtils.invokeMethod(chatTool, "timeoutProcess", 101L);
         assertEquals(Boolean.FALSE, settled);
-        verifyNoInteractions(sessionResultTool, sessionEventTool, sessionStateTool);
+        verifyNoInteractions(sessionTool);
     }
 
     @Test
@@ -73,17 +70,20 @@ public class ChatStreamToolStaleTest {
         msg.setStartedAt(new Date(now - 35L * 60 * 1000));
         msg.setAddTime(new Date(now));
         when(sessionMessageMapper.load(102L)).thenReturn(msg);
-        when(sessionResultTool.failedNotice("生成超时")).thenReturn("本条回复生成失败：生成超时");
-        when(sessionEventTool.appendError(50L, 102L, 0, "本条回复生成失败：生成超时")).thenReturn(9001L);
+        when(sessionTool.appendErrorEvent(eq(50L), eq(102L), eq(0), any(String.class))).thenReturn(9001L);
 
-        Boolean settled = ReflectionTestUtils.invokeMethod(chatStreamTool, "settleStale", 102L);
+        Boolean settled;
+        try (MockedStatic<I18nUtil> i18n = mockStatic(I18nUtil.class)) {
+            i18n.when(() -> I18nUtil.getString(any())).thenReturn("生成超时");
+            settled = ReflectionTestUtils.invokeMethod(chatTool, "timeoutProcess", 102L);
+        }
         assertEquals(Boolean.TRUE, settled);
-        verify(sessionEventTool).finishByMessageIds(List.of(102L), SessionEventStatusEnum.ABORTED.getCode());
-        verify(sessionEventTool).appendError(50L, 102L, 0, "本条回复生成失败：生成超时");
-        verify(sessionStateTool).applyWatermark(50L, 9001L);
-        verify(sessionResultTool).save(eq(102L), eq("partial"), eq("本条回复生成失败：生成超时"),
+        verify(sessionTool).finishEventsByMessageIds(List.of(102L), SessionEventStatusEnum.ABORTED.getCode());
+        verify(sessionTool).appendErrorEvent(eq(50L), eq(102L), eq(0), any(String.class));
+        verify(sessionTool).applySessionWatermark(50L, 9001L);
+        verify(sessionTool).saveMessage(eq(102L), eq("partial"), any(String.class),
                 eq(SessionMessageStatusEnum.ERROR.getCode()), any(Date.class));
-        verify(sessionStateTool).settle(50L, SessionStatusEnum.FAILED);
+        verify(sessionTool).finishSession(50L, SessionStatusEnum.FAILED);
     }
 
     @Test
@@ -97,15 +97,18 @@ public class ChatStreamToolStaleTest {
         msg.setStartedAt(null);
         msg.setAddTime(new Date(now - 35L * 60 * 1000));
         when(sessionMessageMapper.load(103L)).thenReturn(msg);
-        when(sessionResultTool.failedNotice("生成超时")).thenReturn("本条回复生成失败：生成超时");
-        when(sessionEventTool.appendError(51L, 103L, 0, "本条回复生成失败：生成超时")).thenReturn(9002L);
+        when(sessionTool.appendErrorEvent(eq(51L), eq(103L), eq(0), any(String.class))).thenReturn(9002L);
 
-        Boolean settled = ReflectionTestUtils.invokeMethod(chatStreamTool, "settleStale", 103L);
+        Boolean settled;
+        try (MockedStatic<I18nUtil> i18n = mockStatic(I18nUtil.class)) {
+            i18n.when(() -> I18nUtil.getString(any())).thenReturn("生成超时");
+            settled = ReflectionTestUtils.invokeMethod(chatTool, "timeoutProcess", 103L);
+        }
         assertEquals(Boolean.TRUE, settled);
-        verify(sessionEventTool).finishByMessageIds(List.of(103L), SessionEventStatusEnum.ABORTED.getCode());
-        verify(sessionResultTool).save(eq(103L), eq(""), eq("本条回复生成失败：生成超时"),
+        verify(sessionTool).finishEventsByMessageIds(List.of(103L), SessionEventStatusEnum.ABORTED.getCode());
+        verify(sessionTool).saveMessage(eq(103L), eq(""), any(String.class),
                 eq(SessionMessageStatusEnum.ERROR.getCode()), any(Date.class));
-        verify(sessionStateTool).settle(51L, SessionStatusEnum.FAILED);
+        verify(sessionTool).finishSession(51L, SessionStatusEnum.FAILED);
     }
 
     @Test
@@ -119,9 +122,9 @@ public class ChatStreamToolStaleTest {
         msg.setAddTime(new Date(now - 2L * 3600 * 1000));
         when(sessionMessageMapper.load(104L)).thenReturn(msg);
 
-        Boolean settled = ReflectionTestUtils.invokeMethod(chatStreamTool, "settleStale", 104L);
+        Boolean settled = ReflectionTestUtils.invokeMethod(chatTool, "timeoutProcess", 104L);
         assertEquals(Boolean.FALSE, settled);
-        verifyNoInteractions(sessionResultTool, sessionEventTool, sessionStateTool);
+        verifyNoInteractions(sessionTool);
     }
 
 }

@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS `xxl_ai_knowledge_doc` (
     `base_id`       BIGINT          NOT NULL                COMMENT '知识库ID',
     `name`          VARCHAR(200)    NOT NULL                COMMENT '文档名称',
     `content`       MEDIUMTEXT      NULL DEFAULT NULL       COMMENT '文档内容',
+    `file_type`     VARCHAR(20)     NULL DEFAULT NULL       COMMENT '原文件类型（扩展名）：doc/docx/ppt/pptx/pdf/txt/md',
     `chunk_count`   INT             NOT NULL DEFAULT 0      COMMENT '分片数量',
     `status`        TINYINT         NOT NULL DEFAULT 0      COMMENT '状态：0-未处理、1-已向量化、2-失败',
     `add_time`      DATETIME        NOT NULL                COMMENT '新增时间',
@@ -169,6 +170,7 @@ CREATE TABLE IF NOT EXISTS `xxl_ai_agent` (
     `temperature`         DOUBLE          NULL DEFAULT NULL     COMMENT '模型采样温度(0.0~2.0)，为空采用模型默认值',
     `top_p`               DOUBLE          NULL DEFAULT NULL     COMMENT '模型核采样(0.0~1.0)，为空采用模型默认值',
     `max_tokens`          INT             NULL DEFAULT NULL     COMMENT '单次生成最大Token数，为空采用模型默认值',
+    `resource_permission` TINYINT         NOT NULL DEFAULT 1    COMMENT '资源权限：0-仅可查看、1-工作区内修改（2-完全权限预留）',
     `publish_status`      TINYINT         NOT NULL DEFAULT 0    COMMENT '发布状态：0-未发布、1-已发布',
     `uuid`                VARCHAR(32)     NULL DEFAULT NULL     COMMENT '访问UUID',
     `add_time`            DATETIME        NOT NULL              COMMENT '新增时间',
@@ -425,8 +427,8 @@ VALUES
 -- 5、预设供应商模型（OpenRouter / OpenCodeGo 预置对话模型，Ollama 预置本地对话与嵌入模型，其余供应商模型由用户在页面拉取或手动添加）
 INSERT INTO `xxl_ai_supplier_model` (`id`, `supplier_id`, `name`, `model`, `type`, `status`, `add_time`, `update_time`)
 VALUES
-    (1, 2, 'deepseek v4.1 flash', 'deepseek-v4.1-flash', 0, 0, NOW(), NOW()),
-    (2, 2, 'glm 5.3', 'glm-5.3', 0, 0, NOW(), NOW()),
+    (1, 2, 'deepseek-v4.1-flash', 'deepseek-v4.1-flash', 0, 0, NOW(), NOW()),
+    (2, 2, 'glm-5.3-flash', 'glm-5.3-flash', 0, 0, NOW(), NOW()),
     (3, 3, 'Qwen3.5-0.8B', 'qwen3.5:0.8b', 0, 0, NOW(), NOW()),
     (4, 3, 'Qwen3.5-4B', 'qwen3.5:4b', 0, 0, NOW(), NOW()),
     (5, 3, 'Qwen-Embedding-0.6B', 'qwen3-embedding:0.6b', 1, 0, NOW(), NOW());
