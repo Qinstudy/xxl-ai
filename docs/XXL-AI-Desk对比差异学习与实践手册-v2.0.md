@@ -2,11 +2,11 @@
 
 | 项 | 内容 |
 |---|---|
-| **文档版本** | `v2.7`（双维对比差异学习 + 功能点显微源码拆解 + Harness 9/9 全组件双边源码深挖收官 + 云版工具回调原版vs扩展纠偏 + 云本三表演进剖析 + 实战闯关完全版） |
-| **编写日期** | `2026-12-07`（`2026-12-10`~`12-11` 增补第四/五章纠偏与 Harness 9/9 全组件沉淀，Model 收官含多模态视觉实锤 Bug 与前台静默切模型辨析） |
-| **Desk 适用基线** | `xxl-ai-desk v1.9.1-SNAPSHOT`（HEAD `4b8a9ba4`，分支 `merge/upstream-1.8.1`） |
-| **历史对比基线** | `xxl-ai-desk v1.5.0-SNAPSHOT`（`250813f`，即 `v1.0` 学习大纲基线） |
-| **云版对标基线** | `xxl-ai-api 1.9.1-SNAPSHOT`（Spring Boot 3 + Spring AI + MyBatis + Redis Stream） |
+| **文档版本** | `v2.8`（双维对比差异学习 + 功能点显微源码拆解 + Harness 9/9 全组件双边源码深挖 + 云版工具回调/三表演进 + v2.0.1 桌面端亮点、三大收敛对比与知识库 Embedding/OCR 拆解） |
+| **编写日期** | `2026-12-07`（`2026-12-10`~`12-11` 增补第四/五章纠偏与 Harness 9/9；`2026-12-15` 增补 `v2.0.0`/`v2.0.1-SNAPSHOT` 桌面端四大亮点、双端三大收敛对比及知识库 Embedding/OCR 拆解） |
+| **Desk 适用基线** | `xxl-ai-desk v2.0.1-SNAPSHOT`（已合入 `upstream/master` `c125fa36`，合并提交 `e231a228`，分支 `merge/upstream-1.8.1`） |
+| **历史对比基线** | `xxl-ai-desk v1.5.0-SNAPSHOT`（`250813f`）→ `v1.9.1-SNAPSHOT`（`4b8a9ba4`） |
+| **云版对标基线** | `xxl-ai-api 2.0.1-SNAPSHOT`（Spring Boot + Spring AI + MyBatis + Redis Stream + Tika） |
 | **目标读者** | 熟悉 `xxl-ai` 云版（Java / Spring Boot / `business` 与 `harness` 分层），需要快速吃透 Desk v1.9.1 架构并上手 TypeScript / Electron / Pi 实战的工程师 |
 | **配套文档** | [XXL-AI-Desk桌面端近期需求与实现梳理文档-v1.8.1.md](./XXL-AI-Desk桌面端近期需求与实现梳理文档-v1.8.1.md) · [Desk 开发 Skill](../.agents/skills/xxl-ai-desk/SKILL.md) · [仓库开发规范](../AGENTS.md) |
 
@@ -1073,6 +1073,65 @@ desk_message + desk_message_event
 | **会话文件上传与卡片交付** | 对话通过系统对话框上传文件至 `<project>/tmp`（移除自动回收副本），持久化 `desk_message.attachments_json`；`FileCard.vue` 与 `MarkdownBlock` 渲染一致卡片，支持系统默认应用预览与「另存为」下载；`desk-file://` 解析媒体 | 与云版工作区文件预览/下载同步上线 | `common/shared/fileTypes.ts`<br>`toolPanel/file/{shared/upload,main/fsService}.ts`<br>`chat/renderer/components/FileCard.vue`<br>`platform/main/saveFileService.ts` |
 | **内置工具目录 & 供应商** | 扩展中心新增只读「内置工具」目录（`fs/shell/browser/interaction`）；9 家预设供应商；浏览器工具新增非前台截图舞台 `browserStage.ts` 与动作可视化 | 对齐云版内置工具在线查看 | `plugin/tool/renderer/{catalog,pages}.ts`<br>`settings/provider/main/providerService.ts`<br>`toolPanel/browser/main/browserStage.ts` |
 | **AppCenter（笔记 / 工具箱）** | 应用市场与我的应用共用 `AppCard.vue`；`note` 新增前进/后退状态缓存 `editorStateCache.ts` 与 MarkText 风格主题；**新增离线 `toolbox`（6 款本地工具）** | Desk 桌面工作台特有生态 | `appCenter/appCenter/shared/registry.ts`<br>`appCenter/apps/note/renderer/components/CodeEditor/{editorStateCache,editorThemes}.ts`<br>`appCenter/apps/toolbox/renderer/{config/tools,components/tools/*}.vue` |
+| **Bot 助理（v2.0.1）** | 新增常驻型个人助理：`desk_bot*` 三表、独立 `bot/worker/entry.ts` 子进程、`decision.ts` 无工具严格 JSON 规划/验收、`delegation.ts` 委派子会话与 `supervisor.ts` 防死循环巡检 | 云版目前未建 Bot 实体（Desk 领先落地） | `bot/main/{ddl,schema,botService,decision,delegation,supervisor,taskService}.ts`<br>`bot/worker/entry.ts`<br>`bot/renderer/pages/{chat,tasks,config}/index.vue` |
+| **本地知识库（v2.0.0）** | 扩展中心新增离线文档解析（`@firecrawl/anydoc`）+ `/embeddings` 向量化 + SQLite `BLOB` 存储 + `desk_agent.kb_ids` 绑定与主进程前置 RAG 检索事件 | 对齐云版 `RagTool` / `DocumentParseTool` / `RagTraceAdvisor` | `plugin/knowledge/{shared,main,preload,renderer}`<br>`plugin/knowledge/main/{documentParse,embedding,retrievalService,knowledgeDocService}.ts`<br>`harness/main/loop/turn.ts` |
+| **会话渲染 LRU 隔离（v2.0.0）** | `useRecentSessions.ts`（上限 10）隔离挂载近期会话与工具面板，切走草稿即清理，兼顾切换零卡顿与内存上限 | 对应云版 `useChatDraft` + 会话视图隔离 | `chat/renderer/composables/useRecentSessions.ts`<br>`chat/renderer/components/ChatRegion.vue` |
+| **Shell 写意图静解析（v2.0.0）** | `shellPolicy.ts` 按命令语义精确识别写类操作数、重定向与输出长参，过滤 `/dev/null` 与卷根 `df /`，降低审批打扰 | 对齐云版静态安全思路，Desk 精细度更高 | `harness/worker/tool/shellPolicy.ts` |
+
+### 6.1 v1.9.1 → v2.0.1-SNAPSHOT 桌面端四大架构亮点
+
+在合入 `upstream/master`（`4b8a9ba4..c125fa36`）后，桌面端在架构设计上新增了 4 个典型工程亮点：
+
+1. **Bot 助理的“监督者 vs 执行者”职责硬隔离**：
+   - 分层明确：Agent 是能力、Session 是一次会话、Schedule 是触发时机、**Bot 是承载独立身份与记忆、对目标拆解与结果验收负长期责任的主体**。
+   - [decision.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/bot/main/decision.ts#L1-L87) 的 `planTask` / `reviewStep` 采用无工具单次补全 + 严格 JSON 校验（温度 `0.2`），不让 Bot 直接操作文件系统；执行统一经 [delegation.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/bot/main/delegation.ts#L26-L80) 创建/复用 `triggerType = 'bot'` 标准会话交付 Harness 执行，直接复用整套沙箱与审批守卫，并由 [supervisor.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/bot/main/supervisor.ts#L10-L21) 以 `BOT_MAX_STEPS`、`BOT_MAX_STEP_ATTEMPTS`、`BOT_MAX_REPLANS`、`BOT_MAX_PROGRESS_FAILURES` 多重硬熔断兜底防死循环。
+2. **“零外置中间件”的克制本地 RAG 设计**：
+   - 桌面端不绑 Milvus / Docker / Qdrant，靠 **`@firecrawl/anydoc` 离线转 Markdown（[documentParse.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/plugin/knowledge/main/documentParse.ts)） + SQLite `BLOB` 存 `Float32Array` + 主进程余弦相似度（[retrievalService.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/plugin/knowledge/main/retrievalService.ts)）** 闭环；支持同模型查询向量缓存与单库异常自动写入 `degraded` 降级。
+3. **写意图级静态命令分析（降 HITL 审批噪音）**：
+   - [shellPolicy.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/harness/worker/tool/shellPolicy.ts#L17-L71) 区分全写类命令（`rm/mkdir/chmod/tee`）、末参目标类（`cp/mv/ln/rsync`）、就地改写类（`sed/perl -i`）、`>` 重定向与 `--output` 等长参数，放行读取参数、`/dev/null` 等无害设备与 `df /` 等裸卷根目录，仅在真实写盘或危险命令时弹窗拦截。
+4. **会话渲染 LRU 隔离与云本模型同构**：
+   - [useRecentSessions.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/chat/renderer/composables/useRecentSessions.ts) 以 36 行代码维护 `RECENT_SESSION_LIMIT = 10` 的保活窗口，兼顾高频切换零卡顿与内存可控；同时 `Message/Step/Event`、`resourcePermission`、知识库事件在云版与 Desk 两边趋同，后续对比学习与双向移植成本显著下降。
+
+### 6.2 对比差异深挖：云版 vs 桌面端三大收敛设计
+
+针对 `v2.0` 中两端表面命名趋同、但底层实现机制截然不同的三块核心能力，直接按源码差异对照：
+
+| 趋同模块 | 相同点（概念与模型同构） | 云版（`xxl-ai-api` / `xxl-ai-ui`）实现差异 | 桌面端（`xxl-ai-desk`）实现差异 | 差异根因与学习提示 |
+|---|---|---|---|---|
+| **1. `Message / Step / Event`** | 两端统一为 `1 Message → N Step（模型请求+工具） → M StepItem`；共用同构 `turnSteps.ts` 与 `StepTelemetry` 口径，最终正文只取末步模型正文 | 经 Redis Stream + SSE 推送，支持断线重放 `resetLiveTurn`；管理端 [SessionTrace.vue](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-ui/src/modules/business/chat/components/SessionTrace.vue) 与自研 `TraceInspectorDrawer` 并存 | 经 Electron `IPC` 直推；直接落库 Pi-AI 原始多内容块（`text` / 未脱敏 `thinking`），按显式 `turnId` 聚合；观测区复用 `Step[]` | 云版强调无状态断点续传；桌面端直存 SDK 原始块结构 |
+| **2. `resourcePermission`** | System Prompt 软约束（[ContentTool.java](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/content/ContentTool.java#L145-L154) vs [prompt.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/harness/main/content/prompt.ts#L94-L105)）+ `READ_ONLY` 下剥离 Shell 与文件写工具 | 挂在 **Agent 级**，仅开放 `0 READ_ONLY` / `1 WORKSPACE_WRITE`（`FULL_ACCESS` 注释预留）；硬裁剪在 [RuntimeToolFactory.java](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/runtime/RuntimeToolFactory.java#L106-L143) 只裁内置 `fs/shell`（外加 Fork `[SEC-002]`），**未按 `readOnlyHint` 过滤写类 MCP 工具** | 挂在 **Session 级**，完整开放 3 档（含 `full-access`）；**四层纵深拦截**：① 内置工具目录过滤（[registry.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/harness/worker/tool/registry.ts#L86)）；② **MCP 按 `readOnlyHint === true` 过滤**（[convert.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/harness/worker/mcp/convert.ts#L106)）；③ `sandbox.ts` 越界拉起 `ApprovalPanel`；④ `shellPolicy.ts` 写意图分析 | 云版替公网访客兜底且无实时运维审批弹窗；桌面端保护本机真实文件系统且有 GUI HITL 承接 |
+| **3. 知识库事件（RAG）** | 均建模为 `toolSource = 'rag'` 的工具事件，归属 `Step 1`（首个模型请求前），记录检索词、命中片段与耗时；支持 `doc/docx/ppt/pptx/pdf/txt/md` | **Spring AI AOP 装饰器链**：[RagTraceAdvisor.java](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/rag/RagTraceAdvisor.java#L29-L89) 包装 `QuestionAnswerAdvisor`，在 `before()` 钩子中按库分别发射 `KnowledgeRetrieval` 事件；向量存储为 `RedisRagTool` / `MilvusRagTool`（Fork 叠加 `RagBm25Tool` 混合 RRF） | **主进程显式前置编排**：[turn.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/harness/main/loop/turn.ts#L110-L163) 在拉起 Worker 前一次查完所有关联知识库，发出聚合 `search_knowledge` 事件（单库失败发 `notice` 降级），手动拼入提示词上下文 | 云版复用 Spring AI Advisor 钩子；桌面端受限于「Worker 不碰 SQLite」铁律，必须在 Main 进程先检索再传参 |
+
+### 6.3 知识库底层拆解：联网/本地 Embedding 接口与扫描版 PDF 拒收 OCR（含云版对比）
+
+很多读者易把“桌面端本地知识库”误解为软件内嵌了离线向量模型和 OCR 引擎。实际入库与解析链路如下：
+
+```text
+原文件 (.pdf/.docx/.pptx/.md)
+  ──▶ [1] parseDocument()   (@firecrawl/anydoc 离线解析，ocr: 'reject')  ──▶ 清洗后 Markdown 存 desk_knowledge_doc.content
+  ──▶ [2] splitContent()    (按 chunkSize / chunkOverlap 切分文本块)     ──▶ string[] chunks
+  ──▶ [3] embedTexts()      (POST {baseUrl}/embeddings，每批 16 条)     ──▶ number[][] vectors
+  ──▶ [4] encodeVector()    (Float32Array 原始字节流)                    ──▶ SQLite desk_knowledge_chunk.embedding (BLOB)
+```
+
+1. **为什么仍依赖“联网 / 本地 Embedding 接口”？（[embedding.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/plugin/knowledge/main/embedding.ts)）**
+   - `xxl-ai-desk` 安装包**未内嵌任何 Embedding 模型权重或推理引擎**（避免 Electron 包体膨胀数百 MB～GB 级并陷入跨平台显卡兼容泥潭）。
+   - `resolveEmbeddingConfig` 校验所选模型类型为 `'embedding'` 后，通过 `fetch` 调用标准 OpenAI 兼容协议 `POST {baseUrl}/embeddings`：
+     - **联网路径**：选阿里云百炼、硅基流动、智谱等在线供应商，分片文本出网换取向量（按量计费、断网不可用）；
+     - **本地路径**：由用户本机自行运行 **Ollama**（`http://127.0.0.1:11434`，如 `qwen3-embedding:0.6b`）等兼容服务，纯离线请求回环地址。
+   - **工程细节与隐患**：`embedBatch` 每批固定 `16` 条、超时 `60s`，按服务端返回的 `index` 重排防乱序，并校验返回数量与批内维度一致；写入时将 `number[]` 转为 `Float32Array` 字节流（1024 维仅 4KB）存 `BLOB` 并记录 `embedding_dim`。**坑点**：检索时 SQL 仅校验 `embedding_dim` 相等，若在同知识库切换“维度相同但模型系列不同”的 Embedding 模型而不重建向量，语义空间不一致会导致检索得分完全失真且无报错。
+2. **为什么“不支持扫描版 PDF 的内置 OCR”？（双端源码实证对照）**
+   - 文本型 PDF 内含字符编码流可直接抽取；扫描版 PDF 每页本质是一张位图，**无文本层**，必须靠 OCR/视觉模型识别像素。
+   - **桌面端**（[documentParse.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/plugin/knowledge/main/documentParse.ts#L50-L58)）：`txt/md` 直接读文件，其余格式调用 `@firecrawl/anydoc` 的 **`toMarkdown(path, { ocr: 'reject' })`**，发现缺少文本层的页面立刻抛出 `needsOcr` 与具体页码 `error.pages` 拒绝入库。
+   - **云版对比**（[DocumentParseTool.java](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-api/src/main/java/com/xxl/ai/api/business/harness/rag/DocumentParseTool.java#L38-L46) + [pom.xml](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-api/pom.xml#L107-L111) + [Dockerfile](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-api/Dockerfile)）：云版同样**未实现扫描版 PDF 解析也未使用 OCR**（基础镜像 `eclipse-temurin:17-jre` 无 `tesseract-ocr`，仅靠 `TikaDocumentReader` 抽纯文本，上限 200 万字符；纯空白直接抛 `"未解析出文本内容（扫描版 PDF 需要 OCR，暂不支持）"`）。
+   - **混合 PDF 行为差异**：面对“既有文字页又夹杂纯图片扫描页”的混合 PDF，桌面端 `anydoc` 会因部分页缺文本层而**整份拒收**（更严谨不静默丢页）；云版 Tika 因整体非空**不会报错，但会静默丢弃所有图片页文字**（易埋下漏召回盲区）。后续补齐 OCR 相比捆绑传统 Tesseract，更轻量的演进路线是将缺文本层页面转图片交由已配置的 VLM（多模态视觉模型）转 Markdown。
+
+### 6.4 v2.0.1 架构 Trade-off 与生产盲区审视
+
+- **本地 RAG 规模天花板**：[retrievalService.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/plugin/knowledge/main/retrievalService.ts#L58-L91) 在主进程一次性读取目标库全部同维 chunk 做内存遍历计算余弦相似度，无 ANN 索引也无 BM25 词法混合；数千分片内轻量快捷，数万分片以上会阻塞主进程事件循环，且精确报错码/专有名词召回弱于云端混合 RRF。
+- **Shell 静态分析防误操作不防恶意绕过**：[shellPolicy.ts](file:///e:/code/spring-ai-project/juejin-gitee/xxl-ai-workbuddy/xxl-ai-desk/src/modules/harness/worker/tool/shellPolicy.ts#L6-L8) 明确不处理 `$VAR` / `$(...)` 动态展开，也不能拦住 `python -c`、`node -e` 等脚本内部写盘；定位是减少常规操作的审批噪音。
+- **Bot Token 放大与弱模型阈值**：多步任务会叠加「Plan + 执行轮次 + Review + 重试/重规划 + 总结」的 Token 成本，且 `decision.ts` 依赖纯文本解析 JSON，小模型易触发解析失败；常驻巡检在应用退出后暂停。
+- **SQLite 升级数据迁移缺口**：大版本结构变更（如 `v2.0` 新增知识库与 Bot 表）仍会触发旧库备份重建，虽经 `syncProvidersFromBackup` 保住了供应商与 GLM API Key，但旧会话、记忆、知识库与 Bot 数据不会自动迁入新库，后续极需引入版本号驱动的增量 `ALTER TABLE` 迁移。
 
 ---
 

@@ -1,4 +1,4 @@
-# XXL-AI-Desk 桌面端近期需求与实现梳理文档（基于 `merge/upstream-1.8.1`，同步至 `v1.9.1-SNAPSHOT`）
+# XXL-AI-Desk 桌面端近期需求与实现梳理文档（基于 `merge/upstream-1.8.1`，同步至 `v2.0.1-SNAPSHOT`）
 
 > 本文档基于仓库 `merge/upstream-1.8.1` 分支中 **许雪丽（`xuxueli`）** 关于 `xxl-ai-desk` 桌面端（及对应文档/规范）的 Git 提交记录与当前源码状态梳理生成，用于团队需求盘点、架构对齐与功能验收。
 
@@ -8,11 +8,11 @@
 
 | 项 | 说明 |
 |---|---|
-| **基准分支** | `merge/upstream-1.8.1`（已合入 `upstream/master` 至 `4b8a9ba4`，版本标识 `1.9.1-SNAPSHOT`） |
+| **基准分支** | `merge/upstream-1.8.1`（已合入 `upstream/master` 至 `c125fa36` / 合并提交 `e231a228`，版本标识 `2.0.1-SNAPSHOT`） |
 | **统计作者** | `xuxueli` |
 | **统计范围** | `xxl-ai-desk`（兼及 `.agents/skills/xxl-ai-desk/SKILL.md` 与 `doc/XXL-AI官方文档.md` 中本地版章节） |
-| **重点分析窗口** | `v1.5.0` 标签（`3674a063`，2026-11-08）之后至 `4b8a9ba4`（2026-12-06），实际变更集中于 **2026-11-14 ~ 2026-12-06**，共 **82 次**非合并提交（其中 2026-12-05 ~ 12-06 新增 **23 次**，涵盖 `v1.6.0`、`v1.7.0`、`v1.8.0`、`v1.9.0` 四个大版本及 `v1.9.1-SNAPSHOT` 初期） |
-| **目标技术栈** | Electron + Vue 3 + TypeScript + Element Plus + Pinia + Pi（`pi-ai` / `pi-agent-core`）+ SQLite（`better-sqlite3` + Drizzle ORM）+ `croner` |
+| **重点分析窗口** | `v1.5.0` 标签（`3674a063`，2026-11-08）之后至 `c125fa36`（2026-12-14），实际变更集中于 **2026-11-14 ~ 2026-12-14**，共 **97 次**相关提交（其中 2026-12-12 ~ 12-14 新增 **15 次**，覆盖 `v2.0.0` 正式版与 `v2.0.1-SNAPSHOT`） |
+| **目标技术栈** | Electron + Vue 3 + TypeScript + Element Plus + Pinia + Pi（`pi-ai` / `pi-agent-core`）+ SQLite（`better-sqlite3` + Drizzle ORM）+ `croner` + `@firecrawl/anydoc` |
 
 ### 历史基线（v1.1.0 ~ v1.5.0）简述
 
@@ -28,7 +28,7 @@
 
 ---
 
-## 二、版本演进总览（2026-11-14 ~ 2026-12-06）
+## 二、版本演进总览（2026-11-14 ~ 2026-12-14）
 
 | 版本 | 日期 | 核心演进主题 | 关键交付与代表 Commit |
 |---|---|---|---|
@@ -38,6 +38,8 @@
 | **v1.8.1-SNAPSHOT（初期）** | 2026-11-29 | **工具箱内置应用、非前台截图修复、SKILL 导入增强与跨端对齐** | 新增「工具箱（Toolbox）」内置应用（`a6b623ee`, `7342427d`）、修复浏览器非前台窗口截图（`597bae1a`）、SKILL 导入结果结构化弹窗（`d6b7214d`, `9a9380bb`）、按轮次收敛的消息删除（`3c6e932c`）、`DeskTooltip` 替换 `el-tooltip`（`462e2e18`）、文案报错标准化（`db16322a`） |
 | **v1.9.0** | 2026-12-05 ~ 2026-12-06 | **会话三表重构、长期记忆独立化、发送队列、定时任务属性重构与笔记升级** | 笔记状态前进/后退与 MarkText 风格主题（`a81fbdb9`）、极简灰与配色一致性优化 + 连续 5 次异常判定修复（`a1e32d75`）、独立 `plugin/memory`（`desk_memory` 表 + 全局开关）与会话发送队列 `queue.ts` + 调度过期策略/非法配置日志修复（`9e630b70`, `0a549383`）、任务与会话属性重构为 `resourcePermission / runMode / collaborationMode`（`01a3b188`）、`Session / Message / Event` 三表重构 + 实时指标投影 + 移除 `desk_llm_trace` 收敛观测双 Tab + 移除 `general` 工具组 + 依赖升级（`c15a6376`, `83ec0da8`）、调度巡检 watchdog 异常处理增强（`b3d1dc70`）、v1.9.0 发布（`c1bc86e1`, `b86d721e`） |
 | **v1.9.1-SNAPSHOT（初期）** | 2026-12-06 | **HITL 面板重构、会话文件上传/卡片预览下载、统一 `retry` 事件与 2min 超时收口** | `ApprovalPanel` / `QuestionPanel` 替换旧面板与交互状态归一化（`cbffd1ae`, `6281b88f`）、步骤过程与正文分层 + 耗时 1s 起算 + 调度状态统一 `skipped` + `harness/shared/provider.ts` 单一来源（`1f61899d`）、会话文件上传至 `<project>/tmp`（支持音视频）+ `FileCard` 与 Markdown 交付卡片 + 系统预览与另存为下载（`29b9c3e3`, `c5fa70a1`, `cdba4663`, `050e0c20`, `ab683faa`, `5f008796`）、`retry` 过程事件 + 连续 5 次/间隔 3s 重试循环 + Pi 模型请求统一 2min 默认超时（`5dfce739`, `e6968b74`）、更新 Desk `SKILL.md`（`1601ee17`）、升级至 `1.9.1-SNAPSHOT`（`4b8a9ba4`） |
+| **v2.0.0** | 2026-12-12 ~ 2026-12-13 | **本地知识库、步骤模型统一、会话渲染 LRU 隔离、Shell 写意图识别与工作区删文件** | Shell `shellPolicy.ts` 写操作意图精细识别（`ca16ebe5`）、`Message/Step/Event` 步骤渲染统一（`927e9bd1`）、工作区支持手动删除文件（`47eeebed`）、会话与工具面板 LRU 隔离渲染 `useRecentSessions`（`cfb8b2b6`~`f4761aee`）、本地知识库 `plugin/knowledge`（`@firecrawl/anydoc` 离线解析 + SQLite 向量分块 + `desk_agent.kb_ids` 绑定，`64fec6f0`, `04c681db`, `c0c81cc2`）、命中提示 Tooltip 与搜索弹窗布局优化（`44ff4a77`）、`electron-builder.yml` 排除 Windows 调试符号瘦身（`00a8775b`） |
+| **v2.0.1-SNAPSHOT** | 2026-12-13 ~ 2026-12-14 | **Bot 助理上线（常驻个人助理与长程任务监督）** | 新增独立 `modules/bot` 模块（`desk_bot` / `desk_bot_message` / `desk_bot_task`、独立 `bot/worker/entry.ts`、规划/验收 JSON 决策与周期巡检防死循环熔断，`35f50bfa`）、版本号升级至 `2.0.1-SNAPSHOT`（`c125fa36`） |
 
 > [!IMPORTANT]
 > **源码已落地但 Release Notes / Commit 描述易遗漏的关键核查发现**：
@@ -47,6 +49,7 @@
 > 4. **`9e630b70` 实际包含两大核心功能落地**：该提交的 Commit Message 仅写了定时任务过期策略与非法配置日志修复，但其 Diff 同步完整落地了**长期记忆独立模块 `plugin/memory`（`desk_memory` 表 + 全局开关）**与**会话发送队列（`chat/renderer/store/queue.ts`）**。
 > 5. **`c15a6376` 同步移除独立 Trace 表与通用工具组**：伴随 `Session / Message / Event` 三表重构，代码彻底移除了 `desk_llm_trace` 表与旧「模型通讯」Tab，并移除了 `worker/tool/general.ts` 通用工具组。
 > 6. **部分写入官方 v1.9.0 Release Notes 的特性实际在 `v1.9.0` 版本号提交之后合入**：如 `6281b88f`（HITL 面板重构）、`29b9c3e3`~`5f008796`（会话文件上传、卡片渲染与预览下载）、`5dfce739` / `e6968b74`（`retry` 事件与 2min 超时收口）均在 `b86d721e` 之后合入 `1.9.1-SNAPSHOT`。
+> 7. **SQLite 升级重建已内置供应商/API Key 自动回迁**：`src/main/db.ts` 在旧库结构不兼容触发备份重建后，会主动调用 `syncProvidersFromBackup(result.backupFile)` 将供应商、模型与 API Key（如智谱 GLM）迁入新库（其余业务表仍需从备份恢复）。
 
 ---
 
@@ -295,31 +298,94 @@
 
 ---
 
-## 四、v1.9.1-SNAPSHOT 在研方向与后续 Roadmap
+### 需求域 10：Bot 助理——常驻个人助理与长程任务委派监督（Bot）
 
-根据 `doc/XXL-AI官方文档.md` 中 `v1.9.1 Release Notes[ING]` 与 `TODO LIST` 的记录，当前桌面端仍处于「规划/进行中」但尚未完全在代码中落位的需求包括：
+- **关联版本**：v2.0.1-SNAPSHOT
+- **关键提交**：`35f50bfa`、`c125fa36`
+
+#### 10.1 需求目标与定位
+在「Agent（能力）、Session（一次会话）、Schedule（触发时机）」之上建立承载独立身份、长期记忆并对目标拆分与结果验收负长期责任的常驻个人助理实体，实现多步骤长程目标的自主推进、失败纠偏与重规划。
+
+#### 10.2 核心架构亮点与功能规格
+1. **监督者与执行者职责硬隔离（`bot/main/{decision,delegation,supervisor}.ts`）**
+   - **纯决策层（`decision.ts`）**：`planTask` 与 `reviewStep` 刻意使用**无工具单次补全 + 严格 JSON 校验**（温度 `0.2`），让 Bot 专注于“拆解步骤计划”和“对照验收标准审查”，不直接下场读写文件或跑命令。
+   - **标准化委派层（`delegation.ts`）**：通过 `delegateStep` 创建或复用 `triggerType = 'bot'` 的标准会话（携带项目绑定的 `agentId`、`providerId/modelId` 与 `resourcePermission`），交由 `@modules/harness` 的 `runTurn` 执行；单步重试时若项目与 Agent 未变则复用上次子会话保留执行上下文，直接复用整套沙箱、审批守卫与观测面板。
+2. **独立 Worker 子进程与数据持久化（`bot/main/ddl.ts`、`bot/worker/entry.ts`）**
+   - 新增三张核心表：`desk_bot`（身份指令、长期记忆、巡检间隔、`project_bindings_json` 等）、`desk_bot_message`（对话与 `event_json` 任务同步事件）、`desk_bot_task`（标题、目标、验收标准、`plan_json`、`progress_json`、失败/重规划计数、状态与超时）。
+   - 渲染层落地对话/任务/配置三页及事件/任务卡片；模型补全独立运行于 `bot/worker/entry.ts` 子进程，遵守“Worker 不碰数据库”约束。
+3. **周期巡检与多重防死循环硬熔断（`bot/main/supervisor.ts`、`shared/contracts.ts`）**
+   - `supervisor.ts` 按 `inspectionIntervalSeconds`（不低于 `BOT_INSPECTION_MIN_SECONDS`）定期巡检可执行任务，推进中实时向 `desk_bot_message` 写入操作同步事件。
+   - 内置多维度硬熔断常数（`BOT_MAX_STEPS`、`BOT_MAX_STEP_ATTEMPTS`、`BOT_MAX_REPLANS`、`BOT_MAX_PROGRESS_FAILURES`、`BOT_MAX_CONCURRENT_TASKS`）：连续失败、阻塞或重规划超限时自动 fail 收口，防止自治 Agent 陷入无限重试死循环。
+
+---
+
+### 需求域 11：本地知识库——离线多格式解析与零外置向量检索（Knowledge）
+
+- **关联版本**：v2.0.0
+- **关键提交**：`64fec6f0`、`04c681db`、`44ff4a77`、`c0c81cc2`
+
+#### 11.1 需求目标
+在桌面端不引入 Milvus / Redis / Qdrant 等任何外部向量中间件的前提下，为扩展中心提供与云端能力对齐的多格式知识文档解析、向量化入库与 Agent 会话自动检索能力。
+
+#### 11.2 核心架构亮点与功能规格
+1. **领域模型与存储目录（`plugin/knowledge/main/{ddl,schema,knowledgePath}.ts`）**
+   - 新增 `desk_knowledge_base`、`desk_knowledge_doc`、`desk_knowledge_chunk` 三张表；`desk_agent` 新增 `kb_ids` 字段绑定知识库。
+   - 原始文档按库隔离落盘于用户数据目录 `knowledge/{baseId}` 下（`docNameOf` 剥离扩展名，`knowledgeDocService.ts` 支持上传、编辑改名、删除联动清分块与原文件）。
+2. **纯本地文档解析与显式拒收扫描版 PDF（`plugin/knowledge/main/documentParse.ts`）**
+   - 支持 `txt / md / doc / docx / ppt / pptx / pdf` 7 种格式：`txt/md` 直接 UTF-8 读取并清洗空白，其余格式引入 `@firecrawl/anydoc`（`toMarkdown(path, { ocr: 'reject' })`）在本机离线转写为 Markdown，不发起任何外部请求。
+   - 不内置 OCR 引擎：遇到无文本层的扫描版 PDF 时，`anydoc` 抛出 `needsOcr` 及精确页码数组，由 `describeParseError` 转为可读错误直接拒绝入库（同步拦截 `encrypted`、`unsupported`、`resourceLimit`）。
+3. **OpenAI 兼容 Embedding 链路与二进制紧致存储（`plugin/knowledge/main/{embedding,chunk,retrievalService}.ts`）**
+   - 本安装包不内置离线模型权重：`resolveEmbeddingConfig` 读取 `desk_provider` 中已启用且类型为 `'embedding'` 的模型，统一走 `POST {baseUrl}/embeddings`（既可对接硅基流动/百炼/智谱等云端接口，也可对接本机 Ollama 如 `qwen3-embedding:0.6b`）。
+   - `embedTexts` 按 `EMBED_BATCH_SIZE = 16` 分批串行请求（单批超时 60s），按 `index` 重排响应并校验向量数量与维度一致性；向量通过 `encodeVector` 转为 `Float32Array` 原始字节流存入 SQLite `BLOB`（同时记录 `embedding_dim`）。
+   - `retrieveKnowledge` 检索时对同一 Embedding 模型缓存查询向量、先按 `embedding_dim` 过滤、解码 `Float32Array` 做内存余弦相似度并全局重排截断（`KNOWLEDGE_CONTEXT_MAX_CHARS`）；单库失败写入 `degraded` 列表自动降级，不阻断其他知识库。
+4. **Harness 前置检索与事件对齐（`harness/main/loop/turn.ts`）**
+   - 因 Worker 不访问 SQLite，知识库检索在主进程 `turn.ts` 启动 Worker 前显式执行：依次发出 `tool_start` / `tool_end`（`toolName = 'search_knowledge'`、`toolSource = 'rag'`、`stepNo = 1`），把命中的 `hits` 与 `degraded` 持久化到 `desk_message_event` 并发送给前端渲染，再把上下文片段注入 Worker 提示词。
+
+---
+
+### 需求域 12：会话渲染 LRU 隔离、步骤模型统一与 Shell 写意图精细拦截
+
+- **关联版本**：v2.0.0
+- **关键提交**：`ca16ebe5`、`927e9bd1`、`47eeebed`、`cfb8b2b6`~`f4761aee`、`00a8775b`
+
+#### 12.1 核心亮点与实现
+1. **会话区域与工具面板 LRU 渲染隔离（`chat/renderer/composables/useRecentSessions.ts`、`ChatRegion.vue`）**
+   - 维护按使用顺序排列的最近会话列表，上限 `RECENT_SESSION_LIMIT = 10`；已挂载的最近会话切回时免销毁重建卡顿，草稿态切为真实会话后即时移除草稿挂载，超过上限从队尾淘汰以控制渲染进程内存占用。
+2. **`Message / Step / Event` 渲染逻辑彻底统一（`chat/renderer/utils/turnSteps.ts`、`SessionConversationPanel.vue`）**
+   - 统一 `Message → Step → Event` 解析与渲染口径，使对话区时间线与观测区会话轨迹 100% 同构，并与云版 2.0 步骤模型对齐，降低跨端对照与维护成本。
+3. **Shell 权限拦截的写操作意图精细识别（`harness/worker/tool/shellPolicy.ts`）**
+   - 将粗粒度路径字符串匹配重写为带命令语义的纯函数分析：区分 `WRITE_OPERAND_COMMANDS`（`rm/mkdir/touch/chmod/tee` 等）、`WRITE_DEST_COMMANDS`（`cp/mv/ln/rsync` 仅校验末位目标参数）、`IN_PLACE_COMMANDS`（`sed/perl/ruby -i`）、重定向 `>` 目标与 `--output` 等长参数；过滤 `/dev/null` 等无害设备与 `df /` 等裸卷根目录，大幅降低只读排查命令触发的 HITL 审批打扰。
+4. **工作区与工程打包体验打磨（`47eeebed`、`44ff4a77`、`00a8775b`）**
+   - 支持在会话工作区手动删除文件；优化搜索弹窗布局与命中片段 Tooltip；更新 `electron-builder.yml` 排除 Windows 调试符号与冗余嵌套依赖以进一步缩减安装包体积。
+
+---
+
+## 四、v2.0.1-SNAPSHOT 演进落地状态与后续 Roadmap
+
+根据 `doc/XXL-AI官方文档.md`、`upstream/master` 最新代码及此前 `v1.9.1 Release Notes[ING]` / `TODO LIST` 核查结果，各规划项最新状态如下：
 
 | 类别 | 规划需求 | 当前代码核查状态 |
 |---|---|---|
 | **v1.9.0 已落地** | **输入框会话队列**（进行中会话新输入自动排队，上轮结束后自动续发） | **已完成**：已在 v1.9.0（`9e630b70`）通过 `chat/renderer/store/queue.ts` 落地 |
+| **v2.0.0 已落地** | **本地知识库**（多格式离线解析、Embedding 入库、Agent `kb_ids` 绑定与检索事件） | **已完成**：已在 v2.0.0（`64fec6f0` / `04c681db`）落地 `plugin/knowledge` |
+| **v2.0.0 已落地** | **聊天区步骤与云版渲染对齐**（统一 `Message/Step/Event` 模型） | **已完成**：已在 v2.0.0（`927e9bd1`）完成桌面端与云版双端同构收口 |
+| **v2.0.1 已落地** | **Bot 功能（Personal Agent）**（独立身份、长期记忆、任务委派与监督，新增 `desk_bot / desk_bot_message / desk_bot_task`） | **已完成**：已在 `35f50bfa` 落地完整 `modules/bot` 与 `bot/worker/entry.ts` |
 | **v1.9.1 [ING]** | **应用中心统一契约（`app.manifest`）与动态外部应用加载**（安装目录动态扫描与宿主路由/i18n 自动注册） | **未完成**：当前 `appCenter` 仍使用 `appCenter/shared/registry.ts` 静态注册表挂载 `note` 与 `toolbox` |
-| **v1.9.1 [ING]** | **长程任务 Goal 模式**（任务目标 + 验收标准 + 动态步骤 + 失败巡检 + 死循环检测） | **仅预留枚举**：`SessionRunMode`（`harness/shared/session.ts`）已定义 `'chat' \| 'goal'`，实际 Loop 仍按 `chat` 模式运行 |
-| **v1.9.1 [ING]** | **Bot 功能（Personal Agent）**（独立身份、长期记忆、自主任务编排，新增 `desk_bot / desk_bot_message / desk_bot_task`） | **待启动**：文档已明确模型与定位，代码中尚未创建相关表与模块 |
-| **v1.9.1 [ING]** | **聊天区思考/工具过程按单条 Event 渲染与云版对齐、Harness 双边逻辑收敛** | **持续收敛中**：Desk 已于 `c15a6376` 落地 `desk_message_event` 与 `buildMessageSteps`，后续推进双端渲染与 Harness 逻辑对齐 |
-| **TODO** | **Bot 桌面悬浮窗机器人**、**云本结合（Desk 复用云端 SaaS 能力）**、**SKILL 多版本管理**、**多模态输入/生图/生视频** | **待启动** |
+| **v1.9.1 [ING]** | **长程任务独立 Goal 运行模式**（单会话原生 Goal Loop，区别于 Bot 的多会话监督） | **部分演进**：长程目标拆分与验收已在 `modules/bot` 闭环，普通会话 `SessionRunMode`（`harness/shared/session.ts`）仍按 `chat` 运行 |
+| **TODO** | **Bot 桌面悬浮窗机器人**、**云本结合（Desk 复用云端 SaaS 能力）**、**SKILL 多版本管理**、**多模态输入/生图/生视频**、**扫描版 PDF OCR** | **待启动** |
 
 ---
 
 ## 五、架构演进特征与技术权衡（Trade-off 与风险视角）
 
-从近期 82 次提交的演进轨迹可以看出，许雪丽在 `xxl-ai-desk` 上执行了非常清晰的「先做全功能验证 → 再铁腕收口架构边界与数据模型」的工程策略，其中存在以下关键权衡（Trade-off）与需关注的隐形边界：
+从近期 97 次提交的演进轨迹可以看出，许雪丽在 `xxl-ai-desk` 上执行了非常清晰的「先做全功能验证 → 收口架构边界与数据模型 → 再向上叠加知识库与 Bot 自治闭环」的工程策略，其中存在以下关键权衡（Trade-off）与需关注的隐形边界：
 
 1. **Harness 9 组件收口 vs 跨模块编排成本**
    - **收益**：彻底消除了 `chat`、`schedule`、`plugin` 多头操作运行时状态导致的并发竞态和状态漂移，Worker 进程不碰 DB 的设计使异常崩溃隔离极好。
    - **代价/约束**：`src/main/harnessWiring.ts` 组合根承担了较多跨模块能力桥接，后续新增需要调用 DB 或系统能力的运行时特征时，必须严格遵守「主进程装配注入、Worker 纯执行」的接口契约，不可图省事在 Worker 侧直连数据源。
-2. **SQLite「校验 + 备份重建」vs 增量 DDL 迁移脚本**
-   - **收益**：`common/main/db/index.ts` 通过内存库结构比对兜底，彻底消灭了字段变更引发的升级白屏或未知 SQL 报错，极大降低了开源单机版的迁移维护复杂度。
-   - **代价/潜在风险**：继 `v1.8.0` 重命名 `desk_scheduled_task` 字段后，`v1.9.0` 再次新增 `desk_message_event` / `desk_memory`、移除 `desk_llm_trace` 并调整 `desk_session` / `desk_message` 字段结构；由于不做增量 `ALTER TABLE` 迁移，老版本用户升级大版本后会触发旧库备份与新库初始化，历史会话、Agent、供应商与定时任务需由用户从备份库手动恢复，面向终端用户的迁移指引成本仍偏高。
+2. **SQLite「校验 + 备份重建 + 供应商回迁」vs 增量 DDL 迁移脚本**
+   - **收益**：`common/main/db/index.ts` 通过内存库结构比对兜底，彻底消灭了字段变更引发的升级白屏；`src/main/db.ts` 在重建后自动调用 `syncProvidersFromBackup` 回迁供应商、模型与 API Key（实测可 9/9 完整保住智谱 GLM 等已配密钥）。
+   - **代价/潜在风险**：`v1.9.0` 重构三表、`v2.0.0` 新增知识库表及 `desk_agent.kb_ids`、`v2.0.1` 新增 Bot 三表后，仍会触发旧库备份与新库重建；由于缺少版本号驱动的 `ALTER TABLE` 增量迁移，**历史会话、消息、记忆、自定义 Agent、知识库与 Bot 任务均不会自动迁入新库**（仅留存在 `xxl-ai-desk-backup-*.sqlite` 中），在用户长期沉淀个人知识库与 Bot 记忆前这是最急需补齐的底座短板。
 3. **会话级信任放行（`sessionTrusted`）vs 细粒度权限控制**
    - **收益**：合并多次越界审批（`709537e5`）配合「本会话允许」显著降低了连续文件写入的交互疲劳。
    - **风险盲区**：当前 `sessionTrusted` 在 `workspace-write` 模式下属于会话级全量放行（虽保留 `~/.ssh` 等敏感路径兜底拦截），若在同一会话中先允许写入某个安全目录，后续模型向其他非项目目录写入也将免批通过，需在后续迭代中收敛为「目录 + 动作」粒度（`SKILL.md` 中亦已注明此演进项）。
@@ -329,13 +395,32 @@
 5. **三表统一观测（去除独立 Trace 表）vs 单库体积膨胀治理**
    - **收益**：`v1.9.0` 移除 `desk_llm_trace` 后，会话区时间线、状态指标投影与观测面板共享 `desk_message_event` 与 `buildMessageSteps`，彻底消除了双写不一致与两套事件解析代码。
    - **代价/潜在风险**：`llm_data.response` 与 `tool_data` 承担历史重建职责而不可清理，长期重度使用会导致单 SQLite 文件体积持续增长；当前依赖 `eventService.ts` 按保留期清理 `llm_data.request` 缓解，后续仍需考虑历史会话归档或冷数据压缩清理策略。
+6. **Bot 监督/执行解耦 vs Token 放大与弱模型 JSON 脆弱性**
+   - **收益**：Plan/Review 无工具纯决策 + Delegation 复用标准 Harness 会话，加上 `BOT_MAX_STEPS` / `BOT_MAX_STEP_ATTEMPTS` / `BOT_MAX_REPLANS` / `BOT_MAX_PROGRESS_FAILURES` 多重硬熔断，安全性与架构复用度极高。
+   - **代价/边界**：多步任务会叠加「规划 + 执行轮次 + 验收 + 重试/重规划 + 总结」，Token 消耗成倍放大；`decision.ts` 依赖纯文本解析 JSON，小模型/指令遵循较弱的模型更易触发解析失败；周期巡检强依赖客户端进程保持运行。
+7. **SQLite 零外置中间件本地 RAG vs 规模天花板、Embedding 外依与无内置 OCR**
+   - **收益**：无需用户额外维护 Milvus/Docker/Python OCR 运行时即可开箱启用多格式本地知识库；对扫描版 PDF 以 `{ ocr: 'reject' }` 显式报出缺失文本层的页码，避免静默漏召回。
+   - **代价/边界**：① `retrievalService.ts` 每次查询将同维度分片全量读入主进程内存做暴力余弦计算（无 ANN 索引、无 BM25 词法混合），数万级以上分片会拖慢主进程事件循环；② 安装包不内置向量模型，向量化仍需联网调用云端 `/embeddings` 或自备本地 Ollama；③ `embedding_dim` 无法拦截“同维度不同模型系列”混用导致的语义失真；④ 混合 PDF 只要含部分纯图片页会被 `anydoc` 整份拒收。
+8. **Shell 静态写意图解析 vs 间接执行与动态展开盲区**
+   - **收益**：`shellPolicy.ts` 按命令语义区分读写操作数后，大幅减少 `ls/cat/git status/df /` 等日常排查对用户的 HITL 弹窗打扰。
+   - **边界**：如源码注释所明示，环境变量/命令替换（`$VAR`、`$(...)`）以及 `python -c`、`node -e` 等脚本内嵌写盘不在静态路径解析范围内，其定位是「防模型常规误操作、降审批噪音」，而非对抗恶意注入的硬安全边界。
 
 ---
 
-## 六、附录：近期关键提交记录索引（2026-11-14 ~ 2026-12-06）
+## 六、附录：近期关键提交记录索引（2026-11-14 ~ 2026-12-14）
 
 | Commit | 日期 | 归属需求域 | 核心摘要 |
 |---|---|---|---|
+| `c125fa36` | 2026-12-14 | 版本基线 | 升级 `xxl-ai-desk` 版本至 `2.0.1-SNAPSHOT` |
+| `35f50bfa` | 2026-12-13 | Bot 助理 | 新增 `modules/bot`（`desk_bot*` 三表、独立 Worker、规划/验收决策、委派子会话与周期巡检防死循环熔断） |
+| `00a8775b` | 2026-12-13 | 发布工程 | 更新 `electron-builder.yml` 排除 Windows 调试符号与冗余嵌套依赖 |
+| `44ff4a77` | 2026-12-13 | UI/搜索体验 | 增强命中片段 Tooltip 展示与搜索弹窗布局优化 |
+| `04c681db` / `64fec6f0` | 2026-12-13 | 本地知识库 | 新增 `plugin/knowledge`（`@firecrawl/anydoc` 解析、SQLite 向量存储、`desk_agent.kb_ids` 绑定与 `rag` 检索事件） |
+| `c0c81cc2` | 2026-12-13 | 版本基线 | 升级至 `v2.0.0` 并完善知识库相关文档 |
+| `f4761aee`~`cfb8b2b6` | 2026-12-13 | 性能与会话隔离 | 新增 `useRecentSessions.ts`（上限 10）实现会话区与工具面板渲染隔离及 LRU 内存控制 |
+| `47eeebed` | 2026-12-12 | 工作区文件 | 支持在会话工作区手动删除文件 |
+| `927e9bd1` | 2026-12-12 | 步骤模型统一 | 会话步骤模型统一为 `Message/Step/Event`，收口对话过程与轨迹渲染逻辑 |
+| `ca16ebe5` | 2026-12-12 | 权限拦截优化 | 增强 `shellPolicy.ts` 写操作意图识别，降低人工介入频率 |
 | `4b8a9ba4` | 2026-12-06 | 版本基线 | 升级 `xxl-ai-desk` 版本至 `1.9.1-SNAPSHOT` |
 | `e6968b74` / `5dfce739` | 2026-12-06 | Harness/错误处理 | 新增 `retry` 过程事件、连续 5 次/间隔 3s 重试循环，Pi 模型请求默认超时统一收口为 2min |
 | `1601ee17` | 2026-12-06 | 工程规范 | 更新 `xxl-ai-desk/SKILL.md` 明确三进程边界、会话模型与项目目录规范 |
