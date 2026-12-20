@@ -12,6 +12,7 @@ import { ipcErrorMessage } from '@modules/common/renderer/utils/ipcError'
 import { formatDateTime } from '@modules/common/renderer/utils/format'
 import { describeScheduleExpression } from '@modules/schedule/renderer/utils/ruleText'
 import { t } from '@modules/common/renderer/i18n'
+import { DeskEmpty } from '@modules/common/renderer/components'
 import type { ScheduledTaskDTO } from '@modules/schedule/shared'
 
 const emit = defineEmits<{
@@ -115,7 +116,7 @@ async function onDelete(task: ScheduledTaskDTO): Promise<void> {
 
     <el-table-column :label="t('schedule.columns.actions')" width="260" align="center">
       <template #default="{ row }">
-        <div class="row-actions" @click.stop>
+        <div class="desk-row-actions" @click.stop>
           <el-button text type="primary" @click="emit('run', row)">
             {{ t('schedule.actions.runNow') }}
           </el-button>
@@ -133,23 +134,16 @@ async function onDelete(task: ScheduledTaskDTO): Promise<void> {
     </el-table-column>
 
     <template #empty>
-      <el-empty :description="t('schedule.empty')">
-        <div class="empty-tip">{{ t('schedule.emptyTip') }}</div>
+      <DeskEmpty :description="t('schedule.empty')" :tip="t('schedule.emptyTip')">
         <el-button type="primary" @click="emit('create')">
           <el-icon><Plus /></el-icon>{{ t('schedule.new') }}
         </el-button>
-      </el-empty>
+      </DeskEmpty>
     </template>
   </el-table>
 </template>
 
 <style scoped lang="scss">
-/* 去掉表格底部自带的 1px 间隔线，避免正文末尾出现多余分隔 */
-.schedule-table :deep(.el-table__inner-wrapper::before),
-.schedule-table :deep(.el-table::before) {
-  display: none;
-}
-
 .task-name {
   display: block;
   min-width: 0;
@@ -189,24 +183,5 @@ async function onDelete(task: ScheduledTaskDTO): Promise<void> {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.row-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  white-space: nowrap;
-}
-
-.row-actions :deep(.el-button) {
-  margin-left: 0;
-  padding: 4px 6px;
-}
-
-.empty-tip {
-  margin-bottom: 12px;
-  font-size: var(--desk-font-xs);
-  color: var(--desk-text-tertiary);
 }
 </style>

@@ -11,7 +11,7 @@ import { useProjectStore } from '@modules/plugin/project/renderer'
 import SidebarHeader from '@renderer/shell/layout/components/Sidebar/SidebarHeader.vue'
 import SidebarRow from '@renderer/shell/layout/components/Sidebar/SidebarRow.vue'
 import { ipcErrorMessage } from '@modules/common/renderer/utils/ipcError'
-import { DeskTooltip } from '@modules/common/renderer/components'
+import { DeskEmpty, DeskTooltip } from '@modules/common/renderer/components'
 import { t } from '@modules/common/renderer/i18n'
 import ProjectGroup from '@modules/chat/renderer/components/ProjectGroup.vue'
 import type { SessionDTO } from '@modules/chat/shared'
@@ -178,7 +178,7 @@ async function onSelect(id: number): Promise<void> {
       @toggle="toggleProject(group.project.id)"
       @select="onSelect"
     />
-    <el-empty v-if="projectGroups.length === 0" :description="t('project.empty')" :image-size="60" />
+    <DeskEmpty v-if="projectGroups.length === 0" :description="t('project.empty')" :size="60" />
   </el-scrollbar>
 </template>
 
@@ -199,8 +199,8 @@ async function onSelect(id: number): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  /* 左内边距对齐项目行文件夹图标（10px 列表内边距 + 12px 行内边距） */
-  padding: 0 16px 6px 22px;
+  /* 与侧栏标题文案左对齐（16px） */
+  padding: 0 16px 6px 16px;
 }
 
 /* 「项目」分组标签：小号加粗，颜色比条目略浅 */
@@ -226,16 +226,11 @@ async function onSelect(id: number): Promise<void> {
   font-size: var(--desk-icon-sm);
   color: var(--desk-text-secondary);
   cursor: pointer;
-  transition: color 0.15s ease;
+  transition: color var(--desk-motion-fast) ease;
 }
 
 .project-icon-btn:hover {
   color: var(--desk-primary);
-}
-
-/* 空状态说明：对齐侧栏次要文案字号，避免 Element 默认 15px 盖过列表条目 */
-.sidebar-list :deep(.el-empty__description p) {
-  font-size: var(--desk-font-sm);
 }
 
 </style>

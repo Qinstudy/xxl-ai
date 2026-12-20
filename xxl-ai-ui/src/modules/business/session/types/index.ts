@@ -321,8 +321,6 @@ export interface SessionMessage {
   addTime?: string
   /** 更新时间 */
   updateTime?: string
-  /** 执行事件（用户消息为空） */
-  events?: SessionEvent[]
   [key: string]: unknown
 }
 

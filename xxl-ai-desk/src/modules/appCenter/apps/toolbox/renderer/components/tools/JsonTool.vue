@@ -3,7 +3,7 @@
  * JSON 工具：左侧编辑原文并就地格式化 / 压缩 / 转义，右侧以树视图展示解析结果。
  * @author xuxueli 2026-11-29
  */
-import { computed, ref } from 'vue'
+import { computed, ref, toRef } from 'vue'
 import { CircleCheck, Delete, Warning } from '@element-plus/icons-vue'
 import { CodeEditor, DeskTooltip } from '@modules/common/renderer/components'
 import { t } from '@modules/common/renderer/i18n'
@@ -16,6 +16,8 @@ import {
   unescapeJson,
   type JsonError
 } from '../../utils/json'
+import { textStats } from '../../utils/text'
+import { toolboxState } from '../../store'
 import CopyButton from '../CopyButton.vue'
 import ToolPane from '../ToolPane.vue'
 import JsonTreeNode from './JsonTreeNode.vue'
@@ -23,7 +25,6 @@ import JsonTreeNode from './JsonTreeNode.vue'
 /* 示例 JSON：与界面语言无关，仅作为数据样例 */
 const SAMPLE_JSON = `{
   "name": "xxl-ai",
-  "version": "1.0.0",
   "features": ["format", "minify", "escape", "tree view"],
   "enabled": true,
   "meta": {
@@ -32,9 +33,9 @@ const SAMPLE_JSON = `{
   }
 }`
 
-/* 输入与缩进：缩进同时用于格式化与树视图右侧复制内容 */
-const input = ref('')
-const indent = ref('2')
+/* 输入与缩进：绑到工具箱状态，离开页面后再返回仍保留；缩进同时用于格式化与树视图右侧复制内容 */
+const input = toRef(toolboxState.json, 'input')
+const indent = toRef(toolboxState.json, 'indent')
 
 /* 解析结果：输入为空时不校验，也不渲染树 */
 const parsed = computed(() => parseJson(input.value))
@@ -44,6 +45,12 @@ const overLimit = computed(() => parsed.value.error?.tooLarge === true)
 
 /* 上限展示：由常量换算，避免文案与实现脱节 */
 const limitLabel = `${JSON_MAX_CHARS / 1_000_000} MB`
+
+/* 输入统计：字符数与行数 */
+const inputStatsText = computed(() => {
+  const stats = textStats(input.value)
+  return t('toolbox.common.stats', [String(stats.chars), String(stats.lines)])
+})
 
 /* 校验状态：空输入不展示 */
 const status = computed(() => {
@@ -83,7 +90,7 @@ const indentOptions = computed(() => [
 ])
 
 /* 树视图全局展开状态与指令版本 */
-const treeMode = ref<'expanded' | 'collapsed'>('expanded')
+const treeMode = toRef(toolboxState.json, 'treeMode')
 const treeVersion = ref(0)
 
 /* 左侧操作：全部作用于左侧输入内容 */
@@ -174,7 +181,10 @@ function collapseAll(): void {
           <CopyButton :text="copyText" compact :disabled="!copyText" />
         </template>
 
-        <CodeEditor v-model="input" file-name="input.json" />
+        <div class="json-input">
+          <CodeEditor v-model="input" file-name="input.json" />
+          <div class="toolbox-stats">{{ inputStatsText }}</div>
+        </div>
       </ToolPane>
 
       <ToolPane :title="t('toolbox.common.output')">
@@ -242,6 +252,14 @@ function collapseAll(): void {
   flex: 1;
 }
 
+/* 输入容器：编辑器占满剩余高度，底部保留统计条 */
+.json-input {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .json-indent {
   display: inline-flex;
   align-items: center;
@@ -261,18 +279,12 @@ function collapseAll(): void {
 
 /* 下拉框与工具栏按钮同尺寸：28px 高、6px 圆角、12px 字号 */
 .json-indent-select :deep(.el-select__wrapper) {
-  min-height: 28px;
-  height: 28px;
+  min-height: var(--desk-control-sm);
+  height: var(--desk-control-sm);
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--desk-radius-sm);
   background: var(--desk-surface-elevated);
   box-shadow: 0 0 0 1px var(--desk-border) inset;
-}
-
-.json-indent-select :deep(.el-select__wrapper.is-focused) {
-  box-shadow:
-    0 0 0 1px var(--desk-input-border-focus) inset,
-    var(--desk-focus-ring);
 }
 
 .json-indent-select :deep(.el-select__selected-item) {
@@ -297,7 +309,7 @@ function collapseAll(): void {
 /* 缩进下拉弹层：teleport 到 body，按 popper-class 限定作用域 */
 :global(.json-indent-popper.el-popper) {
   padding: 4px;
-  border-radius: 8px;
+  border-radius: var(--desk-radius-md);
   border-color: var(--desk-border);
   box-shadow: var(--desk-shadow);
 }
@@ -309,7 +321,7 @@ function collapseAll(): void {
 :global(.json-indent-popper .el-select-dropdown__item) {
   height: 28px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--desk-radius-sm);
   color: var(--desk-text-secondary);
   font-size: var(--desk-font-xs);
   line-height: 28px;

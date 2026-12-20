@@ -316,8 +316,11 @@
       "testConnect": "Connectivity Test",
       "confirmDelete": "Are you sure to delete supplier \"{0}\"?",
       "confirmBatchDelete": "Are you sure to delete the selected {0} suppliers?",
-      "modelName": "Model Name",
       "modelCode": "Model ID",
+      "modelTags": "Model Tags",
+      "modelTagsPlaceholder": "Select model tags",
+      "modelTagReasoning": "Reasoning",
+      "modelTagMultimodal": "Multimodal",
       "modelType": "Model Type",
       "contextWindow": "Context Window",
       "contextWindowPlaceholder": "Leave empty to use the default",
@@ -406,12 +409,10 @@
     "tool": {
       "intro": "This page lists the built-in file and terminal tools; whether they are enabled is decided by the Agent configuration.",
       "category": {
-        "fs": "File Tools",
-        "shell": "Terminal Tools"
+        "fileTerminal": "File & Terminal"
       },
       "categoryDesc": {
-        "fs": "Read, write, edit and search files inside the Agent workspace; write operations require workspace permission.",
-        "shell": "Run shell commands inside the Agent workspace, including background commands and process cleanup."
+        "fileTerminal": "Read, write and edit files and run shell commands inside the Agent workspace; write and command operations require workspace permission."
       },
       "count": "{0} tools",
       "name": "Tool",
@@ -424,23 +425,13 @@
         "Read": "Read File",
         "Write": "Write File",
         "Edit": "Edit File",
-        "Glob": "Find Files",
-        "Grep": "Search File Contents",
-        "ListDirectory": "List Directory",
-        "Bash": "Run Command",
-        "BashOutput": "Read Background Output",
-        "KillShell": "Kill Background Command"
+        "Bash": "Run Command"
       },
       "desc": {
         "Read": "Read a text file in the workspace, optionally by line range",
         "Write": "Create or overwrite a file and create parent directories automatically",
-        "Edit": "Replace the specified text in a file with new text",
-        "Glob": "Find matching file paths by glob pattern",
-        "Grep": "Search file contents by regular expression and return matching lines",
-        "ListDirectory": "List files and subdirectories of a directory",
-        "Bash": "Run a shell command in the workspace and return its output, with background support",
-        "BashOutput": "Read output of a background command, filterable by regular expression",
-        "KillShell": "Kill the specified background command"
+        "Edit": "Replace an exact occurrence of the specified text in a file, optionally replacing all matches",
+        "Bash": "Run a shell command in the workspace and return its output"
       }
     },
     "knowledge": {
@@ -476,6 +467,7 @@
       "docUpload": "Upload Document",
       "docUploadTypeTip": "Only .doc / .docx / .ppt / .pptx / .pdf / .txt / .md files are supported",
       "docUploadSizeTip": "File size cannot exceed 20MB",
+      "docUploadDone": "Upload done: {0} succeeded, {1} failed",
       "docDownload": "Download Original",
       "docVectorize": "Vectorize",
       "docStatus": "Status",
@@ -519,7 +511,6 @@
       "agent": "Agent",
       "modelSupplier": "Model Supplier",
       "model": "Chat Model",
-      "modelDisabled": "{0} (disabled)",
       "modelInvalid": "Invalid model ({0})",
       "kb": "Knowledge Bases",
       "mcp": "MCPs",
@@ -607,12 +598,7 @@
         "readFile": "Read file",
         "writeFile": "Write file",
         "editFile": "Edit file",
-        "listDir": "List directory",
-        "glob": "Find files",
-        "search": "Search file contents",
         "command": "Run command",
-        "commandOutput": "View command output",
-        "killCommand": "Stop command",
         "readSkill": "Read skill",
         "mcp": "MCP tool",
         "knowledge": "Query knowledge base",
@@ -754,10 +740,13 @@
         "noSession": "Select a session",
         "loadFail": "Failed to load session observation"
       },
+      "loadProcessFailed": "Failed to load session process: {0}",
       "trace": {
         "userMessage": "User Message",
         "assistantMessage": "Assistant Message",
         "stepLabel": "Step {0}",
+        "loadingEvents": "Expand to load process...",
+        "loadEventsFailed": "Failed to load process: {0}",
         "empty": "No messages",
         "selectNode": "Select a node on the left to view details",
         "messageDetail": "Message Details",
@@ -781,6 +770,7 @@
         "contextWindow": "Context Window",
         "request": "Request",
         "response": "Response",
+        "contentChars": "{0} chars",
         "tokens": "Tokens",
         "contextBreakdown": "Context Breakdown",
         "cacheWriteTokens": "Cache Write",
@@ -800,6 +790,8 @@
       "msgId": "Message ID",
       "viewModeTrace": "Step Trace",
       "viewModeDetail": "Messages & Artifacts",
+      "confirmDelete": "Delete session 「{0}」? Its messages and events will be removed too.",
+      "confirmBatchDelete": "Delete the {0} selected sessions? Their messages and events will be removed too.",
       "turnDone": "Completed in {0}",
       "turnDoneNoTime": "Completed",
       "turnAborted": "Interrupted in {0}",

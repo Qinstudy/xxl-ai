@@ -91,10 +91,19 @@ function onActionMenu(event: MouseEvent): void {
         :style="{ paddingLeft: `${6 + depth * 12}px` }"
         @click="onClick"
       >
-        <el-icon v-if="entry.isDir" class="tree-caret" :class="{ open: expanded }">
+        <el-icon
+          v-if="entry.isDir"
+          class="tree-caret"
+          :class="{ open: expanded }"
+          :style="{ left: `${depth * 12 - 6}px` }"
+        >
           <CaretRight />
         </el-icon>
-        <span v-else class="tree-caret is-placeholder"></span>
+        <span
+          v-else
+          class="tree-caret is-placeholder"
+          :style="{ left: `${depth * 12 - 6}px` }"
+        ></span>
         <el-icon class="tree-icon">
           <FolderOpened v-if="entry.isDir && expanded" />
           <Folder v-else-if="entry.isDir" />
@@ -138,11 +147,12 @@ function onActionMenu(event: MouseEvent): void {
 }
 
 .tree-row {
+  position: relative;
   width: 100%;
   height: 30px;
   padding-right: 34px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--desk-radius-md);
   background: transparent;
   color: var(--desk-text-secondary);
   font: inherit;
@@ -193,7 +203,7 @@ function onActionMenu(event: MouseEvent): void {
   height: 22px;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--desk-radius-sm);
   background: transparent;
   color: var(--desk-text-tertiary);
   display: flex;
@@ -208,16 +218,19 @@ function onActionMenu(event: MouseEvent): void {
   color: var(--desk-text);
 }
 
+/* 展开箭头脱离文档流，让文件夹 / 笔记图标与工具箱列表左对齐 */
 .tree-caret {
-  flex-shrink: 0;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
   width: 12px;
   font-size: var(--desk-icon-xs);
   color: var(--desk-text-tertiary);
-  transition: transform 0.15s ease;
+  transition: transform var(--desk-motion-fast) ease;
 }
 
 .tree-caret.open {
-  transform: rotate(90deg);
+  transform: translateY(-50%) rotate(90deg);
 }
 
 .tree-caret.is-placeholder {

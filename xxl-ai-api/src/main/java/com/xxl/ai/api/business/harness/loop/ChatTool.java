@@ -3,10 +3,12 @@ package com.xxl.ai.api.business.harness.loop;
 import com.google.gson.Gson;
 import com.xxl.ai.api.business.agent.model.entity.Agent;
 import com.xxl.ai.api.business.chat.service.ChatService;
+import com.xxl.ai.api.business.harness.content.AttachmentContentTool;
 import com.xxl.ai.api.business.harness.content.ChatContextWindowTool;
 import com.xxl.ai.api.business.harness.content.ContentTool;
 import com.xxl.ai.api.business.harness.model.LlmChatTool;
 import com.xxl.ai.api.business.harness.model.ModelStepListener;
+import com.xxl.ai.api.business.harness.runtime.RuntimePathTool;
 import com.xxl.ai.api.business.harness.runtime.RuntimeToolFactory;
 import com.xxl.ai.api.business.harness.runtime.SkillShellTracker;
 import com.xxl.ai.api.business.harness.session.SessionTool;
@@ -23,8 +25,11 @@ import com.xxl.ai.api.business.session.constant.SessionMessageStatusEnum;
 import com.xxl.ai.api.business.session.constant.SessionStatusEnum;
 import com.xxl.ai.api.business.session.mapper.SessionMapper;
 import com.xxl.ai.api.business.session.mapper.SessionMessageMapper;
+import com.xxl.ai.api.business.session.model.adaptor.SessionAttachmentAdaptor;
+import com.xxl.ai.api.business.session.model.dto.SessionAttachmentDTO;
 import com.xxl.ai.api.business.session.model.entity.Session;
 import com.xxl.ai.api.business.session.model.entity.SessionMessage;
+import com.xxl.ai.api.business.supplier.enums.ModelTagEnum;
 import com.xxl.ai.api.business.supplier.enums.ModelTypeEnum;
 import com.xxl.ai.api.business.supplier.model.SupplierRuntime;
 import com.xxl.ai.api.business.supplier.service.SupplierService;
@@ -45,7 +50,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.time.Duration;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -115,8 +120,6 @@ public class ChatTool implements SmartLifecycle {
     private static final long RETRY_DELAY_MILLIS = 3000;
     /** 终止感知间隔（毫秒）：定期比对 DB 状态，感知其它节点发起的终止 */
     private static final long CANCEL_CHECK_MILLIS = 5000;
-    /** 生成超时阈值（毫秒）：超过仍无终态视为 worker 异常/队列丢失，置为失败避免永远运行中 */
-    private static final long STALE_GENERATION_MILLIS = 30 * 60 * 1000L;
     /** 单个工具定义 token 的粗略估算值（仅用于会话观测分项展示） */
     private static final int TOOL_DEFINITION_TOKENS_ESTIMATE = 300;
 
@@ -124,6 +127,8 @@ public class ChatTool implements SmartLifecycle {
     private ChatTaskQueueTool chatTaskQueueTool;
     @Resource
     private ChatSseMessageQueueTool chatSseMessageQueueTool;
+    @Resource
+    private ChatAliveTool chatAliveTool;
     /** 会话校验单一来源；与 ChatServiceImpl 互相依赖，用 @Lazy 打破（生成器仍随容器启动托管线程） */
     @Lazy
     @Resource
@@ -142,6 +147,8 @@ public class ChatTool implements SmartLifecycle {
     private ToolAssemblyTool toolAssemblyTool;
     @Resource
     private RuntimeToolFactory runtimeToolFactory;
+    @Resource
+    private RuntimePathTool runtimePathTool;
     @Resource
     private SessionTool sessionTool;
     @Resource
@@ -187,12 +194,10 @@ public class ChatTool implements SmartLifecycle {
         // 2.2、任务消费线程启动：拉起 workerCount 个任务消费线程（守护线程，跨节点竞争消费）
         /* 先置运行标记再起线程：consumeTask 以 running 作为循环条件，否则线程可能启动即退出 */
         running = true;
-        /* 认领空闲阈值：生成超时阈值 + 60s，须大于单次生成最长耗时，避免在途长任务被其它 worker 误抢 */
-        Duration reclaimIdle = Duration.ofMillis(STALE_GENERATION_MILLIS + 60_000);
         for (int i = 0; i < workerCount; i++) {
             String consumer = "worker-" + instanceId + "-" + i;
             Thread thread = new Thread(
-                    () -> chatTaskQueueTool.consumeTask(consumer, () -> running, reclaimIdle, this::handleTask),
+                    () -> chatTaskQueueTool.consumeTask(consumer, () -> running, this::handleTask),
                     consumer);
             thread.setDaemon(true);
             workers.add(thread);
@@ -272,9 +277,6 @@ public class ChatTool implements SmartLifecycle {
      * @param lastEventId 上次接收到的事件 ID，用于续传
      */
     public SseEmitter monitor(long msgId, String lastEventId) {
-        if (timeoutProcess(msgId)) {
-            return chatSseMessageQueueTool.errorMessage(I18nUtil.getString("chat_timeout_resend"));
-        }
         return chatSseMessageQueueTool.monitorMessage(msgId, lastEventId);
     }
 
@@ -286,44 +288,6 @@ public class ChatTool implements SmartLifecycle {
      */
     public SseEmitter submitError(String message) {
         return chatSseMessageQueueTool.errorMessage(message);
-    }
-
-    /**
-     * 会话超时检测及处理：
-     *
-     * 处理逻辑：
-     *  - 超时判定：当前时间 - 消息创建时间 > STALE_GENERATION_MILLIS 且消息状态仍为 running
-     *  - 超时处理：
-     *      - 消息置为 error，写入超时提示事件
-     *      - 会话置为 failed
-     *
-     * @return 是否已超时
-     */
-    private boolean timeoutProcess(long msgId) {
-        try {
-            SessionMessage msg = sessionMessageMapper.load(msgId);
-            if (msg == null || !SessionMessageStatusEnum.RUNNING.getCode().equals(msg.getStatus())) {
-                return false;
-            }
-            // 优先使用应用层写入的 startedAt，避免 DB NOW() 与 JVM 时区错位导致新消息误判超时
-            Date anchorTime = msg.getStartedAt() != null ? msg.getStartedAt() : msg.getAddTime();
-            if (anchorTime == null || System.currentTimeMillis() - anchorTime.getTime() < STALE_GENERATION_MILLIS) {
-                return false;
-            }
-            long sessionId = msg.getSessionId();
-            String notice = I18nUtil.getString("chat_timeout_notice");
-            sessionTool.finishEventsByMessageIds(List.of(msgId), SessionEventStatusEnum.ABORTED.getCode());
-            long eventId = sessionTool.appendErrorEvent(sessionId, msgId, 0, notice);
-            sessionTool.applySessionWatermark(sessionId, eventId);
-            sessionTool.saveMessage(msgId, msg.getContent(), notice, SessionMessageStatusEnum.ERROR.getCode(), new Date());
-            sessionTool.finishSession(sessionId, SessionStatusEnum.FAILED);
-            logger.warn("生成超时收尾, msgId={}, sessionId={}", msgId, sessionId);
-            return true;
-        } catch (Exception e) {
-            // 兜底查询失败不应阻断正常发送/续传
-            logger.warn("生成超时收尾失败, msgId={}, err={}", msgId, e.getMessage());
-            return false;
-        }
     }
 
     /**
@@ -461,7 +425,8 @@ public class ChatTool implements SmartLifecycle {
             return;
         }
 
-        // 3、登记运行上下文：（供终止定位生成线程与工具进程），并累积增量以便失败/终止回填
+        // 3、标记任务活跃（过程事件持续续期），随后登记运行上下文（供终止定位生成线程与工具进程）
+        chatAliveTool.markAlive(msgId);
         RunContext context = new RunContext(msgId, Thread.currentThread(), new AtomicReference<>(),
                 new AtomicBoolean(), new AtomicReference<>());
         runContexts.put(sessionId, context);
@@ -486,7 +451,7 @@ public class ChatTool implements SmartLifecycle {
             }
             thinkText.append(delta);
             chatSseMessageQueueTool.writeMessage(msgId, ChatEventEnum.THINKING.getCode(), ChatEventCodec.thinkingData(step == null ? 0 : step.eventId, stepNo.get(), delta));
-            snapshotIfDue(msgId, lastSnapshotAt, currentStep, context.requestTrace());
+            snapshotIfDue(msgId, lastSnapshotAt, currentStep);
         };
         // 4.2、增量回调：正文
         java.util.function.Consumer<String> onContent = delta -> {
@@ -496,7 +461,7 @@ public class ChatTool implements SmartLifecycle {
             }
             replyText.append(delta);
             chatSseMessageQueueTool.writeMessage(msgId, ChatEventEnum.MESSAGE.getCode(), delta);
-            snapshotIfDue(msgId, lastSnapshotAt, currentStep, context.requestTrace());
+            snapshotIfDue(msgId, lastSnapshotAt, currentStep);
         };
         // 4.3、增量回调：模型步骤（思考/正文/工具）生命周期
         ModelStepListener onModelStep = new ModelStepListener() {
@@ -507,13 +472,15 @@ public class ChatTool implements SmartLifecycle {
                     return;
                 }
                 int step = stepNo.incrementAndGet();
+                /* 步骤开启时固定本次请求快照：后续步骤/重试的新请求不会覆盖当前步骤 */
+                String requestTrace = context.requestTrace().get();
                 long eventId = sessionTool.startModelEvent(sessionId, msgId, step,
-                        ChatEventCodec.modelLlmData(context.requestTrace().get(),
+                        ChatEventCodec.modelLlmData(requestTrace,
                                 "",
                                 ChatEventCodec.modelResponse("", "", null, null)
                         )
                 );
-                currentStep.set(new StepBuffer(eventId));
+                currentStep.set(new StepBuffer(eventId, requestTrace));
             }
 
             @Override
@@ -532,7 +499,7 @@ public class ChatTool implements SmartLifecycle {
                 /* 工具轮次在工具开始时已确定模型响应结束时刻，避免把工具执行耗时计入模型步骤 */
                 long duration = stepDuration(step, modelStep.durationMs());
                 sessionTool.finishModelEvent(step.eventId,
-                        ChatEventCodec.modelLlmData(context.requestTrace().get(),
+                        ChatEventCodec.modelLlmData(step.requestTrace,
                                 modelStep.thinking(),
                                 ChatEventCodec.modelResponse(modelStep.thinking(), responseText, modelStep.toolCalls(), modelStep.finishReason())
                         ),
@@ -555,7 +522,7 @@ public class ChatTool implements SmartLifecycle {
                         : SessionEventStatusEnum.ERROR.getCode();
                 long duration = stepDuration(step, modelStep.durationMs());
                 sessionTool.finishModelEvent(step.eventId,
-                        ChatEventCodec.modelLlmData(context.requestTrace().get(),
+                        ChatEventCodec.modelLlmData(step.requestTrace,
                                 modelStep.thinking(),
                                 ChatEventCodec.modelResponse(modelStep.thinking(), modelStep.content(), modelStep.toolCalls(), modelStep.finishReason())
                         ),
@@ -596,6 +563,11 @@ public class ChatTool implements SmartLifecycle {
                     ChatEventCodec.toolEventData(stepNo.get(), event));
         };
 
+        // 4.5、本轮输入与回调分组，供每次重试复用
+        TurnInput turnInput = new TurnInput(msgId, agentId, sessionId, content);
+        LlmChatTool.ChatCallbacks chatCallbacks = new LlmChatTool.ChatCallbacks(
+                onThinking, onContent, onToolCall, onModelStep);
+
         // 5、执行生成：连续失败 5 次才终止，期间每次失败记录提示并自动重试
         LlmChatTool.ChatText chatText = null;
         Throwable failure = null;
@@ -606,10 +578,10 @@ public class ChatTool implements SmartLifecycle {
             int attemptThinkStart = thinkText.length();
             /* 每次尝试重置步骤状态：失败尝试可能只开启了模型步骤、未走 onStepError */
             currentStep.set(null);
+            context.requestTrace().set(null);
             lastBoundaryAt[0] = System.currentTimeMillis();
             try {
-                chatText = llmChat(msgId, agentId, sessionId, content, variables,
-                        onThinking, onContent, onToolCall, onModelStep, context, traceCollector, artifactBaseline);
+                chatText = llmChat(turnInput, variables, chatCallbacks, context, traceCollector, artifactBaseline);
                 failure = null;
                 break;
             } catch (Throwable e) {
@@ -618,8 +590,12 @@ public class ChatTool implements SmartLifecycle {
                 /* 失败尝试的正文/思考只保留在事件中，不进入最终消息正文 */
                 replyText.setLength(attemptStart);
                 thinkText.setLength(attemptThinkStart);
+                /* 用户终止：中断仅用于打断阻塞，收尾写库前清除中断标记，避免后续 IO 再次被中断 */
+                if (context.cancelled().get()) {
+                    Thread.interrupted();
+                }
                 /* 收尾本次尝试并清理运行时工具进程；收尾异常不阻断后续重试与终态 */
-                closeFailedAttempt(sessionId, msgId, context, currentStep.getAndSet(null), toolRefs);
+                closeFailedAttempt(turnInput, context, currentStep.getAndSet(null), toolRefs);
                 if (context.cancelled().get() || failures >= MAX_CONSECUTIVE_FAILURES) {
                     break;
                 }
@@ -660,7 +636,7 @@ public class ChatTool implements SmartLifecycle {
                 long unfinishedDuration = stepDuration(unfinished,
                         System.currentTimeMillis() - unfinished.startedAt);
                 sessionTool.finishModelEvent(unfinished.eventId,
-                        ChatEventCodec.modelLlmData(context.requestTrace().get(),
+                        ChatEventCodec.modelLlmData(unfinished.requestTrace,
                                 unfinished.thinking.toString(),
                                 ChatEventCodec.modelResponse(unfinished.thinking.toString(), unfinished.content.toString(), null, null)
                         ),
@@ -758,16 +734,17 @@ public class ChatTool implements SmartLifecycle {
      *
      * 收尾异常只记录，不阻断后续重试与终态写入。
      */
-    private void closeFailedAttempt(long sessionId,
-                                    long msgId,
+    private void closeFailedAttempt(TurnInput input,
                                     RunContext context,
                                     StepBuffer failedStep,
                                     Map<String, ToolRef> toolRefs) {
+        long sessionId = input.sessionId();
+        long msgId = input.msgId();
         boolean cancelled = context.cancelled().get();
         try {
             if (failedStep != null) {
                 sessionTool.finishModelEvent(failedStep.eventId,
-                        ChatEventCodec.modelLlmData(context.requestTrace().get(),
+                        ChatEventCodec.modelLlmData(failedStep.requestTrace,
                                 failedStep.thinking.toString(),
                                 ChatEventCodec.modelResponse(failedStep.thinking.toString(), failedStep.content.toString(), null, null)
                         ),
@@ -817,25 +794,40 @@ public class ChatTool implements SmartLifecycle {
 
     /**
      * LLM 流式交互：增量回调写思考流与内容流，全链路采集 Span / RAG 引用 / 工具证据链 / Token 消耗
+     *
+     * @param input            本轮输入（助手消息、Agent、会话与用户原始内容）
+     * @param variables        提示词动态变量映射
+     * @param chatCallbacks    思考 / 内容 / 工具 / 模型步骤回调
+     * @param context          运行上下文
+     * @param traceCollector   全链路追踪收集器
+     * @param artifactBaseline 交付物基线快照容器
+     * @return 完整内容与思考文本
+     * @throws Exception 异常
      */
-    private LlmChatTool.ChatText llmChat(long msgId,
-                                         long agentId,
-                                         long sessionId,
-                                         String content,
+    private LlmChatTool.ChatText llmChat(TurnInput input,
                                          Map<String, String> variables,
-                                         java.util.function.Consumer<String> onThinking,
-                                         java.util.function.Consumer<String> onContent,
-                                         ToolCallListener onToolCall,
-                                         ModelStepListener onModelStep,
+                                         LlmChatTool.ChatCallbacks chatCallbacks,
                                          RunContext context,
                                          TraceCollector traceCollector,
                                          ArtifactBaseline artifactBaseline) throws Exception {
 
-        // 1、解析模型运行时与历史上下文：
+        long msgId = input.msgId();
+        long agentId = input.agentId();
+        long sessionId = input.sessionId();
+        String content = input.content();
+        java.util.function.Consumer<String> onThinking = chatCallbacks.onThinking();
+        java.util.function.Consumer<String> onContent = chatCallbacks.onContent();
+        ToolCallListener onToolCall = chatCallbacks.onToolCall();
+        ModelStepListener onModelStep = chatCallbacks.onModelStep();
+
+        // 1、解析模型运行时与装配生成上下文：
         // 生成发生在 worker 节点，需以 agent_id 重新校验 Agent 可用性（请求节点与 worker 可能不同）
         TraceCollector.TraceSpan ctxSpan = traceCollector.startSpan("context", "加载 Agent 配置与会话历史");
         Agent agent;
         SupplierRuntime runtime;
+        Session session;
+        String visitorId;
+        AttachmentContentTool.AttachmentPrompt currentPrompt;
         ContentTool.History history;
         try {
             agent = chatService.requireReadyAgentById(agentId);
@@ -853,9 +845,22 @@ public class ChatTool implements SmartLifecycle {
             traceCollector.addLog("INFO", "context",
                     "绑定模型：" + runtime.getSupplierName() + " / " + runtime.getModelName());
 
-            // 2.1、历史消息（跳过未完成助手占位，去除重复注入的本轮提问）
-            history = contentTool.loadHistory(sessionId, msgId);
-            traceCollector.finishSpan(ctxSpan, "SUCCESS", "历史上下文 " + history.roles().size() + " 条");
+            // 2.1、会话与当前用户消息：访客标识作为工作区隔离维度（user_{visitorId}），按模型多模态能力装配附件
+            session = sessionMapper.load(sessionId);
+            visitorId = session == null ? null : session.getVisitorId();
+            boolean multimodal = ModelTagEnum.isMultimodal(runtime.getTags());
+            Path workspace = runtimePathTool.workspace(agent.getSpaceId(), agent.getId(), visitorId);
+            SessionMessage assistantMessage = sessionMessageMapper.load(msgId);
+            long userMessageId = assistantMessage == null ? 0 : assistantMessage.getParentMessageId();
+            SessionMessage userMessage = userMessageId > 0 ? sessionMessageMapper.load(userMessageId) : null;
+            String currentText = userMessage != null ? userMessage.getContent() : content;
+            List<SessionAttachmentDTO> currentAttachments = userMessage == null
+                    ? List.of() : SessionAttachmentAdaptor.parse(userMessage.getAttachmentsJson());
+            currentPrompt = contentTool.buildUserPrompt(currentText, currentAttachments, workspace, multimodal);
+
+            // 2.2、历史消息（跳过未完成助手占位，去除重复注入的本轮提问）：按当前模型多模态能力恢复图片
+            history = contentTool.loadHistory(sessionId, msgId, workspace, multimodal);
+            traceCollector.finishSpan(ctxSpan, "SUCCESS", "历史上下文 " + history.messages().size() + " 条");
         } catch (Exception e) {
             traceCollector.finishSpan(ctxSpan, "ERROR", e.getMessage());
             throw e;
@@ -863,14 +868,10 @@ public class ChatTool implements SmartLifecycle {
         // 上下文窗口来自供应商模型配置：写入会话快照，供会话观测计算占用比例
         sessionTool.applySessionContextWindow(sessionId, runtime.getContextWindow());
 
-        // 2.2、会话与系统指令：访客标识作为工作区隔离维度（user_{visitorId}），叠加动态变量、长期记忆与资源权限
-        Session session = sessionMapper.load(sessionId);
-        String visitorId = session == null ? null : session.getVisitorId();
+        // 2.3、系统指令：叠加多智能体协同、意图澄清、动态变量、长期记忆、资源权限与文件交付约束
         String systemPrompt = contentTool.buildSystemPrompt(agent, session, variables, traceCollector);
-        /* 模型请求快照：随事件落库，供会话轨迹查看请求与响应 */
-        context.requestTrace().set(ChatEventCodec.buildRequestTrace(runtime, systemPrompt, history, content));
 
-        // 2.3、工具装配与可观测装饰：MCP 工具 + Skill 工具 + 终端/文件执行工具 + SubAgent 工具 + 意图澄清
+        // 2.4、工具装配与可观测装饰：MCP 工具 + Skill 工具 + 终端/文件执行工具 + SubAgent 工具 + 意图澄清
         SkillShellTracker shellTracker = runtimeToolFactory.newShellTracker(agent, visitorId);
         context.shellTracker().set(shellTracker);
         // 竞争兜底：跟踪器登记前已被终止，立即回收
@@ -885,16 +886,17 @@ public class ChatTool implements SmartLifecycle {
         // 上下文分项估算：系统提示词与工具定义按字符估算，历史消息与当前提问归入会话消息
         sessionTool.applySessionContextBreakdown(sessionId, estimateTokens(systemPrompt),
                 tools.length * TOOL_DEFINITION_TOKENS_ESTIMATE,
-                estimateTokens(joinMessages(history, content)));
+                estimateTokens(joinMessages(history, currentPrompt.text())));
 
-        // 2.4、采集交付物基线快照（[FEAT-005]：同步完 Skill 沙箱后采集，避免把已有技能文件误判为新交付物）
+        // 2.5、采集交付物基线快照（[FEAT-005]：同步完 Skill 沙箱后采集，避免把已有技能文件误判为新交付物）
         if (artifactBaseline != null && (StringTool.isNotBlank(agent.getSkillIds()) || StringTool.isNotBlank(agent.getToolTypes()))) {
             artifactBaseline.capture(agent.getSpaceId(), visitorId,
                     skillArtifactTool.captureBaseline(agent.getSpaceId(), agent.getId(), visitorId));
         }
 
-        // 2.5、显式 RAG 知识库检索、引用卡片下发与历史上下文滑动窗口裁剪（[FEAT-003] / [CTX-001] / [CTX-002]）：
-        ContentTool.RagContext ragContext = contentTool.prepareRagAndPrune(agent, history, systemPrompt, content,
+        // 2.6、显式 RAG 知识库检索、引用卡片下发与历史上下文滑动窗口裁剪（[FEAT-003] / [CTX-001] / [CTX-002]）：
+        // 降级提示作为 notice 事件实时下发，并并入最终思考文本，保证刷新后一致
+        ContentTool.RagContext ragContext = contentTool.prepareRagAndPrune(agent, history, systemPrompt, currentPrompt.text(),
                 traceCollector, refJson -> chatSseMessageQueueTool.writeMessage(msgId, EVENT_REFERENCE, refJson));
         StringBuilder noticeText = new StringBuilder();
         for (String notice : ragContext.notices()) {
@@ -904,24 +906,46 @@ public class ChatTool implements SmartLifecycle {
             noticeText.append(notice);
         }
 
-        // 2.6、大模型推理超参数动态配置（[FEAT-006]）：从 Agent 读取配置并记录 Trace 日志（显式绑定当前真实模型名称）
+        // 2.7、大模型推理超参数动态配置（[FEAT-006]）：从 Agent 读取配置并记录 Trace 日志（显式绑定当前真实模型名称）
         OpenAiChatOptions chatOptions = buildChatOptions(agent, runtime.getModelName(), traceCollector);
 
-        // 3、harness 流式对话：增量回调写思考流与内容流，采集 TTFT 与多轮 Token Usage
+        // 3、harness 流式对话：增量回调写思考流与内容流，请求快照在每次真实模型请求前更新，采集 TTFT 与多轮 Token Usage
+        ModelStepListener traceListener = new ModelStepListener() {
+            @Override
+            public void onModelRequest(List<ModelRequestMessage> messages) {
+                context.requestTrace().set(ChatEventCodec.buildRequestTrace(runtime, messages));
+                onModelStep.onModelRequest(messages);
+            }
+
+            @Override
+            public void onStepStart() {
+                onModelStep.onStepStart();
+            }
+
+            @Override
+            public void onStepEnd(ModelStep step) {
+                onModelStep.onStepEnd(step);
+            }
+
+            @Override
+            public void onStepError(ModelStep step) {
+                onModelStep.onStepError(step);
+            }
+        };
+        LlmChatTool.ChatRequest chatRequest = new LlmChatTool.ChatRequest(
+                runtime,
+                "xxl-ai-session-" + sessionId,
+                systemPrompt,
+                history.messages(),
+                ragContext.contextualQuestion(),
+                currentPrompt.images(),
+                LlmChatTool.toToolBindings(tools),
+                Collections.emptyList());
+        LlmChatTool.ChatCallbacks callbacks = new LlmChatTool.ChatCallbacks(
+                onThinking, onContent, onToolCall, traceListener);
         try {
-            LlmChatTool.ChatText chatText = llmChatTool.chat(runtime,
-                    systemPrompt,
-                    history.roles(),
-                    history.contents(),
-                    ragContext.contextualQuestion(),
-                    LlmChatTool.toToolBindings(tools),
-                    Collections.emptyList(),
-                    "xxl-ai-session-" + sessionId,
+            LlmChatTool.ChatText chatText = llmChatTool.chat(chatRequest, callbacks,
                     chatOptions,
-                    onThinking,
-                    onContent,
-                    onToolCall,
-                    onModelStep,
                     traceCollector,
                     usageJson -> chatSseMessageQueueTool.writeMessage(msgId, EVENT_USAGE, usageJson),
                     context.cancelled()::get);
@@ -1184,8 +1208,7 @@ public class ChatTool implements SmartLifecycle {
      * 节流快照：文本流式期间按最小间隔回写已生成内容与步骤，提升生成进程异常时的可恢复性
      */
     private void snapshotIfDue(long msgId, long[] lastSnapshotAt,
-                               AtomicReference<StepBuffer> currentStep,
-                               AtomicReference<String> requestTrace) {
+                               AtomicReference<StepBuffer> currentStep) {
         long now = System.currentTimeMillis();
         if (now - lastSnapshotAt[0] < SNAPSHOT_INTERVAL_MILLIS) {
             return;
@@ -1196,7 +1219,7 @@ public class ChatTool implements SmartLifecycle {
             /* 快照只写当前步骤正文：中间步骤的过程正文不进入消息正文 */
             sessionTool.snapshotMessage(msgId, step.content.toString());
             sessionTool.snapshotModelEvent(step.eventId,
-                    ChatEventCodec.modelLlmData(requestTrace.get(),
+                    ChatEventCodec.modelLlmData(step.requestTrace,
                             step.thinking.toString(),
                             ChatEventCodec.modelResponse(step.thinking.toString(), step.content.toString(), null, null)
                     )
@@ -1209,10 +1232,10 @@ public class ChatTool implements SmartLifecycle {
      */
     private static String joinMessages(ContentTool.History history, String content) {
         StringBuilder text = new StringBuilder();
-        if (history.contents() != null) {
-            for (String item : history.contents()) {
-                if (item != null) {
-                    text.append(item).append('\n');
+        if (history.messages() != null) {
+            for (ContentTool.HistoryMessage item : history.messages()) {
+                if (item != null && item.content() != null) {
+                    text.append(item.content()).append('\n');
                 }
             }
         }
@@ -1258,6 +1281,12 @@ public class ChatTool implements SmartLifecycle {
     }
 
     /**
+     * 单轮生成任务输入：助手消息、Agent、会话与用户原始输入
+     */
+    private record TurnInput(long msgId, long agentId, long sessionId, String content) {
+    }
+
+    /**
      * 生成运行上下文：生成线程（终止时中断）、后台进程跟踪器（装配后登记，终止/结束时回收）、终止标记
      */
     private record RunContext(long messageId,
@@ -1281,13 +1310,16 @@ public class ChatTool implements SmartLifecycle {
      */
     private static final class StepBuffer {
         private final long eventId;
+        /** 本步骤模型请求快照：开启步骤时固定，后续步骤新请求不覆盖 */
+        private final String requestTrace;
         private final StringBuilder thinking = new StringBuilder();
         private final StringBuilder content = new StringBuilder();
         private long startedAt = System.currentTimeMillis();
         private Long endedAt;
 
-        private StepBuffer(long eventId) {
+        private StepBuffer(long eventId, String requestTrace) {
             this.eventId = eventId;
+            this.requestTrace = requestTrace;
         }
     }
 

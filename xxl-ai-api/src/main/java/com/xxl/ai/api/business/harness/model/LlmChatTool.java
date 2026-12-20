@@ -1,6 +1,7 @@
 package com.xxl.ai.api.business.harness.model;
 
 import com.google.gson.Gson;
+import com.xxl.ai.api.business.harness.content.ContentTool;
 import com.xxl.ai.api.business.harness.loop.TraceCollector;
 import com.xxl.ai.api.business.harness.tool.ObservableToolCallback;
 import com.xxl.ai.api.business.harness.tool.ToolBinding;
@@ -25,6 +26,7 @@ import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.content.Media;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.ToolCallback;
@@ -85,18 +87,8 @@ public class LlmChatTool {
     /**
      * 流式对话：装配消息 → 附加工具/Advisor → 增量输出
      *
-     * @param runtime        模型运行时配置（需为对话模型）
-     * @param systemPrompt   系统指令（已由调用方解析，可为空）
-     * @param roleList       历史消息角色（user/assistant）
-     * @param contentList    历史消息内容（与 roleList 平行）
-     * @param content        当前用户消息
-     * @param tools          已装配的工具（ToolCallback / @Tool 对象，可为空）
-     * @param advisorList    已装配的 Advisor（可为空）
-     * @param sessionId      会话标识（Header {session} 占位替换）
-     * @param onThinking     思考过程增量回调（可空）
-     * @param onContent      回复内容增量回调（可空）
-     * @param onToolCall     工具调用轨迹回调（可空，为空时不追踪）
-     * @param onModelStep    模型步骤回调（可空，仅用于执行过程观测）
+     * @param request   对话请求（模型运行时、会话标识、系统指令 / 历史 / 当前输入、工具、RAG Advisor）
+     * @param callbacks 流式增量与执行观测回调（可为空，空时按无回调处理）
      * @return 完整回复（内容 + 思考过程）
      */
     public ChatText chat(SupplierRuntime runtime,
@@ -198,7 +190,7 @@ public class LlmChatTool {
     }
 
     /**
-     * 流式对话（全量融合入口：推理超参数 + ToolCallListener + ModelStepListener + TraceCollector + 取消信号）
+     * 流式对话（兼容历史平行列表签名，委托至新版 ChatRequest 主入口）
      */
     public ChatText chat(SupplierRuntime runtime,
                          String systemPrompt,
@@ -216,13 +208,44 @@ public class LlmChatTool {
                          TraceCollector traceCollector,
                          Consumer<String> onUsageEvent,
                          BooleanSupplier cancelled) {
+        ChatRequest request = new ChatRequest(
+                runtime,
+                sessionId,
+                systemPrompt,
+                toHistoryMessages(roleList, contentList),
+                content,
+                null,
+                tools,
+                advisorList);
+        ChatCallbacks callbacks = new ChatCallbacks(onThinking, onContent, onToolCall, onModelStep);
+        return chat(request, callbacks, chatOptions, traceCollector, onUsageEvent, cancelled);
+    }
+
+    /**
+     * 流式对话（新版标准入口：无附加超参数 / TraceCollector / 取消信号）
+     */
+    public ChatText chat(ChatRequest request, ChatCallbacks callbacks) {
+        return chat(request, callbacks, null, null, null, null);
+    }
+
+    /**
+     * 流式对话（全量融合主入口：ChatRequest + ChatCallbacks + 推理超参数 + TraceCollector + 取消信号）
+     */
+    public ChatText chat(ChatRequest request,
+                         ChatCallbacks callbacks,
+                         ChatOptions chatOptions,
+                         TraceCollector traceCollector,
+                         Consumer<String> onUsageEvent,
+                         BooleanSupplier cancelled) {
+        ChatCallbacks callback = callbacks == null ? ChatCallbacks.NONE : callbacks;
+        SupplierRuntime runtime = request.runtime();
 
         // 1、创建 ChatClient（spring-ai）
-        ChatClient chatClient = llmModelFactory.chatClient(runtime, sessionId);
+        ChatClient chatClient = llmModelFactory.chatClient(request.runtime(), request.sessionId());
 
-        // 2、消息装配：系统指令 + 历史（角色与内容平行列表）+ 当前用户消息
+        // 2、消息装配：系统指令 + 历史（角色 / 文本 / 图片内容块）+ 当前用户消息
         ChatClient.ChatClientRequestSpec spec = chatClient.prompt()
-                .messages(buildMessages(systemPrompt, roleList, contentList, content));
+                .messages(buildMessages(request));
 
         // 2.1、动态注入推理超参数（[FEAT-006]）：温度 / 核采样 / 最大Token 等
         if (chatOptions != null) {
@@ -239,7 +262,8 @@ public class LlmChatTool {
 
         // 4、附加工具（ToolCallback / ToolCallbackProvider / @Tool 对象）：
         // 需要轨迹时逐个归一为 ToolCallback 并包装，已是可观测回调则防二次套壳；否则沿用 ChatClient 原生装配
-        if (tools != null && !tools.isEmpty()) {
+        if (request.tools() != null && !request.tools().isEmpty()) {
+            ToolCallListener onToolCall = callback.onToolCall();
             if (onToolCall != null) {
                 List<ToolCallback> traced = new ArrayList<>();
                 ToolCallListener boundaryListener = event -> {
@@ -248,24 +272,36 @@ public class LlmChatTool {
                     }
                     onToolCall.onToolCall(event);
                 };
-                for (ToolBinding binding : tools) {
+                for (ToolBinding binding : request.tools()) {
                     addTracedCallbacks(traced, binding.tool(), binding.source(), boundaryListener);
                 }
                 if (!traced.isEmpty()) {
-                    spec = spec.toolCallbacks(traced);
+                    spec = spec.tools(traced.toArray());
                 }
             } else {
-                spec = spec.tools(tools.stream().map(ToolBinding::tool).toArray());
+                spec = spec.tools(request.tools().stream().map(ToolBinding::tool).toArray());
             }
         }
 
-        // 5、附加 Advisor（可为空）：Advisor 由调用方装配，统一传入
-        if (advisorList != null && !advisorList.isEmpty()) {
-            spec = spec.advisors(advisorList);
+        // 5、附加 Advisor：业务 RAG Advisor + 模型请求快照 Advisor（置于最内层）
+        List<Advisor> advisors = new ArrayList<>();
+
+        // 5.1、知识库检索 Advisor：用于 RAG 检索，供模型请求时注入检索结果
+        if (request.ragAdvisors() != null && !request.ragAdvisors().isEmpty()) {
+            advisors.addAll(request.ragAdvisors());
+        }
+
+        // 5.2、请求快照 Advisor：每次真实模型请求前记录输入消息，供落库观测
+        ModelStepListener onModelStep = callback.onModelStep();
+        if (onModelStep != null) {
+            advisors.add(new ModelRequestAdvisor(onModelStep::onModelRequest));
+        }
+        if (!advisors.isEmpty()) {
+            spec = spec.advisors(advisors);
         }
 
         // 6、流式对话并经回调输出：思考过程增量 / 回复内容增量 / 模型步骤 / 全链路 Trace
-        return stream(sessionId, spec, onThinking, onContent, onModelStep, toolRoundBoundary,
+        return stream(request.sessionId(), spec, callback, toolRoundBoundary,
                 traceCollector, onUsageEvent, cancelled);
     }
 
@@ -327,41 +363,74 @@ public class LlmChatTool {
     }
 
     /**
-     * 消息装配：系统指令 + 历史（角色与内容平行列表）+ 当前用户消息
+     * 消息装配：系统指令 + 历史（角色 / 文本 / 图片内容块）+ 当前用户消息
      */
-    private static List<Message> buildMessages(String systemPrompt, List<String> roleList, List<String> contentList, String content) {
+    private static List<Message> buildMessages(ChatRequest request) {
         List<Message> messages = new ArrayList<>();
-        if (StringTool.isNotBlank(systemPrompt)) {
-            messages.add(new SystemMessage(systemPrompt));
+        if (StringTool.isNotBlank(request.systemPrompt())) {
+            messages.add(new SystemMessage(request.systemPrompt()));
         }
-        if (roleList != null && contentList != null) {
-            int size = Math.min(roleList.size(), contentList.size());
-            for (int i = 0; i < size; i++) {
-                String role = roleList.get(i);
-                String text = StringTool.isBlank(contentList.get(i)) ? "" : contentList.get(i);
-                if ("user".equals(role)) {
-                    messages.add(new UserMessage(text));
-                } else if ("assistant".equals(role)) {
+        List<ContentTool.HistoryMessage> history = request.history();
+        if (history != null) {
+            for (ContentTool.HistoryMessage message : history) {
+                if (message == null || StringTool.isBlank(message.role())) {
+                    continue;
+                }
+                String text = message.content() == null ? "" : message.content();
+                if ("user".equals(message.role())) {
+                    messages.add(userMessage(text, message.images()));
+                } else if ("assistant".equals(message.role())) {
                     // 推理模型上下文仅注入回复内容，思考过程不进入上下文
                     messages.add(new AssistantMessage(text));
                 }
             }
         }
-        messages.add(new UserMessage(content));
+        messages.add(userMessage(request.content(), request.images()));
         return messages;
     }
 
     /**
+     * 历史平行列表安全转换：供旧签名重载委托至新版 ChatRequest 主入口
+     */
+    private static List<ContentTool.HistoryMessage> toHistoryMessages(List<String> roleList, List<String> contentList) {
+        if (roleList == null || contentList == null || roleList.isEmpty()) {
+            return List.of();
+        }
+        int size = Math.min(roleList.size(), contentList.size());
+        List<ContentTool.HistoryMessage> messages = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            String role = roleList.get(i);
+            String text = contentList.get(i);
+            messages.add(new ContentTool.HistoryMessage(role, text, List.of()));
+        }
+        return messages;
+    }
+
+    /**
+     * 构建用户消息：有图片内容块时使用多模态 UserMessage（图片直接传入模型），否则纯文本
+     */
+    private static UserMessage userMessage(String text, List<Media> media) {
+        String safeText = text == null ? "" : text;
+        if (media == null || media.isEmpty()) {
+            return new UserMessage(safeText);
+        }
+        UserMessage.Builder builder = UserMessage.builder().media(media);
+        if (StringTool.isNotBlank(safeText)) {
+            builder.text(safeText);
+        }
+        return builder.build();
+    }
+
+    /**
      * 流式对话并经回调输出：思考过程增量 / 回复内容增量 / 模型步骤与全链路用量采集
+     *
      * <p>
      * 同步消费流式响应：回调抛出（如会话终止）或取消/中断信号触发时由循环直接中断。
      * 增量仅判空、不判空白——模型会单独下发换行（如 "\n"），用 isNotBlank 会吞掉换行。
      *
      * @param sessionId         会话标识（Header {session} 占位替换）
      * @param spec              流式对话请求规格
-     * @param onThinking        思考过程增量回调
-     * @param onContent         回复内容增量回调
-     * @param onModelStep       模型步骤回调
+     * @param callbacks         流式增量与执行观测回调
      * @param toolRoundBoundary 工具调用轮次边界标识
      * @param traceCollector    全链路追踪收集器（可空）
      * @param onUsageEvent      用量实时推送回调（可空）
@@ -370,13 +439,15 @@ public class LlmChatTool {
      */
     private ChatText stream(String sessionId,
                             ChatClient.ChatClientRequestSpec spec,
-                            Consumer<String> onThinking,
-                            Consumer<String> onContent,
-                            ModelStepListener onModelStep,
+                            ChatCallbacks callbacks,
                             AtomicBoolean toolRoundBoundary,
                             TraceCollector traceCollector,
                             Consumer<String> onUsageEvent,
                             BooleanSupplier cancelled) {
+
+        Consumer<String> onThinking = callbacks.onThinking();
+        Consumer<String> onContent = callbacks.onContent();
+        ModelStepListener onModelStep = callbacks.onModelStep();
 
         TraceCollector.TraceSpan llmSpan = traceCollector != null
                 ? traceCollector.startSpan("llm", "LLM 流式推理与生成")
@@ -384,7 +455,7 @@ public class LlmChatTool {
         if (traceCollector != null) {
             traceCollector.addLog("INFO", "llm", "发起模型流式推理请求");
         }
-
+        // 流式对话响应
         Flux<ChatResponse> chatResponses = spec.stream().chatResponse();
         StringBuilder fullText = new StringBuilder();
         StringBuilder thinkText = new StringBuilder();
@@ -935,6 +1006,53 @@ public class LlmChatTool {
             return reasoning.substring(prevReasoning.length());
         }
         return reasoning;
+    }
+
+    /**
+     * 对话请求（模型运行时、会话标识、消息装配与工具 / RAG Advisor）
+     *
+     * @param runtime      模型运行时配置（需为对话模型）
+     * @param sessionId    会话标识（Header {session} 占位替换）
+     * @param systemPrompt 系统指令（已由调用方解析，可为空）
+     * @param history      历史消息（角色 / 文本 / 图片内容块）
+     * @param content      当前用户消息文本
+     * @param images       当前用户消息图片内容块（非多模态或图片不可直传时为空）
+     * @param tools        已装配的工具（ToolCallback / @Tool 对象，可为空）
+     * @param ragAdvisors  已装配的知识库检索 Advisor（RAG，可为空）
+     */
+    public record ChatRequest(SupplierRuntime runtime,
+                              String sessionId,
+                              String systemPrompt,
+                              List<ContentTool.HistoryMessage> history,
+                              String content,
+                              List<Media> images,
+                              List<ToolBinding> tools,
+                              List<Advisor> ragAdvisors) {
+
+        /**
+         * 纯文本单轮对话请求（无工具 / RAG / 图片），用于记忆生成等内部聚合场景
+         */
+        public static ChatRequest plain(SupplierRuntime runtime, String sessionId,
+                                        String systemPrompt, String content) {
+            return new ChatRequest(runtime, sessionId, systemPrompt, List.of(), content, null, null, null);
+        }
+    }
+
+    /**
+     * 流式对话回调（均可空；空时按无回调处理）
+     *
+     * @param onThinking  思考过程增量回调
+     * @param onContent   回复内容增量回调
+     * @param onToolCall  工具调用轨迹回调（空时不追踪）
+     * @param onModelStep 模型步骤回调（仅用于执行过程观测）
+     */
+    public record ChatCallbacks(Consumer<String> onThinking,
+                                Consumer<String> onContent,
+                                ToolCallListener onToolCall,
+                                ModelStepListener onModelStep) {
+
+        /** 无回调：只聚合最终文本，不接收流式增量与观测事件 */
+        public static final ChatCallbacks NONE = new ChatCallbacks(null, null, null, null);
     }
 
     /**

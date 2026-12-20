@@ -7,7 +7,7 @@
  */
 
 import type { ResourcePermission } from '@modules/common/shared/resourcePermission'
-import type { ReasoningLevel } from '@modules/common/shared/model'
+import type { ModelImageContent, ReasoningLevel } from '@modules/common/shared/model'
 import type { McpRuntimeConfig, McpTestResult, McpToolMeta } from '@modules/plugin/mcp/shared'
 import type { SkillRuntimeConfig } from '@modules/plugin/skill/shared'
 import type { AgentToolSwitches } from '@modules/plugin/agent/shared'
@@ -27,7 +27,9 @@ export interface ModelRequestTrace {
   providerId: number
   modelId: string
   contextWindow: number
-  /* 请求上下文（systemPrompt + messages）的 JSON 文本 */
+  /* 最近一次模型请求的 HTTP 状态码（无响应时为 0） */
+  httpStatus: number
+  /* 请求上下文（messages，首条 system 即系统提示词）的 JSON 文本 */
   request: string
   /* 上下文分项估算 */
   contextBreakdown?: unknown
@@ -60,7 +62,7 @@ export interface RunAgentInput {
   rootDir: string
   /* 运行时装配指纹：配置变化时由运行时按指纹重建会话 Agent */
   runtimeFingerprint: string
-  /* 运行时 PATH（含设置的 Node / Python 环境，供 run_command 使用） */
+  /* 运行时 PATH（含设置的 Node / Python 环境，供 bash 使用） */
   runtimePath: string
   /* MCP stdio 专用 PATH：优先系统 Node，避免 Electron-as-Node 子进程产生 Dock 图标 */
   mcpRuntimePath: string
@@ -72,8 +74,10 @@ export interface RunAgentInput {
   skillsDir: string
   /* 内置工具分类开关（关闭的分类不装配） */
   tools: AgentToolSwitches
-  /* 本轮用户输入 */
+  /* 本轮用户输入（已附加文件路径块） */
   text: string
+  /* 本轮用户输入的图片内容（仅多模态模型下发） */
+  images?: ModelImageContent[]
   /* 本轮知识库检索上下文（命中片段，已格式化；无命中时为空） */
   knowledgeContext?: string
 }

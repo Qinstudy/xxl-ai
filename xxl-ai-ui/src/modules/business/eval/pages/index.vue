@@ -527,7 +527,7 @@ function handleRunExperiment(row: EvalDataset) {
 
 function loadModelOptions() {
   modelOptions.value = []
-  supplierApi.listBySpace().then((res) => {
+  supplierApi.listBySpace(0).then((res) => {
     const suppliers = (res.data || []).filter((s) => s.status === 0 && s.id != null)
     if (suppliers.length === 0) {
       return
@@ -536,8 +536,8 @@ function loadModelOptions() {
       suppliers.map((supplier) =>
         supplierModelApi.listBySupplier(supplier.id as number).then((mRes) =>
           (mRes.data || [])
-            .filter((m) => m.type === 0 && m.status === 0 && m.id != null)
-            .map((m) => ({ id: m.id as number, name: `${supplier.name} - ${m.name}` }))
+            .filter((m) => m.type === 0 && m.id != null)
+            .map((m) => ({ id: m.id as number, name: `${supplier.name} - ${m.model}` }))
         )
       )
     ).then((groups) => {

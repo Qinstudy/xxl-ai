@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 公开会话消息 展示DTO（时间字段为格式化字符串，内嵌执行事件）
+ * 公开会话消息 展示DTO（时间字段为格式化字符串；执行事件按消息按需加载）
  *
  * @author xxl-ai 2026-12-06
  */
@@ -25,7 +25,6 @@ public class ChatSessionMessageDTO {
     private String endedAt;         /* 轮次结束（格式化字符串） */
     private String addTime;         /* 新增时间（格式化字符串） */
     private String updateTime;      /* 更新时间（格式化字符串） */
-    private List<ChatSessionEventDTO> events = new ArrayList<>(); /* 执行事件 */
 
     public long getId() {
         return id;
@@ -129,14 +128,6 @@ public class ChatSessionMessageDTO {
 
     public void setUpdateTime(String updateTime) {
         this.updateTime = updateTime;
-    }
-
-    public List<ChatSessionEventDTO> getEvents() {
-        return events;
-    }
-
-    public void setEvents(List<ChatSessionEventDTO> events) {
-        this.events = events;
     }
 
 }

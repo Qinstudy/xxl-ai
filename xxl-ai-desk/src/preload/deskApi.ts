@@ -16,7 +16,8 @@ import type { McpApi } from '@modules/plugin/mcp/shared'
 import type { ProjectApi } from '@modules/plugin/project/shared'
 import type { MemoryApi } from '@modules/plugin/memory/shared'
 import type { KnowledgeApi } from '@modules/plugin/knowledge/shared'
-import type { BotApi } from '@modules/bot/shared'
+import type { BotApi } from '@modules/appCenter/apps/bot/shared'
+import type { TranslateApi } from '@modules/appCenter/apps/translate/shared'
 import type { ProviderApi } from '@modules/settings/provider/shared'
 import type { ScheduleApi } from '@modules/schedule/shared'
 import type { SettingsApi } from '@modules/settings/settings/shared'
@@ -33,6 +34,7 @@ export interface DeskApi {
   memory: MemoryApi
   knowledge: KnowledgeApi
   bot: BotApi
+  translate: TranslateApi
   git: GitApi
   session: SessionApi
   chat: ChatApi

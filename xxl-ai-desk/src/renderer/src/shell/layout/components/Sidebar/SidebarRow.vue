@@ -13,8 +13,10 @@ withDefaults(
     dense?: boolean
     /* 行标题（用于悬浮提示，可省略） */
     title?: string
+    /* 行右侧角标文案（空串不展示） */
+    badge?: string
   }>(),
-  { active: false, indent: 0, dense: false, title: '' }
+  { active: false, indent: 0, dense: false, title: '', badge: '' }
 )
 const emit = defineEmits<{ click: [] }>()
 </script>
@@ -28,7 +30,10 @@ const emit = defineEmits<{ click: [] }>()
     @click="emit('click')"
   >
     <slot name="icon"></slot>
-    <span class="sidebar-row-label"><slot></slot></span>
+    <span class="sidebar-row-label">
+      <span class="sidebar-row-text"><slot></slot></span>
+      <span v-if="badge" class="sidebar-row-badge">{{ badge }}</span>
+    </span>
     <span v-if="$slots.actions" class="sidebar-row-actions">
       <slot name="actions"></slot>
     </span>
@@ -40,20 +45,22 @@ const emit = defineEmits<{ click: [] }>()
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  /* 列表容器左右内边距 10px + 行内边距 6px = 16px，与侧栏标题文案齐平 */
+  padding: 0 6px;
+  /* 固定行高，保证各板块子菜单项高度一致 */
+  height: 36px;
   margin-bottom: 2px;
-  border-radius: 10px;
+  border-radius: var(--desk-radius-md);
   cursor: pointer;
   color: var(--desk-text-secondary);
   font-size: var(--desk-font-base);
   font-weight: 400;
-  transition: background 0.15s ease;
+  transition: background var(--desk-motion-fast) ease;
   -webkit-app-region: no-drag;
 }
 
 .sidebar-row.dense {
-  padding-top: 6px;
-  padding-bottom: 6px;
+  height: 30px;
 }
 
 .sidebar-row:hover {
@@ -69,9 +76,27 @@ const emit = defineEmits<{ click: [] }>()
 .sidebar-row-label {
   flex: 1;
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sidebar-row-text {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 紧贴标题右侧的角标：弱底主色小标签，与标题垂直居中对齐 */
+.sidebar-row-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--desk-primary-soft);
+  color: var(--desk-primary);
+  font-size: var(--desk-font-xs);
+  line-height: 1.5;
 }
 
 /*

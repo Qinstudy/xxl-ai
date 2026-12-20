@@ -8,7 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useChatStore } from '@modules/chat/renderer'
 import { useScheduleStore } from '@modules/schedule/renderer'
-import { PageHeading } from '@modules/common/renderer/components'
+import { DeskEmpty, PageHeading } from '@modules/common/renderer/components'
 import { formatDateTime } from '@modules/common/renderer/utils/format'
 import { dayRangeBounds } from '@modules/schedule/renderer/utils/time'
 import { ipcErrorMessage } from '@modules/common/renderer/utils/ipcError'
@@ -241,10 +241,14 @@ onBeforeUnmount(() => {
               <template #default="{ row }">
                 <el-tooltip
                   v-if="row.error"
-                  :content="row.error"
                   placement="top"
+                  effect="light"
+                  popper-class="desk-text-popper"
                   :show-after="200"
                 >
+                  <template #content>
+                    <div class="desk-text-content">{{ row.error }}</div>
+                  </template>
                   <el-tag size="small" :type="tagTypeOf(row.status)">
                     {{ t(`schedule.logStatus.${row.status}`) }}
                   </el-tag>
@@ -278,7 +282,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
             <template #empty>
-              <el-empty :description="t('schedule.logs.empty')" />
+              <DeskEmpty :description="t('schedule.logs.empty')" />
             </template>
           </el-table>
         </div>
@@ -348,12 +352,6 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   width: 100%;
   padding: 16px 28px 40px;
-}
-
-/* 去掉表格底部自带的 1px 间隔线，避免正文末尾出现多余分隔 */
-.table-block :deep(.el-table__inner-wrapper::before),
-.table-block :deep(.el-table::before) {
-  display: none;
 }
 
 .log-toolbar {

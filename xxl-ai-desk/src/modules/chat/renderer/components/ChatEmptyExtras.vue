@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * 对话空态扩展：项目 / Agent 选择与示例入口（位于输入框下方）。
+ * 对话空态扩展：项目 / Agent 选择（位于输入框下方）。
  * @author xuxueli 2026-10-25
  */
 import { computed } from 'vue'
@@ -10,8 +10,6 @@ import { useProjectStore } from '@modules/plugin/project/renderer'
 import { AgentAvatar, useAgentStore } from '@modules/plugin/agent/renderer'
 import { ipcErrorMessage } from '@modules/common/renderer/utils/ipcError'
 import { t } from '@modules/common/renderer/i18n'
-
-const emit = defineEmits<{ example: [text: string] }>()
 
 const router = useRouter()
 const project = useProjectStore()
@@ -47,12 +45,6 @@ function onAgentChange(value: string): void {
   agent.selectAgent(Number(value))
 }
 
-/* 空态示例：展示短任务名，点击以完整指令发起新对话 */
-const examples = [
-  { title: 'chat.example1Title', prompt: 'chat.example1Prompt' },
-  { title: 'chat.example2Title', prompt: 'chat.example2Prompt' },
-  { title: 'chat.example3Title', prompt: 'chat.example3Prompt' }
-]
 </script>
 
 <template>
@@ -68,7 +60,12 @@ const examples = [
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item command="__new__">+ {{ t('project.new') }}</el-dropdown-item>
-            <el-dropdown-item v-for="item in project.projects" :key="item.id" :command="item.id">
+            <el-dropdown-item
+              v-for="item in project.projects"
+              :key="item.id"
+              :command="item.id"
+              :class="{ 'picker-active': item.id === project.currentId }"
+            >
               {{ item.name }}
             </el-dropdown-item>
           </el-dropdown-menu>
@@ -85,7 +82,12 @@ const examples = [
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item command="__new__">+ {{ t('agent.new') }}</el-dropdown-item>
-            <el-dropdown-item v-for="item in agent.agents" :key="item.id" :command="item.id">
+            <el-dropdown-item
+              v-for="item in agent.agents"
+              :key="item.id"
+              :command="item.id"
+              :class="{ 'picker-active': item.id === agent.currentId }"
+            >
               {{ item.name }}
             </el-dropdown-item>
           </el-dropdown-menu>
@@ -94,14 +96,6 @@ const examples = [
     </div>
   </div>
 
-  <!-- 空态示例：输入框下方以文字入口平铺，点击以完整指令发起对话 -->
-  <div class="empty-examples">
-    <span class="examples-label">{{ t('chat.examplesLabel') }}</span>
-    <template v-for="(item, index) in examples" :key="item.title">
-      <span v-if="index > 0" class="examples-sep">{{ t('chat.examplesSep') }}</span>
-      <a class="example-link" @click="emit('example', t(item.prompt))">{{ t(item.title) }}</a>
-    </template>
-  </div>
 </template>
 
 <style scoped lang="scss">
@@ -125,7 +119,7 @@ const examples = [
   min-height: 34px;
   padding: 0 10px;
   background: var(--desk-segment-bg);
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--desk-radius-lg) var(--desk-radius-lg);
 }
 
 /* 项目选择：可点击下拉触发器，固定宽度不随项目名长短变化 */
@@ -136,14 +130,14 @@ const examples = [
   width: 150px;
   box-sizing: border-box;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--desk-radius-md);
   color: var(--desk-text-secondary);
   font-size: var(--desk-font-base);
   cursor: pointer;
   outline: none;
   transition:
-    color 0.15s ease,
-    background 0.15s ease;
+    color var(--desk-motion-fast) ease,
+    background var(--desk-motion-fast) ease;
 }
 
 .project-trigger:hover {
@@ -166,41 +160,11 @@ const examples = [
   white-space: nowrap;
 }
 
-/* 空态示例：与输入框同宽居中，纯文字入口（无背景框） */
-.empty-examples {
-  flex-shrink: 0;
-  width: 100%;
-  max-width: var(--desk-chat-width);
-  box-sizing: border-box;
-  margin: 0 auto;
-  padding: 0 var(--desk-chat-content-gutter) 24px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  /* 四个示例在窄窗口换行时保留行间距 */
-  row-gap: 6px;
-  font-size: var(--desk-font-sm);
-  color: var(--desk-text-tertiary);
-}
-
-.examples-label {
-  color: var(--desk-text-tertiary);
-}
-
-.examples-sep {
-  color: var(--desk-text-tertiary);
-  margin: 0 2px;
-}
-
-.example-link {
-  color: var(--desk-text-secondary);
-  cursor: pointer;
-  transition: color 0.15s ease;
-}
-
-.example-link:hover {
+/* 项目 / Agent 下拉：当前项与悬浮项同底色 */
+:deep(.el-dropdown-menu__item.picker-active) {
+  background: var(--el-dropdown-menuItem-hover-fill);
   color: var(--desk-primary);
-  text-decoration: underline;
+  font-weight: 600;
 }
+
 </style>

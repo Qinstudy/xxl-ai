@@ -7,9 +7,10 @@ import { BROWSER_IPC } from '@modules/toolPanel/browser/shared'
 import { getCacheDir, getDataDir } from '@modules/common/main/config/paths'
 import { initDatabaseFromModules } from '@main/db'
 import type { DatabaseInitResult } from '@modules/common/main/db'
+import { reclaimDatabaseSpaceIfNeeded } from '@modules/common/main/db'
 import { setMainLanguage } from '@modules/common/main/i18n'
 import { getBrandingAssets, getSettings } from '@modules/settings/settings/main'
-import { purgeExpiredEventPayloads } from '@modules/chat/main'
+import { clearAllEventRequests, purgeExpiredEventPayloads } from '@modules/chat/main'
 import { registerIpc } from '@main/ipc'
 import { cleanupGithubArchiveTemps } from '@modules/plugin/skill/main'
 import { ensureSeedProviders } from '@modules/settings/provider/main'
@@ -32,7 +33,8 @@ import {
   disposeBotSupervisor,
   ensureDefaultBot,
   startBotSupervisor
-} from '@modules/bot/main'
+} from '@modules/appCenter/apps/bot/main'
+import { disposeTranslateRuntime } from '@modules/appCenter/apps/translate/main'
 import { bindBrowserShortcut } from '@modules/toolPanel/browser/main'
 import { initLogger } from '@modules/common/main/utils/logger'
 import { createMainWindow } from '@main/window'
@@ -84,8 +86,13 @@ async function bootstrap(): Promise<void> {
     if (database.recovered) {
       await showDatabaseRecoveryNotice(database)
     }
-    /* 清理过期模型通讯记录 */
+    /* 清理过期模型通讯记录；开发者模式关闭时清空历史请求体 */
     purgeExpiredEventPayloads()
+    if (!getSettings().developerMode) {
+      clearAllEventRequests()
+    }
+    /* 重启检测数据库容量：超过阈值时执行增量回收 */
+    reclaimDatabaseSpaceIfNeeded()
     cleanupGithubArchiveTemps()
     ensureSeedProviders()
     /* 供应商就绪后补齐示例定时任务的默认模型 */
@@ -173,6 +180,7 @@ if (!gotLock) {
     disposeScheduleScheduler()
     disposeBotSupervisor()
     disposeBotRuntime()
+    disposeTranslateRuntime()
     void disposeRuntime().finally(() => {
       disposeAllTerminals()
       disposeAllFsWatch()

@@ -9,6 +9,7 @@ import { useSkillStore } from '@modules/plugin/skill/renderer'
 import { ipcErrorMessage } from '@modules/common/renderer/utils/ipcError'
 import { api } from '@modules/common/renderer/api'
 import { t } from '@modules/common/renderer/i18n'
+import { DeskEmpty, DeskTooltip } from '@modules/common/renderer/components'
 import SkillDiscoverDetailDrawer from '@modules/plugin/skill/renderer/components/SkillDiscoverDetailDrawer.vue'
 import type { SkillDiscoverItem, SkillDTO } from '@modules/plugin/skill/shared'
 
@@ -224,7 +225,7 @@ onUnmounted(() => {
         </template>
       </el-skeleton>
 
-      <el-empty
+      <DeskEmpty
         v-else-if="!skill.discovering && skill.discoverItems.length === 0 && !skill.discoverError"
         :description="t('plugin.skillCenter.discoverEmpty')"
       />
@@ -241,7 +242,17 @@ onUnmounted(() => {
         />
         <el-table-column :label="t('plugin.skillCenter.source')" min-width="180">
           <template #default="{ row }">
-            <span class="source-text" :title="row.id">{{ row.source }}</span>
+            <el-tooltip
+              placement="top"
+              effect="light"
+              popper-class="desk-text-popper"
+              :show-after="200"
+            >
+              <template #content>
+                <div class="desk-text-content">{{ row.id }}</div>
+              </template>
+              <span class="source-text">{{ row.source }}</span>
+            </el-tooltip>
           </template>
         </el-table-column>
         <el-table-column :label="installsLabel" width="130">
@@ -249,20 +260,20 @@ onUnmounted(() => {
         </el-table-column>
         <el-table-column :label="t('common.actions')" width="180" align="center">
           <template #default="{ row }">
-            <div class="row-actions">
+            <div class="desk-row-actions">
               <el-button text type="primary" @click="openDetail(row)">
                 {{ t('plugin.skillCenter.detail') }}
               </el-button>
               <el-tag v-if="row.installed" size="small" type="success">
                 {{ t('plugin.skillCenter.installed') }}
               </el-tag>
-              <el-tooltip v-else-if="!row.installable" :content="t('plugin.skillCenter.notInstallable')">
+              <DeskTooltip v-else-if="!row.installable" :content="t('plugin.skillCenter.notInstallable')" placement="top">
                 <span class="install-disabled">
                   <el-button size="small" disabled>
                     {{ t('plugin.skillCenter.install') }}
                   </el-button>
                 </span>
-              </el-tooltip>
+              </DeskTooltip>
               <el-button
                 v-else
                 size="small"
@@ -302,7 +313,6 @@ onUnmounted(() => {
 .discover-panel {
   padding: 0 28px 32px;
   font-size: var(--desk-font-base);
-  --el-font-size-base: var(--desk-font-base);
 }
 
 .panel-toolbar {
@@ -351,15 +361,15 @@ onUnmounted(() => {
 .board-tab {
   padding: 4px 12px;
   border: 1px solid var(--desk-border);
-  border-radius: 999px;
+  border-radius: var(--desk-radius-pill);
   background: transparent;
   color: var(--desk-text-secondary);
   font-size: var(--desk-font-sm);
   cursor: pointer;
   transition:
-    color 0.15s ease,
-    border-color 0.15s ease,
-    background 0.15s ease;
+    color var(--desk-motion-fast) ease,
+    border-color var(--desk-motion-fast) ease,
+    background var(--desk-motion-fast) ease;
 }
 
 .board-tab:hover {
@@ -417,23 +427,11 @@ onUnmounted(() => {
 }
 
 .source-text {
-  font-family: var(--el-font-family-mono, monospace);
+  font-family: var(--desk-font-mono);
   font-size: var(--desk-font-xs);
   color: var(--desk-text-secondary);
 }
 
-.row-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.row-actions :deep(.el-button) {
-  margin-left: 0;
-  padding: 4px 6px;
-}
 
 .install-disabled {
   display: inline-flex;

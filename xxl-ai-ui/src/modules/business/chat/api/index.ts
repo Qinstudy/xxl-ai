@@ -8,7 +8,7 @@ import { request } from '@/utils/request'
 import { t } from '@/i18n'
 import type { Response } from '@/types'
 import type { AgentChatInfo, WorkspaceFileEntry } from '../types'
-import type { ArtifactPreviewDTO, Session, SessionAttachment, SessionMessage } from '@/modules/business/session/types'
+import type { ArtifactPreviewDTO, Session, SessionAttachment, SessionEvent, SessionMessage } from '@/modules/business/session/types'
 
 const BASE = import.meta.env.VITE_APP_BASE_API ?? ''
 
@@ -116,6 +116,22 @@ export const chatApi = {
       url: '/chat/session/msgList',
       method: 'get',
       params: visitorId ? { sessionId, visitorId } : { sessionId }
+    })
+  },
+
+  /**
+   * 查询单条消息的执行事件（公开访问，展开会话过程时按需加载）
+   *
+   * @param sessionId 对话主键
+   * @param messageId 消息主键
+   * @param visitorId 访客标识
+   * @returns 执行事件列表
+   */
+  listMsgEvents(sessionId: number, messageId: number, visitorId?: string): Promise<Response<SessionEvent[]>> {
+    return request({
+      url: '/chat/session/msgEvents',
+      method: 'get',
+      params: visitorId ? { sessionId, messageId, visitorId } : { sessionId, messageId }
     })
   },
 

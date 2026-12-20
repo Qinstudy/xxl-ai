@@ -8,6 +8,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useMcpStore } from '@modules/plugin/mcp/renderer'
 import { ipcErrorMessage } from '@modules/common/renderer/utils/ipcError'
 import { t } from '@modules/common/renderer/i18n'
+import { DeskEmpty, DeskTooltip } from '@modules/common/renderer/components'
 import type { McpDTO } from '@modules/plugin/mcp/shared'
 
 const emit = defineEmits<{
@@ -127,11 +128,12 @@ async function onDelete(row: McpDTO): Promise<void> {
           <el-tooltip
             v-if="row.remark"
             placement="top"
+            effect="light"
             :show-after="200"
-            popper-class="mcp-remark-popper"
+            popper-class="desk-text-popper"
           >
             <template #content>
-              <div class="remark-tooltip">{{ row.remark }}</div>
+              <div class="desk-text-content">{{ row.remark }}</div>
             </template>
             <span class="remark-text">{{ row.remark }}</span>
           </el-tooltip>
@@ -147,14 +149,14 @@ async function onDelete(row: McpDTO): Promise<void> {
       </el-table-column>
       <el-table-column :label="t('common.actions')" width="168" align="center">
         <template #default="{ row }">
-          <div class="row-actions">
+          <div class="desk-row-actions">
             <el-button text type="primary" :loading="testingId === row.id" @click="onTest(row)">
               {{ t('plugin.mcpCenter.test') }}
             </el-button>
             <el-button text type="primary" @click="emit('edit', row)">
               {{ t('common.edit') }}
             </el-button>
-            <el-tooltip
+            <DeskTooltip
               v-if="row.agentCount > 0"
               :content="t('runtime.error.mcpInUse', [row.agentCount])"
               placement="top"
@@ -162,7 +164,7 @@ async function onDelete(row: McpDTO): Promise<void> {
               <span>
                 <el-button text type="danger" disabled>{{ t('common.delete') }}</el-button>
               </span>
-            </el-tooltip>
+            </DeskTooltip>
             <el-button v-else text type="danger" @click="onDelete(row)">
               {{ t('common.delete') }}
             </el-button>
@@ -170,15 +172,14 @@ async function onDelete(row: McpDTO): Promise<void> {
         </template>
       </el-table-column>
       <template #empty>
-        <el-empty :description="t('plugin.mcpCenter.emptyTitle')">
-          <div class="empty-tip">{{ t('plugin.mcpCenter.emptyTip') }}</div>
+        <DeskEmpty :description="t('plugin.mcpCenter.emptyTitle')" :tip="t('plugin.mcpCenter.emptyTip')">
           <el-button type="primary" @click="emit('create')">
             <el-icon><Plus /></el-icon>{{ t('plugin.mcpCenter.new') }}
           </el-button>
           <el-button @click="emit('discover')">
             {{ t('plugin.mcpCenter.browseDiscover') }}
           </el-button>
-        </el-empty>
+        </DeskEmpty>
       </template>
     </el-table>
   </div>
@@ -189,7 +190,6 @@ async function onDelete(row: McpDTO): Promise<void> {
   padding: 0 28px 32px;
   /* 与「设置 → 模型供应商」列表保持一致的字号 */
   font-size: var(--desk-font-base);
-  --el-font-size-base: var(--desk-font-base);
 }
 
 .panel-toolbar {
@@ -208,40 +208,6 @@ async function onDelete(row: McpDTO): Promise<void> {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.empty-tip {
-  margin-bottom: 12px;
-  font-size: var(--desk-font-xs);
-  color: var(--desk-text-tertiary);
-}
-
-.row-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  white-space: nowrap;
-}
-
-/* 操作按钮：压缩默认间距与内边距，避免三个按钮拉得很开 */
-.row-actions :deep(.el-button) {
-  margin-left: 0;
-  padding: 4px 6px;
-}
-
-/* 备注 tooltip：限制宽度并多行展示，避免一长条 */
-:global(.mcp-remark-popper) {
-  max-width: 360px;
-}
-
-:global(.mcp-remark-popper .remark-tooltip) {
-  max-height: 240px;
-  overflow-y: auto;
-  white-space: normal;
-  word-break: break-word;
-  line-height: 1.6;
-  font-size: var(--desk-font-sm);
 }
 
 /* 备注列：单行省略（悬浮由 el-table show-overflow-tooltip 提供） */

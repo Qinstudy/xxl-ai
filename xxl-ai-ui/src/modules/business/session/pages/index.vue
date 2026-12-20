@@ -43,8 +43,19 @@
         </el-form-item>
       </el-form>
 
+      <!-- 操作按钮 -->
+      <el-row :gutter="10" class="mb8">
+        <el-col :span="1.5">
+          <el-button type="danger" plain icon="Delete" :disabled="table.multiple" @click="removeSession()" v-hasPermi="['session:default']">
+            {{ t('common.delete') }}
+          </el-button>
+        </el-col>
+        <RightToolbar v-model:showSearch="table.showSearch" @queryTable="getList" />
+      </el-row>
+
       <!-- 对话列表：仅点击「查看明细」查看，行点击不触发 -->
-      <el-table v-loading="table.loading" :data="table.list">
+      <el-table v-loading="table.loading" :data="table.list" @selection-change="syncSelection">
+        <el-table-column type="selection" width="45" align="center" />
         <el-table-column :label="t('common.id')" align="center" prop="id" min-width="80" />
         <el-table-column :label="t('business.session.agent')" align="left" prop="agentName" min-width="160" :show-overflow-tooltip="true" />
         <el-table-column :label="t('business.session.sessionTitle')" align="left" prop="title" min-width="220" :show-overflow-tooltip="true" />
@@ -57,10 +68,13 @@
         />
         <el-table-column :label="t('common.addTime')" align="center" prop="addTime" min-width="180" />
         <el-table-column :label="t('common.updateTime')" align="center" prop="updateTime" min-width="180" />
-        <el-table-column :label="t('common.operation')" align="center" min-width="120" class-name="small-padding fixed-width">
+        <el-table-column :label="t('common.operation')" align="center" min-width="180" class-name="small-padding fixed-width">
           <template #default="scope">
             <el-button link type="primary" icon="View" @click="openDetail(scope.row as SessionDTO)" v-hasPermi="['session:default']">{{
               t('business.session.viewDetail')
+            }}</el-button>
+            <el-button link type="primary" icon="Delete" @click="removeSession(scope.row as SessionDTO)" v-hasPermi="['session:default']">{{
+              t('common.delete')
             }}</el-button>
           </template>
         </el-table-column>
@@ -107,7 +121,12 @@
 
         <!-- 会话轨迹：消息 → 步骤 → 事件，与聊天过程共用步骤模型 -->
         <div v-if="viewMode === 'trace'" class="session-detail-trace">
-          <SessionTrace :messages="drawer.messages" :file-link-base="traceFileLinkBase" />
+          <SessionTrace
+            :messages="drawer.messages"
+            :session-id="Number(drawer.session.id) || 0"
+            :agent-id="drawer.session.agentId"
+            :file-link-base="traceFileLinkBase"
+          />
         </div>
         <!-- 消息明细与交付产物视图：支持 RAG 引用、工具证据胶囊、交互澄清卡、产物预览及 Trace 抽屉 -->
         <div v-else class="session-detail-msgs">
@@ -168,7 +187,12 @@
               </div>
 
               <!-- 3、助手：执行过程（思考 / 工具 / 正文 / 提示）；用户：纯文本 -->
-              <MessageTimeline v-if="msg.role === 'assistant'" :message="msg" :file-link-base="traceFileLinkBase" />
+              <MessageTimeline
+                v-if="msg.role === 'assistant'"
+                :message="msg"
+                :file-link-base="traceFileLinkBase"
+                :load-events="loadDetailMessageEvents"
+              />
               <span v-else class="detail-msg-content">{{ msg.content }}</span>
               <!-- 3.2、对话意图澄清交互卡片（后台历史只读展示，[FEAT-016] HITL P0） -->
               <ChatInteractionCard
@@ -243,7 +267,8 @@ defineOptions({ name: 'Session' })
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { t } from '@/i18n'
-import { Pagination } from '@/components'
+import { Pagination, RightToolbar } from '@/components'
+import modal from '@/utils/modal'
 import { downloadSessionArtifact, previewSessionArtifact, sessionApi } from '../api'
 import { chatApi } from '@/modules/business/chat/api'
 import { useArtifactActions } from '@/modules/business/chat/composables/useArtifactActions'
@@ -273,7 +298,7 @@ interface SessionMsgItem extends ChatMessage {
   extData?: SessionMsgExt
 }
 
-/** 会话消息 → 渲染消息（按步骤模型重建执行过程，同时解析 extJson 全链路数据） */
+/** 会话消息 → 渲染消息（进入明细只加载正文，展开过程时按需异步补载事件，同时解析 extJson 全链路数据） */
 function toChatMessage(msg: SessionMessage): SessionMsgItem {
   const running = msg.status === 'running'
   return {
@@ -285,7 +310,7 @@ function toChatMessage(msg: SessionMessage): SessionMsgItem {
     content: msg.content,
     attachments: msg.attachments ?? [],
     error: msg.error,
-    steps: buildMessageSteps(msg, msg.events),
+    steps: [],
     addTime: msg.addTime,
     updateTime: msg.updateTime,
     pending: running,
@@ -293,7 +318,33 @@ function toChatMessage(msg: SessionMessage): SessionMsgItem {
     endedAt: running ? undefined : parseTimeValue(msg.endedAt ?? msg.updateTime),
     extJson: msg.extJson,
     showReferences: false,
-    extData: parseSessionMsgExt(msg.extJson)
+    extData: parseSessionMsgExt(msg.extJson),
+    record: msg,
+    processLoaded: false,
+    processLoading: false
+  }
+}
+
+/** 按消息异步加载执行事件：展开会话过程时调用，只补载该条消息的步骤数据 */
+async function loadDetailMessageEvents(msg: ChatMessage): Promise<void> {
+  const sessionId = msg.sessionId ?? Number(drawer.value.session.id)
+  if (!sessionId || msg.id == null || msg.processLoaded || msg.processLoading) return
+  const list = drawer.value.messageItems
+  msg.processLoading = true
+  try {
+    const res = await sessionApi.msgEvents(sessionId, msg.id, drawer.value.session.agentId)
+    /* 请求期间已切换会话或翻页：丢弃旧消息结果，避免串写 */
+    if (drawer.value.messageItems !== list || !msg.record) return
+    msg.steps = buildMessageSteps(msg.record, res.data ?? [])
+    msg.processLoaded = true
+  } catch (e) {
+    if (drawer.value.messageItems === list) {
+      modal.msgError(t('business.chat.loadProcessFailed', [(e as Error).message]))
+    }
+  } finally {
+    if (drawer.value.messageItems === list) {
+      msg.processLoading = false
+    }
   }
 }
 // ---------------------- 响应式数据 ----------------------
@@ -314,7 +365,7 @@ const queryParams = ref<SessionQuery>({
 /** Agent 下拉选项（空间内全部 Agent，与长期记忆页共用同一取数逻辑） */
 const { agentOptions, loadAgentOptions } = useAgentOptions()
 
-const table = ref<TableState<SessionDTO>>({ list: [], total: 0, loading: true, showSearch: true, ids: [] })
+const table = ref<TableState<SessionDTO>>({ list: [], total: 0, loading: true, showSearch: true, ids: [], multiple: true })
 
 /** 工作区文件地址前缀：会话明细中的文件卡片与聊天区共用同一挂载地址 */
 const traceFileLinkBase = computed(() => {
@@ -385,6 +436,34 @@ function resetQuery() {
 }
 
 // ---------------------- 数据操作（增删改） ----------------------
+
+function syncSelection(selection: SessionDTO[]) {
+  table.value.ids = selection.map((item) => item.id as number)
+  table.value.multiple = !selection.length
+}
+
+/** 删除会话：单条或批量，后端连带删除消息与执行事件 */
+function removeSession(row?: SessionDTO) {
+  const ids = row ? (row.id != null ? [row.id] : []) : table.value.ids
+  if (ids.length === 0) return
+  const confirmText = row
+    ? t('business.session.confirmDelete', [row.title || String(row.id)])
+    : t('business.session.confirmBatchDelete', [ids.length])
+  modal
+    .confirm(confirmText)
+    .then(() => sessionApi.delete(ids))
+    .then(() => {
+      if (drawer.value.visible && drawer.value.session.id != null && ids.includes(drawer.value.session.id)) {
+        drawer.value.visible = false
+      }
+      if (table.value.list.length === ids.length && queryParams.value.pageNum > 1) {
+        queryParams.value.pageNum -= 1
+      }
+      getList()
+      modal.msgSuccess(t('common.deleteSuccess'))
+    })
+    .catch(() => {})
+}
 
 /** 打开对话明细抽屉：重置分页并加载消息 */
 function openDetail(row: SessionDTO) {

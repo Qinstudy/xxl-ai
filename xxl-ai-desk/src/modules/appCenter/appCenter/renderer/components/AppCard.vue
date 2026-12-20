@@ -86,7 +86,7 @@ const statusActive = computed(() => installed.value && props.app.enabled)
           {{ t('appCenter.availability.building') }}
         </el-button>
         <template v-else-if="installed">
-          <el-button v-if="hasSettings" @click="emit('settings')">
+          <el-button v-if="hasSettings" class="settings-button" @click="emit('settings')">
             {{ t('appCenter.settings') }}
           </el-button>
           <el-button class="uninstall-button" :loading="busy" @click="emit('uninstall')">
@@ -119,11 +119,11 @@ const statusActive = computed(() => installed.value && props.app.enabled)
   min-height: 168px;
   padding: 16px;
   border: 1px solid var(--desk-border);
-  border-radius: 12px;
+  border-radius: var(--desk-radius-lg);
   background: var(--desk-surface-content);
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+    border-color var(--desk-motion-fast) ease,
+    box-shadow var(--desk-motion-fast) ease;
 }
 
 .app-card:hover {
@@ -148,7 +148,7 @@ const statusActive = computed(() => installed.value && props.app.enabled)
   flex-shrink: 0;
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: var(--desk-radius-lg);
   background: var(--desk-primary-soft);
   color: var(--desk-primary);
   display: flex;
@@ -189,7 +189,7 @@ const statusActive = computed(() => installed.value && props.app.enabled)
   flex-shrink: 0;
   padding: 1px 6px;
   border: 1px solid var(--desk-border);
-  border-radius: 5px;
+  border-radius: var(--desk-radius-sm);
   color: var(--desk-text-tertiary);
   font-size: var(--desk-font-2xs);
   line-height: 16px;
@@ -239,7 +239,7 @@ const statusActive = computed(() => installed.value && props.app.enabled)
   margin: auto -16px -16px;
   padding: 7px 14px;
   border-top: 1px solid var(--desk-border);
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--desk-radius-lg) var(--desk-radius-lg);
   background: var(--desk-surface-sidebar);
   display: flex;
   align-items: center;
@@ -249,9 +249,9 @@ const statusActive = computed(() => installed.value && props.app.enabled)
 
 /* 脚部按钮紧凑化，避免按钮高度撑高整条操作栏 */
 .app-actions :deep(.el-button) {
-  height: 26px;
+  height: var(--desk-control-xs);
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--desk-radius-sm);
   font-size: var(--desk-font-xs);
 }
 
@@ -266,16 +266,34 @@ const statusActive = computed(() => installed.value && props.app.enabled)
   gap: 6px;
 }
 
-/* 卸载默认保持中性，仅在悬停时提示危险色 */
-.uninstall-button {
+/* 设置：中性次级按钮，透明底 + 常规描边，弱于右侧主操作 */
+.settings-button {
   border-color: var(--desk-border);
   background: transparent;
   color: var(--desk-text-secondary);
 }
 
+.settings-button:hover {
+  border-color: var(--desk-input-border-hover);
+  background: var(--desk-primary-soft);
+  color: var(--desk-text);
+}
+
+/* 卸载：危险操作，常态即用危险色区分，悬浮时加深底色 */
+.uninstall-button {
+  border-color: color-mix(in srgb, var(--desk-danger) 30%, var(--desk-border));
+  background: color-mix(in srgb, var(--desk-danger) 4%, transparent);
+  color: color-mix(in srgb, var(--desk-danger) 82%, var(--desk-text));
+}
+
 .uninstall-button:hover {
-  border-color: color-mix(in srgb, var(--desk-danger) 32%, var(--desk-border));
-  background: color-mix(in srgb, var(--desk-danger) 6%, transparent);
+  border-color: color-mix(in srgb, var(--desk-danger) 42%, var(--desk-border));
+  background: color-mix(in srgb, var(--desk-danger) 10%, transparent);
   color: var(--desk-danger);
+}
+
+/* 打开：主操作，沿用全局主按钮浅品牌底，加粗文案强化优先级 */
+.app-actions-right :deep(.el-button--primary) {
+  font-weight: 600;
 }
 </style>

@@ -12,6 +12,7 @@ import com.xxl.ai.api.business.eval.service.EvalExperimentService;
 import com.xxl.ai.api.business.harness.eval.EvalEngineTool;
 import com.xxl.ai.api.business.knowledge.mapper.KnowledgeBaseMapper;
 import com.xxl.ai.api.business.knowledge.model.entity.KnowledgeBase;
+import com.xxl.ai.api.business.supplier.enums.ModelTypeEnum;
 import com.xxl.ai.api.business.supplier.mapper.SupplierMapper;
 import com.xxl.ai.api.business.supplier.mapper.SupplierModelMapper;
 import com.xxl.ai.api.business.supplier.model.SupplierRuntime;
@@ -112,7 +113,7 @@ public class EvalExperimentServiceImpl implements EvalExperimentService {
                 if (exp.getJudgeModelId() != null && exp.getJudgeModelId() > 0) {
                     String modelName = judgeNameCache.computeIfAbsent(exp.getJudgeModelId(), id -> {
                         SupplierModel sm = supplierModelMapper.load(id);
-                        return sm != null ? sm.getName() : null;
+                        return sm != null ? sm.getModel() : null;
                     });
                     if (modelName != null) {
                         dto.setJudgeModelName(modelName);
@@ -137,7 +138,7 @@ public class EvalExperimentServiceImpl implements EvalExperimentService {
         if (exp.getJudgeModelId() != null && exp.getJudgeModelId() > 0) {
             SupplierModel sm = supplierModelMapper.load(exp.getJudgeModelId());
             if (sm != null) {
-                dto.setJudgeModelName(sm.getName());
+                dto.setJudgeModelName(sm.getModel());
             }
         }
         return Response.ofSuccess(dto);
@@ -435,7 +436,7 @@ public class EvalExperimentServiceImpl implements EvalExperimentService {
         // 未显式指定时，若为 Agent 评测则优先复用目标 Agent 自带的对话模型
         if (agentTarget != null && agentTarget.getModelSupplierId() > 0 && agentTarget.getModelId() > 0) {
             SupplierModel agentModel = supplierModelMapper.load(agentTarget.getModelId());
-            if (agentModel != null && agentModel.getType() == 0 && agentModel.getStatus() == 0) {
+            if (agentModel != null && ModelTypeEnum.isChat(agentModel.getType())) {
                 Response<SupplierRuntime> rtResp = supplierService.loadRuntime(spaceId, agentTarget.getModelSupplierId(), agentTarget.getModelId());
                 if (rtResp != null && rtResp.isSuccess() && rtResp.getData() != null) {
                     return Response.ofSuccess(agentModel.getId());
@@ -444,7 +445,7 @@ public class EvalExperimentServiceImpl implements EvalExperimentService {
         }
 
         // 回退选择当前空间内首个启用态对话模型
-        List<Supplier> suppliers = supplierMapper.listBySpace(spaceId);
+        List<Supplier> suppliers = supplierMapper.listBySpace(spaceId, ModelTypeEnum.CHAT.getCode());
         if (CollectionTool.isNotEmpty(suppliers)) {
             for (Supplier supplier : suppliers) {
                 if (supplier == null || supplier.getStatus() != 0) {
@@ -455,7 +456,7 @@ public class EvalExperimentServiceImpl implements EvalExperimentService {
                     continue;
                 }
                 for (SupplierModel model : models) {
-                    if (model == null || model.getType() != 0 || model.getStatus() != 0) {
+                    if (model == null || !ModelTypeEnum.isChat(model.getType())) {
                         continue;
                     }
                     Response<SupplierRuntime> rtResp = supplierService.loadRuntime(spaceId, supplier.getId(), model.getId());

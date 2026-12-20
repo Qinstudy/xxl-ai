@@ -2,8 +2,10 @@ package com.xxl.ai.api.business.chat.controller;
 
 import com.xxl.ai.api.business.chat.model.adaptor.ChatSessionAdaptor;
 import com.xxl.ai.api.business.chat.model.dto.ChatSessionDTO;
+import com.xxl.ai.api.business.chat.model.dto.ChatSessionEventDTO;
 import com.xxl.ai.api.business.chat.model.dto.ChatSessionMessageDTO;
 import com.xxl.ai.api.business.session.model.entity.Session;
+import com.xxl.ai.api.business.session.model.entity.SessionEvent;
 import com.xxl.ai.api.business.session.model.vo.SessionConversation;
 import com.xxl.ai.api.business.session.service.SessionService;
 import com.xxl.ai.api.framework.util.I18nUtil;
@@ -171,6 +173,32 @@ public class ChatSessionController {
      */
     private String resolveVisitorId(HttpServletRequest request, String visitorId) {
         return StringTool.isNotBlank(visitorId) ? visitorId.trim() : request.getHeader(VisitorSecurityTool.HEADER_VISITOR_ID);
+    }
+
+    /**
+     * 单条消息的执行事件（公开，展开会话过程时按需加载，强校验访客与会话归属）
+     */
+    @RequestMapping("/msgEvents")
+    @XxlSso(login = false)
+    public Response<List<ChatSessionEventDTO>> msgEvents(HttpServletRequest request,
+                                                         @RequestParam("sessionId") long sessionId,
+                                                         @RequestParam("messageId") long messageId,
+                                                         @RequestParam(value = "visitorId", required = false) String visitorId) {
+        String effectiveVisitorId = resolveVisitorId(request, visitorId);
+        Response<String> check = visitorSecurityTool.validateVisitor(request, effectiveVisitorId);
+        if (!check.isSuccess()) {
+            return Response.ofFail(check.getMsg());
+        }
+        try {
+            sessionService.requireVisitorSession(sessionId, effectiveVisitorId);
+        } catch (IllegalArgumentException e) {
+            return Response.ofFail(e.getMessage());
+        }
+        Response<List<SessionEvent>> response = sessionService.messageEvents(sessionId, messageId);
+        if (!response.isSuccess()) {
+            return Response.ofFail(response.getMsg());
+        }
+        return Response.ofSuccess(ChatSessionAdaptor.adaptEvents(response.getData()));
     }
 
     /**

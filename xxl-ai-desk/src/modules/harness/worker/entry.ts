@@ -121,7 +121,7 @@ async function handleRun(input: RunAgentInput): Promise<void> {
   try {
     /* 新一轮开始：清除上一次的终止标记 */
     clearSessionAbort(input.sessionId)
-    /* 应用本轮运行时 PATH（设置中的 Node / Python 环境），供 run_command 使用 */
+    /* 应用本轮运行时 PATH（设置中的 Node / Python 环境），供 bash 使用 */
     setRuntimePath(input.runtimePath)
     /* MCP stdio 使用独立 PATH：优先系统 Node，避免产生额外 Dock 图标 */
     setMcpRuntimePath(input.mcpRuntimePath)
@@ -164,10 +164,10 @@ async function handleRun(input: RunAgentInput): Promise<void> {
       })
       return
     }
-    const newMessages = await runPrompt(
+    const newMessages = await runPrompt({
       agent,
-      input.text,
-      (event) => {
+      text: input.text,
+      sink: (event) => {
         /* 用户已终止：错误事件按正常结束下发，避免 UI 误报失败 */
         const normalized =
           event.type === 'error' && isSessionAborted(input.sessionId)
@@ -175,10 +175,11 @@ async function handleRun(input: RunAgentInput): Promise<void> {
             : event
         emitEvent(input.sessionId, normalized)
       },
-      input.sessionId,
-      input.language,
-      input.knowledgeContext ?? ''
-    )
+      sessionId: input.sessionId,
+      language: input.language,
+      knowledgeContext: input.knowledgeContext ?? '',
+      images: input.images ?? []
+    })
     /* 结束前冲刷残余增量，保证文本完整落库/展示 */
     flushDelta(input.sessionId)
     post({

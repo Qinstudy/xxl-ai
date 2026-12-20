@@ -16,14 +16,17 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springaicommunity.agent.common.exec.ExecSpec;
-import org.springaicommunity.agent.tools.ShellTools;
+import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.when;
@@ -104,29 +107,37 @@ public class SkillSecurityTest {
 
         SkillShellTracker tracker = runtimeToolFactory.newShellTracker(1L, 1L, "v1");
 
-        // A. 未发布 Agent (publishStatus = 0, WORKSPACE_WRITE)：挂载 ShellTools（共 5 个工具）
+        // A. 未发布 Agent (publishStatus = 0, WORKSPACE_WRITE)：FileTerminalTools 暴露 Read/Write/Edit/Bash 共 4 个工具
         Agent draftAgent = new Agent();
         draftAgent.setId(1L);
         draftAgent.setSpaceId(1L);
-        draftAgent.setToolTypes("fs,shell");
+        draftAgent.setToolTypes("fileTerminal");
         draftAgent.setPublishStatus(0);
         draftAgent.setResourcePermission(ResourcePermissionEnum.WORKSPACE_WRITE.getCode());
 
         List<Object> draftTools = runtimeToolFactory.buildExecutorTools(draftAgent, "v1", tracker, List.of());
-        assertEquals(5, draftTools.size());
-        assertTrue(draftTools.stream().anyMatch(t -> t instanceof ShellTools), "草稿调试态应挂载 ShellTools");
+        assertEquals(1, draftTools.size());
+        assertInstanceOf(ToolCallbackProvider.class, draftTools.get(0));
+        Set<String> draftNames = Arrays.stream(((ToolCallbackProvider) draftTools.get(0)).getToolCallbacks())
+                .map(cb -> cb.getToolDefinition().name())
+                .collect(Collectors.toSet());
+        assertEquals(Set.of("Read", "Write", "Edit", "Bash"), draftNames, "草稿调试态应挂载 Read/Write/Edit/Bash");
 
-        // B. 已发布 Agent (publishStatus = 1, 即使为 WORKSPACE_WRITE)：仍强制剥离 ShellTools（仅保留 4 个安全文件工具）
+        // B. 已发布 Agent (publishStatus = 1, 即使为 WORKSPACE_WRITE)：仍强制剥离 Bash，仅保留 Read/Write/Edit 3 个安全文件工具
         Agent publishedAgent = new Agent();
         publishedAgent.setId(1L);
         publishedAgent.setSpaceId(1L);
-        publishedAgent.setToolTypes("fs,shell");
+        publishedAgent.setToolTypes("fileTerminal");
         publishedAgent.setPublishStatus(1);
         publishedAgent.setResourcePermission(ResourcePermissionEnum.WORKSPACE_WRITE.getCode());
 
         List<Object> publishedTools = runtimeToolFactory.buildExecutorTools(publishedAgent, "v1", tracker, List.of());
-        assertEquals(4, publishedTools.size());
-        assertFalse(publishedTools.stream().anyMatch(t -> t instanceof ShellTools), "已发布公网态必须剥离 ShellTools");
+        assertEquals(1, publishedTools.size());
+        assertInstanceOf(ToolCallbackProvider.class, publishedTools.get(0));
+        Set<String> publishedNames = Arrays.stream(((ToolCallbackProvider) publishedTools.get(0)).getToolCallbacks())
+                .map(cb -> cb.getToolDefinition().name())
+                .collect(Collectors.toSet());
+        assertEquals(Set.of("Read", "Write", "Edit"), publishedNames, "已发布公网态必须剥离 Bash");
     }
 
     @Test

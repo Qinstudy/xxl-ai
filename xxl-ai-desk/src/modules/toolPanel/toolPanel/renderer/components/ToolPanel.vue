@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * 右侧「工具面板」：顶部横向 Tab（文件 / Git / 终端 / 浏览器，开发者模式下追加会话观测）切换工具，
+ * 右侧「工具面板」：顶部横向 Tab（文件 / 浏览器 / Git / 终端，开发者模式下追加会话观测）切换工具，
  * 选定后承载对应面板；显隐、宽度、当前 Tab 与布局模式均按会话隔离。
  */
 import { computed, ref, watch } from 'vue'
@@ -99,6 +99,14 @@ function toggleFocus(): void {
         </button>
         <button
           class="tool-tab"
+          :class="{ active: activeTab === 'browser' }"
+          @click="openTab('browser')"
+        >
+          <GlobeIcon class="tool-tab-icon" />
+          <span>{{ t('panel.browser') }}</span>
+        </button>
+        <button
+          class="tool-tab"
           :class="{ active: activeTab === 'git' }"
           @click="openTab('git')"
         >
@@ -112,14 +120,6 @@ function toggleFocus(): void {
         >
           <TerminalIcon class="tool-tab-icon" />
           <span>{{ t('toolPanel.terminal') }}</span>
-        </button>
-        <button
-          class="tool-tab"
-          :class="{ active: activeTab === 'browser' }"
-          @click="openTab('browser')"
-        >
-          <GlobeIcon class="tool-tab-icon" />
-          <span>{{ t('panel.browser') }}</span>
         </button>
         <button
           v-if="developerMode"
@@ -222,15 +222,15 @@ function toggleFocus(): void {
   height: 24px;
   padding: 0 9px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--desk-radius-md);
   background: transparent;
   color: var(--desk-text-secondary);
   font-size: var(--desk-font-sm);
   cursor: pointer;
   white-space: nowrap;
   transition:
-    background 0.15s ease,
-    color 0.15s ease;
+    background var(--desk-motion-fast) ease,
+    color var(--desk-motion-fast) ease;
 }
 
 .tool-tab:hover {
@@ -260,7 +260,7 @@ function toggleFocus(): void {
 .tool-actions .icon-button {
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--desk-radius-sm);
 }
 
 /* 聚焦模式下保持按钮高亮，提示当前面板已放大 */

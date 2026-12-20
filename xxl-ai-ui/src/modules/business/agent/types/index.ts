@@ -34,7 +34,7 @@ export interface Agent {
   subAgentIds?: number[]
   /** 自主拆解子 Agent：0-关闭、1-开启 */
   autoDecomposeStatus?: number
-  /** 内置工具类型集合（如 fs、shell，后续新增类型无需改表结构） */
+  /** 内置工具类型集合（如 fileTerminal，后续新增类型无需改表结构） */
   toolTypes?: string[]
   /** 记忆开关：0-关闭、1-开启 */
   memoryStatus?: number

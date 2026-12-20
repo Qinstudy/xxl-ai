@@ -43,6 +43,7 @@
         </el-col>
         <el-col :span="1.5">
           <el-upload
+            multiple
             :show-file-list="false"
             :accept="DOC_FILE_ACCEPT"
             :before-upload="handleBeforeUpload"
@@ -55,6 +56,11 @@
           </el-upload>
         </el-col>
         <el-col :span="1.5">
+          <el-button type="primary" plain icon="Plus" @click="openCreateForm" v-hasPermi="['knowledge:doc']">{{
+            t('common.titleAdd', [t('business.knowledge.doc')])
+          }}</el-button>
+        </el-col>
+        <el-col :span="1.5">
           <el-button type="success" plain icon="Edit" :disabled="table.single" @click="openEditForm()" v-hasPermi="['knowledge:doc']">
             {{ t('common.modify') }}
           </el-button>
@@ -63,6 +69,9 @@
           <el-button type="danger" plain icon="Delete" :disabled="table.multiple" @click="removeDoc()" v-hasPermi="['knowledge:doc']">
             {{ t('common.delete') }}
           </el-button>
+        </el-col>
+        <el-col :span="1.5">
+          <el-divider direction="vertical" class="toolbar-divider" />
         </el-col>
         <el-col :span="1.5">
           <el-button type="warning" plain icon="MagicStick" :disabled="table.multiple" @click="handleVectorize()" v-hasPermi="['knowledge:doc']">
@@ -303,7 +312,7 @@
 
 <script setup lang="ts">
 defineOptions({ name: 'KnowledgeDoc' })
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { t } from '@/i18n'
 import { Pagination, RightToolbar } from '@/components'
@@ -330,7 +339,9 @@ const formRef = ref<FormInstance>() /* 编辑表单 ref */
 const qaFormRef = ref<FormInstance>() /* QA 表单 ref */
 const baseId = ref<number>(Number((route.query.baseId as string) ?? 0))
 const baseName = ref<string>('') /* 知识库名称（按 baseId 加载） */
-const uploading = ref(false)
+const uploadingCount = ref(0) /* 批量上传在途文件数 */
+const uploading = computed(() => uploadingCount.value > 0)
+const uploadResult = ref({ success: 0, fail: 0 }) /* 当前批次上传成功/失败计数 */
 const { DocStatusEnum: docStatusOptions } = useEnumOption('DocStatusEnum')
 
 const queryParams = ref<KnowledgeDocQuery>({ pageNum: 1, pageSize: 10, baseId: baseId.value, name: undefined, status: -1 })
@@ -599,23 +610,34 @@ function handleBeforeUpload(file: File): boolean {
   return true
 }
 
-/** 文件上传（自定义 http-request，走业务接口） */
+/** 文件上传（自定义 http-request，支持多文件选中后逐个上传，全部完成后汇总提示并刷新列表） */
 async function handleUpload(options: UploadRequestOptions) {
   if (!baseId.value) {
     modal.msgError(t('business.knowledge.searchRequired'))
     return
   }
-  uploading.value = true
-  await knowledgeDocApi
-    .upload(baseId.value, options.file as File)
-    .then(() => {
-      modal.msgSuccess(t('common.addSuccess'))
+  uploadingCount.value += 1
+  try {
+    await knowledgeDocApi.upload(baseId.value, options.file as File)
+    uploadResult.value.success += 1
+  } catch {
+    uploadResult.value.fail += 1
+  } finally {
+    uploadingCount.value -= 1
+    // 当前批次全部结束：汇总结果并刷新列表
+    if (uploadingCount.value === 0) {
+      const { success, fail } = uploadResult.value
+      uploadResult.value = { success: 0, fail: 0 }
+      if (fail > 0) {
+        modal.msgWarning(t('business.knowledge.docUploadDone', [success, fail]))
+      } else if (success > 1) {
+        modal.msgSuccess(t('business.knowledge.docUploadDone', [success, fail]))
+      } else {
+        modal.msgSuccess(t('common.addSuccess'))
+      }
       getList()
-    })
-    .catch(() => {})
-    .finally(() => {
-      uploading.value = false
-    })
+    }
+  }
 }
 
 /** 下载原文件：文件名取文档名称（后端统一枚举后缀） */
@@ -722,8 +744,26 @@ loadBase()
 </script>
 
 <style scoped>
+.toolbar-divider {
+  height: 28px;
+  margin: 0 2px;
+  vertical-align: middle;
+}
+.search-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 12px;
+}
+.search-label {
+  flex: none;
+  font-size: 14px;
+  color: var(--el-text-color-regular);
+}
 .search-query-input {
-  width: 460px;
+  flex: none;
+  width: 50%;
 }
 .doc-content-wrapper {
   width: 100%;

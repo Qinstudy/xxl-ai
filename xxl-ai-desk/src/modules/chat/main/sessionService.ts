@@ -9,14 +9,16 @@
 import { and, asc, count, desc, eq, gt, inArray } from 'drizzle-orm'
 import { stat } from 'fs/promises'
 import { basename, relative, resolve } from 'path'
-import { getDb } from '@modules/common/main/db'
+import { getDb, reclaimDatabaseSpaceIfNeeded } from '@modules/common/main/db'
 import { t } from '@modules/common/main/i18n'
 import { assertInside } from '@modules/common/main/utils/pathGuard'
 import { fileKindOf } from '@modules/common/shared/fileTypes'
+import { buildAttachmentPrompt } from '@modules/common/main/utils/attachmentContent'
 import { messageEventTable, messageTable, sessionTable } from '@modules/chat/main/schema'
 import { disposeTerminalsBySession } from '@modules/toolPanel/terminal/main'
 import { getProject } from '@modules/plugin/project/main'
 import { getAgentById } from '@modules/plugin/agent/main'
+import { getSettings } from '@modules/settings/settings/main'
 import { NEW_CHAT_TITLE } from '@modules/settings/settings/shared'
 import { DEFAULT_REASONING_LEVEL, normalizeReasoningLevel } from '@modules/common/shared/model'
 import type { UsageLike } from '@modules/common/shared/model'
@@ -179,6 +181,19 @@ export function listSessions(): SessionDTO[] {
   return rows.map(toSessionDTO).sort((a, b) => b.updateTime.localeCompare(a.updateTime))
 }
 
+/* 按项目查询会话（最近更新优先，仅返回该项目下会话） */
+export function listSessionsByProject(projectId: number): SessionDTO[] {
+  if (!projectId) {
+    return []
+  }
+  const rows = getDb()
+    .select()
+    .from(sessionTable)
+    .where(eq(sessionTable.projectId, projectId))
+    .all()
+  return rows.map(toSessionDTO).sort((a, b) => b.updateTime.localeCompare(a.updateTime))
+}
+
 /* 校验会话归属项目 */
 function assertProject(projectId: number): void {
   if (!projectId || !getProject(projectId)) {
@@ -321,6 +336,7 @@ export function deleteSession(id: number): void {
   })
   removedSessionIds.add(id)
   disposeTerminalsBySession(String(id))
+  reclaimDatabaseSpaceIfNeeded()
 }
 
 /* 会话消息（按 id 升序） */
@@ -337,33 +353,35 @@ export function listMessages(sessionId: number): StoredMessage[] {
     .map(toMessageDTO)
 }
 
-/* 会话事件（按 id 升序） */
-export function listEvents(sessionId: number): StoredMessageEvent[] {
-  if (!sessionId) {
+/* 指定消息的执行事件（按 id 升序）：展开会话过程时按需异步加载 */
+export function listMessageEvents(sessionId: number, messageId: number): StoredMessageEvent[] {
+  if (!sessionId || !messageId) {
     return []
   }
   return getDb()
     .select()
     .from(messageEventTable)
-    .where(eq(messageEventTable.sessionId, sessionId))
+    .where(
+      and(eq(messageEventTable.sessionId, sessionId), eq(messageEventTable.messageId, messageId))
+    )
     .orderBy(asc(messageEventTable.id))
     .all()
     .map(toEventDTO)
 }
 
-/* 会话消息 + 事件 */
+/* 会话正文消息：进入会话只读消息，不查询执行事件步骤 */
 export function getConversation(sessionId: number): SessionConversation {
   /* 打开会话时校验指标水位，落后则重建并推送 */
   ensureSessionMetrics(sessionId)
-  return { messages: listMessages(sessionId), events: listEvents(sessionId) }
+  return { messages: listMessages(sessionId) }
 }
 
-/* 会话消息分页：按消息 ID 正序，每页默认 20 条，事件随本页消息返回 */
+/* 会话消息分页：按消息 ID 正序，每页默认 20 条，仅返回正文不查询事件 */
 export function getConversationMessages(query: SessionMessagePageQuery): SessionMessagePage {
   const sessionId = Number(query.sessionId) || 0
   const pageSize = Math.min(Math.max(Math.trunc(Number(query.pageSize)) || 20, 1), 100)
   if (!sessionId) {
-    return { messages: [], events: [], total: 0, page: 1, pageSize }
+    return { messages: [], total: 0, page: 1, pageSize }
   }
   const db = getDb()
   const total =
@@ -383,17 +401,7 @@ export function getConversationMessages(query: SessionMessagePageQuery): Session
     .offset((page - 1) * pageSize)
     .all()
     .map(toMessageDTO)
-  const messageIds = messages.map((message) => message.id)
-  const events = messageIds.length
-    ? db
-        .select()
-        .from(messageEventTable)
-        .where(inArray(messageEventTable.messageId, messageIds))
-        .orderBy(asc(messageEventTable.id))
-        .all()
-        .map(toEventDTO)
-    : []
-  return { messages, events, total, page, pageSize }
+  return { messages, total, page, pageSize }
 }
 
 /* 解析事件 JSON */
@@ -405,8 +413,14 @@ function parseJson<T>(value: string): T | null {
   }
 }
 
+/* 历史重建所需的最小事件字段 */
+type HistoryEventRow = Pick<
+  EventRow,
+  'id' | 'sessionId' | 'eventType' | 'llmData' | 'toolData' | 'durationMs' | 'endedAt' | 'addTime'
+>
+
 /* 事件 → 模型历史消息 */
-function historyOfEvent(event: EventRow, messageId: number): HistoryMessage | null {
+function historyOfEvent(event: HistoryEventRow, messageId: number): HistoryMessage | null {
   if (event.eventType === 'model') {
     const llm = parseJson<{ response?: unknown }>(event.llmData)
     const response = typeof llm?.response === 'string' ? llm.response : ''
@@ -465,21 +479,12 @@ function historyOfEvent(event: EventRow, messageId: number): HistoryMessage | nu
   return null
 }
 
-/* 用户消息附件 → 模型可读的路径块（相对项目根目录，不写回消息正文） */
-function withAttachmentPaths(content: string, attachments: WorkspaceFile[], root: string): string {
-  if (attachments.length === 0) {
-    return content
-  }
-  const lines = attachments.map((item) => {
-    const path = root ? relative(root, item.path) : item.path
-    return `- \`${path.replace(/\\/g, '/')}\``
-  })
-  const block = t('chat.attachBlock', [lines.join('\n')])
-  return content ? `${content}\n\n${block}` : block
-}
-
 /* 构建运行时历史（不含助手最终输出回退） */
-function buildHistory(sessionId: number, afterMessageId: number): HistoryMessage[] {
+function buildHistory(
+  sessionId: number,
+  afterMessageId: number,
+  multimodal = false
+): HistoryMessage[] {
   if (!sessionId) {
     return []
   }
@@ -499,10 +504,11 @@ function buildHistory(sessionId: number, afterMessageId: number): HistoryMessage
   const result: HistoryMessage[] = []
   for (const message of messages) {
     if (message.role === 'user') {
-      const content = withAttachmentPaths(
+      const prompt = buildAttachmentPrompt(
         message.content,
         parseAttachments(message.attachmentsJson),
-        projectRoot
+        projectRoot,
+        multimodal
       )
       result.push({
         id: message.id,
@@ -510,10 +516,10 @@ function buildHistory(sessionId: number, afterMessageId: number): HistoryMessage
         messageId: message.id,
         role: 'user',
         source: message.source,
-        content,
+        content: prompt.text,
         data: JSON.stringify({
           role: 'user',
-          content: [{ type: 'text', text: content }],
+          content: [{ type: 'text', text: prompt.text }, ...prompt.images],
           source: message.source ?? undefined
         }),
         addTime: message.addTime
@@ -524,7 +530,16 @@ function buildHistory(sessionId: number, afterMessageId: number): HistoryMessage
       continue
     }
     const events = db
-      .select()
+      .select({
+        id: messageEventTable.id,
+        sessionId: messageEventTable.sessionId,
+        eventType: messageEventTable.eventType,
+        llmData: messageEventTable.llmData,
+        toolData: messageEventTable.toolData,
+        durationMs: messageEventTable.durationMs,
+        endedAt: messageEventTable.endedAt,
+        addTime: messageEventTable.addTime
+      })
       .from(messageEventTable)
       .where(eq(messageEventTable.messageId, message.id))
       .orderBy(asc(messageEventTable.id))
@@ -544,9 +559,13 @@ export function listHistoryMessages(sessionId: number): HistoryMessage[] {
   return buildHistory(sessionId, 0)
 }
 
-/* 摘要之后的历史 */
-export function listHistoryMessagesAfter(sessionId: number, afterId: number): HistoryMessage[] {
-  return buildHistory(sessionId, afterId)
+/* 摘要之后的历史：multimodal=true 时将图片附件转为 image 内容块 */
+export function listHistoryMessagesAfter(
+  sessionId: number,
+  afterId: number,
+  multimodal = false
+): HistoryMessage[] {
+  return buildHistory(sessionId, afterId, multimodal)
 }
 
 /* 会话摘要状态 */
@@ -822,6 +841,7 @@ function upsertModelEvent(
     providerId?: unknown
     modelId?: unknown
     contextWindow?: unknown
+    httpStatus?: unknown
     request?: unknown
     contextBreakdown?: unknown
   } | null
@@ -831,11 +851,13 @@ function upsertModelEvent(
     delete (responseRaw as Record<string, unknown>).requestTrace
   }
   const response = responseRaw ? JSON.stringify(responseRaw) : message.data
+  /* 观测属性 request 体积大：仅开发者模式开启时存储，关闭时置空 */
+  const developerMode = getSettings().developerMode
   const llmData = JSON.stringify({
     providerId: Number(trace?.providerId) || 0,
     modelId: typeof trace?.modelId === 'string' ? trace.modelId : '',
-    httpStatus: 0,
-    request: typeof trace?.request === 'string' ? trace.request : '',
+    httpStatus: Number(trace?.httpStatus) || 0,
+    request: developerMode && typeof trace?.request === 'string' ? trace.request : '',
     response,
     contextWindow: Number(trace?.contextWindow) || 0,
     contextBreakdown: trace?.contextBreakdown ?? null

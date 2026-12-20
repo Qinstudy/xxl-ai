@@ -202,7 +202,7 @@ public class EvalSecurityAndEngineTest {
         assertEquals("裁判模型必须为对话模型", embedResp.getMsg());
 
         // 3、未指定裁判模型且当前空间无任何可用对话模型时快速失败
-        when(supplierMapper.listBySpace(1L)).thenReturn(Collections.emptyList());
+        when(supplierMapper.listBySpace(1L, 0)).thenReturn(Collections.emptyList());
         EvalExperimentDTO noJudgeDto = new EvalExperimentDTO();
         noJudgeDto.setDatasetId(5L);
         Response<Long> noJudgeResp = evalExperimentService.createAndRun(1L, noJudgeDto);
@@ -256,13 +256,13 @@ public class EvalSecurityAndEngineTest {
         SupplierModel model = new SupplierModel();
         model.setId(101L);
         model.setSupplierId(11L);
+        model.setModel("gpt-test");
         model.setType(0);
-        model.setStatus(0);
         SupplierRuntime runtime = new SupplierRuntime();
         runtime.setSupplierId(11L);
         runtime.setModelId(101L);
         runtime.setModelName("gpt-test");
-        when(supplierMapper.listBySpace(1L)).thenReturn(List.of(supplier));
+        when(supplierMapper.listBySpace(1L, 0)).thenReturn(List.of(supplier));
         when(supplierModelMapper.listBySupplier(11L)).thenReturn(List.of(model));
         when(supplierModelMapper.load(101L)).thenReturn(model);
         when(supplierService.loadRuntime(1L, 11L, 101L)).thenReturn(Response.ofSuccess(runtime));

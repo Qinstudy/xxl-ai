@@ -3,17 +3,18 @@
  * 文本处理工具：行级清理、去重、排序、反转、行号与统计。
  * @author xuxueli 2026-11-29
  */
-import { computed, ref } from 'vue'
+import { computed, toRef } from 'vue'
 import { Delete } from '@element-plus/icons-vue'
 import { DeskTooltip } from '@modules/common/renderer/components'
 import { t } from '@modules/common/renderer/i18n'
+import { toolboxState } from '../../store'
 import { applyTextOperation, textStats, type TextOperation } from '../../utils/text'
 import CopyButton from '../CopyButton.vue'
 import ToolPane from '../ToolPane.vue'
 
-/* 输入与输出 */
-const input = ref('')
-const output = ref('')
+/* 输入与输出：绑到工具箱状态，离开页面后再返回仍保留 */
+const input = toRef(toolboxState.text, 'input')
+const output = toRef(toolboxState.text, 'output')
 
 /* 操作列表 */
 const operations = computed<Array<{ value: TextOperation; label: string }>>(() => [
@@ -86,7 +87,7 @@ function clear(): void {
             spellcheck="false"
             :placeholder="t('toolbox.text.placeholder')"
           ></textarea>
-          <div class="text-stats">{{ statsText }}</div>
+          <div class="toolbox-stats">{{ statsText }}</div>
         </div>
       </ToolPane>
 
@@ -126,16 +127,5 @@ function clear(): void {
   flex: 1;
   min-height: 0;
   height: auto;
-}
-
-.text-stats {
-  flex-shrink: 0;
-  padding: 5px 10px;
-  border-top: 1px solid var(--desk-border);
-  color: var(--desk-text-tertiary);
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 </style>

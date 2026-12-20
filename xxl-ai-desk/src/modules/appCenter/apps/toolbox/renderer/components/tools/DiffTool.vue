@@ -3,7 +3,7 @@
  * 文本对比工具：行级差异，支持统一 / 并排视图与差异复制。
  * @author xuxueli 2026-11-29
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, toRef, watch } from 'vue'
 import { Delete, Switch } from '@element-plus/icons-vue'
 import { DeskTooltip } from '@modules/common/renderer/components'
 import { t } from '@modules/common/renderer/i18n'
@@ -14,14 +14,16 @@ import {
   toUnifiedText,
   type DiffResult
 } from '../../utils/diff'
+import { textStats } from '../../utils/text'
+import { toolboxState } from '../../store'
 import CopyButton from '../CopyButton.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import ToolPane from '../ToolPane.vue'
 
-/* 两侧文本与视图模式 */
-const original = ref('')
-const changed = ref('')
-const view = ref('unified')
+/* 两侧文本与视图模式：绑到工具箱状态，离开页面后再返回仍保留 */
+const original = toRef(toolboxState.diff, 'original')
+const changed = toRef(toolboxState.diff, 'changed')
+const view = toRef(toolboxState.diff, 'view')
 
 /* 对比结果：null 表示未对比，tooLarge 表示超过上限 */
 const result = ref<DiffResult | null>(null)
@@ -47,6 +49,15 @@ const unifiedText = computed(() => (result.value ? toUnifiedText(result.value.li
 
 /* 并排展示行 */
 const pairs = computed(() => (result.value ? pairDiff(result.value.lines) : []))
+
+/* 单侧统计：字符数与行数 */
+function statsText(text: string): string {
+  const stats = textStats(text)
+  return t('toolbox.common.stats', [String(stats.chars), String(stats.lines)])
+}
+
+const originalStatsText = computed(() => statsText(original.value))
+const changedStatsText = computed(() => statsText(changed.value))
 
 /* 重新对比 */
 function recompute(): void {
@@ -107,20 +118,26 @@ onBeforeUnmount(() => window.clearTimeout(diffTimer))
 
     <div class="diff-inputs">
       <ToolPane :title="t('toolbox.diff.original')">
-        <textarea
-          v-model="original"
-          class="toolbox-textarea"
-          spellcheck="false"
-          :placeholder="t('toolbox.diff.placeholder')"
-        ></textarea>
+        <div class="diff-input">
+          <textarea
+            v-model="original"
+            class="toolbox-textarea"
+            spellcheck="false"
+            :placeholder="t('toolbox.diff.placeholder')"
+          ></textarea>
+          <div class="toolbox-stats">{{ originalStatsText }}</div>
+        </div>
       </ToolPane>
       <ToolPane :title="t('toolbox.diff.changed')">
-        <textarea
-          v-model="changed"
-          class="toolbox-textarea"
-          spellcheck="false"
-          :placeholder="t('toolbox.diff.placeholder')"
-        ></textarea>
+        <div class="diff-input">
+          <textarea
+            v-model="changed"
+            class="toolbox-textarea"
+            spellcheck="false"
+            :placeholder="t('toolbox.diff.placeholder')"
+          ></textarea>
+          <div class="toolbox-stats">{{ changedStatsText }}</div>
+        </div>
       </ToolPane>
     </div>
 
@@ -183,9 +200,23 @@ onBeforeUnmount(() => window.clearTimeout(diffTimer))
   min-height: 0;
 }
 
+/* 单侧输入容器：文本区占满剩余高度，底部保留统计条 */
+.diff-input {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.diff-input .toolbox-textarea {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
 .diff-stat {
   padding: 0 2px;
-  font-size: 11px;
+  font-size: var(--desk-font-2xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -203,8 +234,7 @@ onBeforeUnmount(() => window.clearTimeout(diffTimer))
   min-height: 0;
   overflow: auto;
   background: var(--desk-code-bg);
-  font-family: 'SFMono-Regular', ui-monospace, Menlo, Consolas, 'Cascadia Code',
-    'Liberation Mono', monospace;
+  font-family: var(--desk-font-mono);
   font-size: var(--desk-font-xs);
   line-height: 20px;
 }

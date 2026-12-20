@@ -10,6 +10,7 @@ import { PluginCenterShell } from '@modules/plugin/plugin/renderer'
 import { ipcErrorMessage } from '@modules/common/renderer/utils/ipcError'
 import { formatLocaleDateTime } from '@modules/common/renderer/utils/format'
 import { t } from '@modules/common/renderer/i18n'
+import { DeskEmpty, DeskTooltip } from '@modules/common/renderer/components'
 import type { AgentDTO } from '@modules/plugin/agent/shared'
 
 const agentStore = useAgentStore()
@@ -136,11 +137,11 @@ function toolCount(tools: AgentDTO['tools']): number {
         </el-table-column>
         <el-table-column :label="t('common.actions')" width="120" align="center">
           <template #default="{ row }">
-            <div class="row-actions">
+            <div class="desk-row-actions">
               <el-button text type="primary" @click="onEdit(row)">
                 {{ t('common.edit') }}
               </el-button>
-              <el-tooltip
+              <DeskTooltip
                 v-if="row.builtin"
                 :content="t('agent.builtinUndeletable')"
                 placement="top"
@@ -148,8 +149,8 @@ function toolCount(tools: AgentDTO['tools']): number {
                 <span>
                   <el-button text type="danger" disabled>{{ t('common.delete') }}</el-button>
                 </span>
-              </el-tooltip>
-              <el-tooltip
+              </DeskTooltip>
+              <DeskTooltip
                 v-else-if="row.sessionCount > 0"
                 :content="t('agent.inUseUndeletable')"
                 placement="top"
@@ -157,7 +158,7 @@ function toolCount(tools: AgentDTO['tools']): number {
                 <span>
                   <el-button text type="danger" disabled>{{ t('common.delete') }}</el-button>
                 </span>
-              </el-tooltip>
+              </DeskTooltip>
               <el-button v-else text type="danger" @click="onDelete(row)">
                 {{ t('common.delete') }}
               </el-button>
@@ -165,10 +166,7 @@ function toolCount(tools: AgentDTO['tools']): number {
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty
-            :description="keyword ? t('agent.filterEmpty') : t('agent.empty')"
-            :image-size="80"
-          />
+          <DeskEmpty :description="keyword ? t('agent.filterEmpty') : t('agent.empty')" />
         </template>
       </el-table>
     </div>
@@ -181,7 +179,6 @@ function toolCount(tools: AgentDTO['tools']): number {
 .agent-body {
   padding: 0 28px 32px;
   font-size: var(--desk-font-base);
-  --el-font-size-base: var(--desk-font-base);
 }
 
 .panel-toolbar {
@@ -210,16 +207,5 @@ function toolCount(tools: AgentDTO['tools']): number {
   color: var(--desk-text);
 }
 
-.row-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  white-space: nowrap;
-}
 
-.row-actions :deep(.el-button) {
-  margin-left: 0;
-  padding: 4px 6px;
-}
 </style>

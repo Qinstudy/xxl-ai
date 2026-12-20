@@ -167,6 +167,96 @@ public class ChatContextWindowTool {
     }
 
     /**
+     * 根据全局 Token 预算原地裁剪结构化历史消息（保留图片等多模态附件内容，保证首条为 user 角色）
+     *
+     * @param messages           结构化历史消息列表（原地修改）
+     * @param systemPrompt       系统提示词（含长期记忆）
+     * @param contextualQuestion 当前用户提问（含 RAG 上下文）
+     * @param traceCollector     全链路追踪收集器（可空）
+     */
+    public void pruneHistoryMessages(List<ContentTool.HistoryMessage> messages,
+                                     String systemPrompt,
+                                     String contextualQuestion,
+                                     TraceCollector traceCollector) {
+        int systemTokens = estimateTokens(systemPrompt);
+        int questionTokens = estimateTokens(contextualQuestion);
+
+        if (CollectionTool.isEmpty(messages)) {
+            if (traceCollector != null) {
+                traceCollector.setEstimatedPromptTokens(systemTokens + questionTokens);
+            }
+            return;
+        }
+
+        int originalCount = messages.size();
+        int availableHistoryTokens = maxTokens - systemTokens - questionTokens;
+
+        // 若系统指令与当前提问已占满或超出总预算，历史全量清空
+        if (availableHistoryTokens <= 0) {
+            messages.clear();
+            logger.warn("可用历史 Token 预算不足 (总预算={}, 系统={}, 当前提问={})，历史消息全量丢弃",
+                    maxTokens, systemTokens, questionTokens);
+            if (traceCollector != null) {
+                traceCollector.addLog("WARN", "context",
+                        "历史 " + originalCount + " 条 → 保留 0 条 (预算已耗尽，可用 " + availableHistoryTokens + " tokens)");
+                traceCollector.setEstimatedPromptTokens(systemTokens + questionTokens);
+            }
+            return;
+        }
+
+        // 从新到旧累加历史消息的 Token 开销
+        int accumulatedTokens = 0;
+        int keepStartIndex = originalCount;
+
+        for (int i = originalCount - 1; i >= 0; i--) {
+            ContentTool.HistoryMessage msg = messages.get(i);
+            String text = msg == null ? null : msg.content();
+            int msgTokens = estimateTokens(text) + MSG_OVERHEAD_TOKENS;
+            if (accumulatedTokens + msgTokens <= availableHistoryTokens) {
+                accumulatedTokens += msgTokens;
+                keepStartIndex = i;
+            } else {
+                break;
+            }
+        }
+
+        // 确保裁剪后的首条消息为 user 角色（避免残留无上下文呼应的孤立 assistant 总结）
+        while (keepStartIndex < originalCount
+                && messages.get(keepStartIndex) != null
+                && SessionConstant.ROLE_ASSISTANT.equals(messages.get(keepStartIndex).role())) {
+            accumulatedTokens -= (estimateTokens(messages.get(keepStartIndex).content()) + MSG_OVERHEAD_TOKENS);
+            keepStartIndex++;
+        }
+
+        if (keepStartIndex >= originalCount) {
+            messages.clear();
+            logger.warn("历史消息裁剪后无完整 user-assistant 轮次，历史已清空");
+            if (traceCollector != null) {
+                traceCollector.addLog("WARN", "context",
+                        "历史 " + originalCount + " 条 → 保留 0 条 (截断后无完整对话轮次)");
+                traceCollector.setEstimatedPromptTokens(systemTokens + questionTokens);
+            }
+            return;
+        }
+
+        // 发生了消息裁剪，移除超出预算的较早历史
+        if (keepStartIndex > 0) {
+            messages.subList(0, keepStartIndex).clear();
+            logger.info("历史上下文根据 Token 预算已裁剪: {} 条 → {} 条 (估算 {} / 预算 {} tokens)",
+                    originalCount, messages.size(), accumulatedTokens, availableHistoryTokens);
+            if (traceCollector != null) {
+                traceCollector.addLog("INFO", "context",
+                        "历史 " + originalCount + " 条 → 保留 " + messages.size()
+                                + " 条 (估算 " + accumulatedTokens + " / 预算 " + availableHistoryTokens + " tokens)");
+            }
+        }
+
+        if (traceCollector != null) {
+            traceCollector.setEstimatedPromptTokens(systemTokens + questionTokens + accumulatedTokens);
+        }
+    }
+
+    /**
      * 评估输入总 Token 数（系统指令 + 当前提问 + 历史消息列表）
      */
     public int estimateTotalPromptTokens(String systemPrompt, String contextualQuestion, List<String> contentList) {

@@ -398,7 +398,7 @@ onBeforeUnmount(() => {
       <div class="note-tree-filter">
         <el-input
           v-model="store.keyword"
-          size="small"
+          class="note-tree-search-input"
           clearable
           :placeholder="t('note.searchPlaceholder')"
         >
@@ -495,14 +495,14 @@ onBeforeUnmount(() => {
 
 .note-tree-head {
   flex-shrink: 0;
-  height: 38px;
-  padding: 0 8px 0 14px;
+  /* 与左侧栏子菜单标题保持同一间距 */
+  padding: 10px 8px 12px 16px;
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
-/* 与各板块子菜单标题保持同一字号 */
+/* 与各板块子菜单标题保持同一字号、行高与位置 */
 .note-tree-title {
   flex: 1;
   min-width: 0;
@@ -512,6 +512,7 @@ onBeforeUnmount(() => {
   color: var(--desk-text);
   font-size: var(--desk-font-lg);
   font-weight: 600;
+  line-height: 32px;
 }
 
 .note-icon-btn {
@@ -520,7 +521,7 @@ onBeforeUnmount(() => {
   height: 26px;
   padding: 0;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--desk-radius-md);
   background: transparent;
   color: var(--desk-text-secondary);
   /* 与项目名左侧图标同尺寸：button 默认不继承字号，需显式指定 */
@@ -549,13 +550,33 @@ onBeforeUnmount(() => {
 
 .note-tree-filter {
   flex-shrink: 0;
-  padding: 0 10px 8px;
+  /* 与工具箱搜索框保持同一左右内边距 */
+  padding: 0 12px 8px;
+}
+
+/* 搜索框对齐面板密度：与工具箱一致（28px 高、6px 圆角、12px 字号） */
+.note-tree-search-input :deep(.el-input__wrapper) {
+  height: var(--desk-control-sm);
+  min-height: var(--desk-control-sm);
+  padding: 0 8px;
+  border-radius: var(--desk-radius-sm);
+  background: var(--desk-surface-elevated);
+  box-shadow: 0 0 0 1px var(--desk-border) inset;
+}
+
+.note-tree-search-input :deep(.el-input__inner) {
+  font-size: var(--desk-font-xs);
+}
+
+.note-tree-search-input :deep(.el-input__prefix) {
+  color: var(--desk-text-tertiary);
 }
 
 .note-tree-body {
   flex: 1;
   min-height: 0;
-  padding: 0 6px 12px;
+  /* 与左侧栏子菜单列表左右内边距保持一致 */
+  padding: 0 10px 12px;
 }
 
 /* 拖拽到空白区：提示将移动到根目录 */
@@ -586,7 +607,7 @@ onBeforeUnmount(() => {
   min-width: 176px;
   padding: 4px;
   border: 1px solid var(--desk-border);
-  border-radius: 10px;
+  border-radius: var(--desk-radius-md);
   background: var(--desk-bg-elevated);
   box-shadow: var(--desk-shadow);
 }
@@ -598,7 +619,7 @@ onBeforeUnmount(() => {
   width: 100%;
   padding: 7px 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--desk-radius-sm);
   background: transparent;
   color: var(--desk-text-secondary);
   font-size: var(--desk-font-sm);

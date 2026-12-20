@@ -3,7 +3,7 @@
  * 时间戳工具：当前时间、时间戳转日期、日期转时间戳。
  * @author xuxueli 2026-11-29
  */
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, toRef, watch } from 'vue'
 import { t } from '@modules/common/renderer/i18n'
 import {
   formatLocal,
@@ -12,6 +12,7 @@ import {
   timestampOf,
   type TimestampUnit
 } from '../../utils/timestamp'
+import { toolboxState } from '../../store'
 import CopyButton from '../CopyButton.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 
@@ -19,12 +20,12 @@ import SegmentedControl from '../SegmentedControl.vue'
 const now = ref(new Date())
 let clockTimer = 0
 
-/* 时间戳 → 日期 */
-const unit = ref('seconds')
-const timestampInput = ref(String(Math.floor(Date.now() / 1000)))
+/* 时间戳 → 日期：绑到工具箱状态，离开页面后再返回仍保留 */
+const unit = toRef(toolboxState.timestamp, 'unit')
+const timestampInput = toRef(toolboxState.timestamp, 'timestampInput')
 
 /* 日期 → 时间戳：日期面板统一用 Date 承载，避免字符串时区歧义 */
-const datetimeInput = ref<Date | null>(new Date())
+const datetimeInput = toRef(toolboxState.timestamp, 'datetimeInput')
 
 /* 单位选项 */
 const unitOptions = computed(() => [
@@ -207,7 +208,7 @@ onBeforeUnmount(stopClock)
 .timestamp-current,
 .timestamp-card {
   border: 1px solid var(--desk-border);
-  border-radius: 10px;
+  border-radius: var(--desk-radius-md);
   background: var(--desk-surface-elevated);
 }
 
@@ -233,8 +234,8 @@ onBeforeUnmount(stopClock)
 .timestamp-current-value {
   margin-top: 4px;
   color: var(--desk-text);
-  font-family: 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
-  font-size: 22px;
+  font-family: var(--desk-font-mono);
+  font-size: var(--desk-font-xl);
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -280,7 +281,7 @@ onBeforeUnmount(stopClock)
 }
 
 .timestamp-inline-label {
-  font-size: 11px;
+  font-size: var(--desk-font-2xs);
 }
 
 /* 日期时间选择：输入框与工具内其它输入框保持一致 */
@@ -289,17 +290,11 @@ onBeforeUnmount(stopClock)
 }
 
 .timestamp-picker :deep(.el-input__wrapper) {
-  height: 28px;
+  height: var(--desk-control-sm);
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--desk-radius-sm);
   background: var(--desk-surface-elevated);
   box-shadow: 0 0 0 1px var(--desk-border) inset;
-}
-
-.timestamp-picker :deep(.el-input__wrapper.is-focus) {
-  box-shadow:
-    0 0 0 1px var(--desk-input-border-focus) inset,
-    var(--desk-focus-ring);
 }
 
 .timestamp-picker :deep(.el-input__inner) {
@@ -308,13 +303,13 @@ onBeforeUnmount(stopClock)
 
 /* 日期面板：teleport 到 body，按 popper-class 限定作用域；只影响本工具的选择面板 */
 :global(.timestamp-picker-popper.el-popper) {
-  border-radius: 8px;
+  border-radius: var(--desk-radius-md);
   border-color: var(--desk-border);
   box-shadow: var(--desk-shadow);
 }
 
 :global(.timestamp-picker-popper .el-picker-panel) {
-  border-radius: 8px;
+  border-radius: var(--desk-radius-md);
   background: var(--desk-surface-elevated);
   color: var(--desk-text);
   font-size: var(--desk-font-xs);

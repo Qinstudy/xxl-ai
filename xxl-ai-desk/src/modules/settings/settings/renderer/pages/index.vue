@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * 设置页：按左侧子菜单分类渲染「常规 / 个性化 / 供应商 / 运行设置 / 关于」。
+ * 设置页：按左侧子菜单分类渲染「常规 / 个性化 / 关于 / 供应商 / 运行设置」。
  * 分类内容由 components 下各职责组件承载，本页只负责外壳与 TAB 路由。
  * @author xuxueli 2026-10-25
  */
@@ -90,13 +90,11 @@ if (typeof route.query.tab === 'string' && route.query.tab) {
   height: 100%;
   /* 字号与左侧菜单保持一致（14px），统一按钮与主要文案 */
   font-size: var(--desk-font-base);
-  --el-font-size-base: var(--desk-font-base);
 }
 
 /* 供应商编辑抽屉（可能被 teleport 到 body，用 :global 命中），字号与左侧菜单一致 */
 :global(.settings-drawer) {
   font-size: var(--desk-font-base);
-  --el-font-size-base: var(--desk-font-base);
 }
 
 .settings-body {

@@ -60,19 +60,19 @@ function toggleGroup(key: BuiltinToolCategoryKey): void {
 
         <div v-if="isExpanded(group.key)" class="group-detail">
           <el-table :data="group.tools" style="width: 100%" row-key="name">
-            <!-- 列宽按 5:2.5:2.5 分配：el-table 会按 min-width 比例摊满剩余宽度 -->
+            <!-- 说明列自适应撑满，标识 / 权限列按内容定宽 -->
             <el-table-column :label="t('plugin.builtinTool.tool')" min-width="300">
               <template #default="{ row }">
                 <div class="tool-name">{{ t(row.titleKey) }}</div>
                 <div class="tool-desc">{{ t(row.descriptionKey) }}</div>
               </template>
             </el-table-column>
-            <el-table-column :label="t('plugin.builtinTool.identifier')" min-width="150">
+            <el-table-column :label="t('plugin.builtinTool.identifier')" width="170">
               <template #default="{ row }">
                 <span class="tool-id">{{ row.name }}</span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('plugin.builtinTool.permission')" min-width="150" align="center">
+            <el-table-column :label="t('plugin.builtinTool.permission')" width="100" align="center">
               <template #default="{ row }">
                 <el-tag size="small" :type="row.readOnly ? 'info' : 'warning'">
                   {{ row.readOnly ? t('plugin.builtinTool.readOnly') : t('plugin.builtinTool.writable') }}
@@ -91,7 +91,6 @@ function toggleGroup(key: BuiltinToolCategoryKey): void {
 .builtin-body {
   padding: 0 28px 32px;
   font-size: var(--desk-font-base);
-  --el-font-size-base: var(--desk-font-base);
 }
 
 .tool-group {
@@ -110,9 +109,9 @@ function toggleGroup(key: BuiltinToolCategoryKey): void {
   gap: 16px;
   margin: 0 -8px;
   padding: 10px 8px;
-  border-radius: 8px;
+  border-radius: var(--desk-radius-md);
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background var(--desk-motion-fast) ease;
 }
 
 .group-head:hover {
@@ -133,7 +132,7 @@ function toggleGroup(key: BuiltinToolCategoryKey): void {
 .group-arrow {
   flex-shrink: 0;
   color: var(--desk-text-tertiary);
-  transition: transform 0.15s ease;
+  transition: transform var(--desk-motion-fast) ease;
 }
 
 .group-arrow.expanded {
@@ -180,7 +179,7 @@ function toggleGroup(key: BuiltinToolCategoryKey): void {
 }
 
 .tool-id {
-  font-family: var(--el-font-family-mono, monospace);
+  font-family: var(--desk-font-mono);
   font-size: var(--desk-font-xs);
   color: var(--desk-text-secondary);
 }

@@ -12,6 +12,8 @@ import zhNote from '@modules/appCenter/apps/note/i18n/zh.json'
 import enNote from '@modules/appCenter/apps/note/i18n/en.json'
 import zhToolbox from '@modules/appCenter/apps/toolbox/i18n/zh.json'
 import enToolbox from '@modules/appCenter/apps/toolbox/i18n/en.json'
+import zhTranslate from '@modules/appCenter/apps/translate/i18n/zh.json'
+import enTranslate from '@modules/appCenter/apps/translate/i18n/en.json'
 import zhBrowser from '@modules/toolPanel/browser/i18n/zh.json'
 import enBrowser from '@modules/toolPanel/browser/i18n/en.json'
 import zhChat from '@modules/chat/i18n/zh.json'
@@ -31,9 +33,9 @@ import enSchedule from '@modules/schedule/i18n/en.json'
 import zhSettings from '@modules/settings/settings/i18n/zh.json'
 import enSettings from '@modules/settings/settings/i18n/en.json'
 import zhToolPanel from '@modules/toolPanel/toolPanel/i18n/zh.json'
-import zhBot from '@modules/bot/i18n/zh.json'
+import zhBot from '@modules/appCenter/apps/bot/i18n/zh.json'
 import enToolPanel from '@modules/toolPanel/toolPanel/i18n/en.json'
-import enBot from '@modules/bot/i18n/en.json'
+import enBot from '@modules/appCenter/apps/bot/i18n/en.json'
 
 /* 词条装配：公共词条在前，领域词条按模块顺序合并 */
 registerMessages({
@@ -44,6 +46,7 @@ registerMessages({
     ...zhAppCenter,
     ...zhNote,
     ...zhToolbox,
+    ...zhTranslate,
     ...zhBrowser,
     ...zhChat,
     ...zhGit,
@@ -63,6 +66,7 @@ registerMessages({
     ...enAppCenter,
     ...enNote,
     ...enToolbox,
+    ...enTranslate,
     ...enBrowser,
     ...enChat,
     ...enGit,

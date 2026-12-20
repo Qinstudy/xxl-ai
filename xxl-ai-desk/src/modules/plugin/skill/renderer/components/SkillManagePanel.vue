@@ -9,6 +9,7 @@ import { useSkillStore } from '@modules/plugin/skill/renderer'
 import { ipcErrorMessage } from '@modules/common/renderer/utils/ipcError'
 import { formatLocaleDateTime } from '@modules/common/renderer/utils/format'
 import { t } from '@modules/common/renderer/i18n'
+import { DeskEmpty, DeskTooltip } from '@modules/common/renderer/components'
 import SkillGithubInstallDialog from '@modules/plugin/skill/renderer/components/SkillGithubInstallDialog.vue'
 import SkillImportResultDialog from '@modules/plugin/skill/renderer/components/SkillImportResultDialog.vue'
 import type { SkillDTO, SkillImportResult } from '@modules/plugin/skill/shared'
@@ -151,15 +152,15 @@ async function onRefresh(): Promise<void> {
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <el-tooltip :content="t('plugin.skillCenter.refreshTip')" placement="top">
+        <DeskTooltip :content="t('plugin.skillCenter.refreshTip')" placement="top">
           <el-button circle @click="onRefresh">
             <el-icon><Refresh /></el-icon>
           </el-button>
-        </el-tooltip>
+        </DeskTooltip>
       </div>
     </div>
 
-    <el-table :data="skill.visibleSkills" style="width: 100%" row-key="id" class="skill-table">
+    <el-table :data="skill.visibleSkills" style="width: 100%" row-key="id">
       <el-table-column
         :label="t('plugin.skillCenter.name')"
         min-width="140"
@@ -170,7 +171,7 @@ async function onRefresh(): Promise<void> {
         :label="t('plugin.skillCenter.description')"
         min-width="220"
         prop="description"
-        :show-overflow-tooltip="{ popperClass: 'skill-cell-tooltip' }"
+        show-overflow-tooltip
       >
         <template #default="{ row }">
           {{ row.description || t('common.noDescription') }}
@@ -180,7 +181,7 @@ async function onRefresh(): Promise<void> {
         :label="t('plugin.skillCenter.folderName')"
         min-width="150"
         prop="id"
-        :show-overflow-tooltip="{ popperClass: 'skill-cell-tooltip' }"
+        show-overflow-tooltip
       >
         <template #default="{ row }">
           <span class="folder-name">/{{ row.id }}</span>
@@ -204,14 +205,14 @@ async function onRefresh(): Promise<void> {
       </el-table-column>
       <el-table-column :label="t('common.actions')" width="168" align="center">
         <template #default="{ row }">
-          <div class="row-actions">
+          <div class="desk-row-actions">
             <el-button text type="primary" @click="emit('detail', row.id)">
               {{ t('plugin.skillCenter.detail') }}
             </el-button>
             <el-button text type="primary" @click="onReveal(row)">
               {{ t('plugin.skillCenter.folder') }}
             </el-button>
-            <el-tooltip
+            <DeskTooltip
               v-if="row.agentCount > 0"
               :content="t('runtime.error.skillInUse', [row.agentCount])"
               placement="top"
@@ -219,7 +220,7 @@ async function onRefresh(): Promise<void> {
               <span>
                 <el-button text type="danger" disabled>{{ t('plugin.skillCenter.delete') }}</el-button>
               </span>
-            </el-tooltip>
+            </DeskTooltip>
             <el-button v-else text type="danger" @click="onDelete(row)">
               {{ t('plugin.skillCenter.delete') }}
             </el-button>
@@ -227,8 +228,7 @@ async function onRefresh(): Promise<void> {
         </template>
       </el-table-column>
       <template #empty>
-        <el-empty :description="t('plugin.skillCenter.emptyTitle')">
-          <div class="empty-tip">{{ t('plugin.skillCenter.emptyTip') }}</div>
+        <DeskEmpty :description="t('plugin.skillCenter.emptyTitle')" :tip="t('plugin.skillCenter.emptyTip')">
           <el-button type="primary" :loading="skill.importing" @click="onImport('directory')">
             {{ t('plugin.skillCenter.installFromDir') }}
           </el-button>
@@ -238,7 +238,7 @@ async function onRefresh(): Promise<void> {
           <el-button @click="emit('discover')">
             {{ t('plugin.skillCenter.browseDiscover') }}
           </el-button>
-        </el-empty>
+        </DeskEmpty>
       </template>
     </el-table>
 
@@ -252,7 +252,6 @@ async function onRefresh(): Promise<void> {
   padding: 0 28px 32px;
   /* 与 MCP 管理列表保持一致的字号 */
   font-size: var(--desk-font-base);
-  --el-font-size-base: var(--desk-font-base);
 }
 
 .panel-toolbar {
@@ -261,11 +260,6 @@ async function onRefresh(): Promise<void> {
   justify-content: space-between;
   gap: 16px;
   margin: 4px 0 14px;
-}
-
-/* 去掉表格底部自带的 1px 间隔线，避免正文末尾出现多余分隔 */
-.skill-table :deep(.el-table__inner-wrapper::before) {
-  display: none;
 }
 
 .panel-search {
@@ -278,36 +272,9 @@ async function onRefresh(): Promise<void> {
   gap: 12px;
 }
 
-.row-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  white-space: nowrap;
-}
-
-.row-actions :deep(.el-button) {
-  margin-left: 0;
-  padding: 4px 6px;
-}
-
-.empty-tip {
-  margin-bottom: 12px;
-  font-size: var(--desk-font-xs);
-  color: var(--desk-text-tertiary);
-}
-
-/* 单元格悬浮提示：限制最大宽度并允许换行，避免长描述把提示框撑得过宽 */
-:global(.skill-cell-tooltip) {
-  max-width: 360px;
-  line-height: 1.6;
-  white-space: normal;
-  word-break: break-word;
-}
-
 /* 文件夹列：等宽字体，便于区分相近目录名 */
 .folder-name {
-  font-family: var(--el-font-family-mono, monospace);
+  font-family: var(--desk-font-mono);
   font-size: var(--desk-font-xs);
   color: var(--desk-text-secondary);
 }

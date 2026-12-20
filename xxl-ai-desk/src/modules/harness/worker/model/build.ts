@@ -1,15 +1,14 @@
 /*
  * 供应商 → Pi Models 构建：把已配置的供应商统一转换为 OpenAI 兼容的 Pi Models 集合。
  * 含 BaseURL 归一化、{session} 请求头占位替换、本地/内网服务免 Key 兜底。
+ * Harness / Bot / Translate Worker 共用这份唯一适配实现。
+ * @author xuxueli 2026-11-29
  */
 
 import type { Model, MutableModels, ProviderStreams } from '@earendil-works/pi-ai'
 import { normalizeBaseUrl, USER_AGENT } from '@modules/common/shared/providerUrl'
-import { CONTEXT_WINDOW_DEFAULT, isReasoningModel } from '@modules/common/shared/model'
-import type { ProviderModelConfig } from '../../shared/protocol'
-
-/* 构建 Pi Models 所需的供应商配置：统一取自运行时协议定义 */
-export type { ProviderModelConfig }
+import { CONTEXT_WINDOW_DEFAULT, isMultimodalModel, isReasoningModel } from '@modules/common/shared/model'
+import type { ProviderModelConfig } from '../../shared/provider'
 
 /* 请求头中的会话占位符：按实际会话 ID 替换 */
 const SESSION_PLACEHOLDER = '{session}'
@@ -106,8 +105,9 @@ export async function buildModels(configs: ProviderModelConfig[]): Promise<Mutab
     const apiKey = config.apiKey || (isLocalBaseUrl(baseUrl) ? 'not-required' : '')
 
     const list: Model<'openai-completions'>[] = config.models.map((model) => {
-      /* 仅对话模型开启推理，通用 / 嵌入 / 文生图模型不发送推理参数 */
+      /* 仅选中推理标签的模型开启推理，其余模型不发送推理参数 */
       const reasoning = isReasoningModel(model)
+      const multimodal = isMultimodalModel(model)
       return {
         id: model.id,
         name: model.id,
@@ -117,7 +117,7 @@ export async function buildModels(configs: ProviderModelConfig[]): Promise<Mutab
         reasoning,
         /* Default 不显式发送关闭参数，交由供应商按默认行为处理 */
         ...(reasoning ? { thinkingLevelMap: { off: null } } : {}),
-        input: ['text'],
+        input: multimodal ? ['text', 'image'] : ['text'],
         cost: { ...DEFAULT_COST },
         contextWindow: model.contextWindow || CONTEXT_WINDOW_DEFAULT,
         /* Pi 类型必填；0 表示不发送 max_tokens，由供应商使用默认值 */

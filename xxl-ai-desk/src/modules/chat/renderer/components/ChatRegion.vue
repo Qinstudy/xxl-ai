@@ -321,6 +321,7 @@ async function onRemoveMessage(message: { id: number }): Promise<void> {
             :message="message"
             :base-dir="props.projectRoot"
             :active="props.active"
+            :session-id="props.sessionId"
             :data-message-id="message.id"
             @edit="onEditMessage"
             @remove="onRemoveMessage(message)"
@@ -358,11 +359,8 @@ async function onRemoveMessage(message: { id: number }): Promise<void> {
       />
     </div>
 
-    <!-- 空态：项目选择与示例入口（仅当前会话） -->
-    <ChatEmptyExtras
-      v-if="props.active && !hasMessages && !loadingMessages"
-      @example="onSend"
-    />
+    <!-- 空态：项目与 Agent 选择（仅当前会话） -->
+    <ChatEmptyExtras v-if="props.active && !hasMessages && !loadingMessages" />
 
     <!-- 会话内搜索：⌘/Ctrl+F 唤起，右上角浮动 -->
     <ChatSearchBox :messages="messages" :container="scrollRef" :active="props.active" />
@@ -472,8 +470,8 @@ async function onRemoveMessage(message: { id: number }): Promise<void> {
   cursor: pointer;
   box-shadow: var(--desk-shadow);
   transition:
-    color 0.15s ease,
-    border-color 0.15s ease;
+    color var(--desk-motion-fast) ease,
+    border-color var(--desk-motion-fast) ease;
 }
 
 .scroll-to-bottom:hover {

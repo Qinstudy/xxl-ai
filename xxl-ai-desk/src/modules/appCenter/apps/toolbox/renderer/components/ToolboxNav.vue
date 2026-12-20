@@ -4,7 +4,7 @@
  * @author xuxueli 2026-11-29
  */
 import { computed, ref } from 'vue'
-import { Search, Lock } from '@element-plus/icons-vue'
+import { Search } from '@element-plus/icons-vue'
 import { t } from '@modules/common/renderer/i18n'
 import { TOOL_GROUPS, TOOLBOX_TOOLS, type ToolboxTool } from '../config/tools'
 
@@ -51,7 +51,6 @@ function select(tool: ToolboxTool): void {
   <aside class="toolbox-nav">
     <header class="toolbox-nav-head">
       <h1 class="toolbox-nav-title">{{ t('toolbox.title') }}</h1>
-      <p class="toolbox-nav-subtitle">{{ t('toolbox.subtitle') }}</p>
     </header>
 
     <div class="toolbox-nav-search">
@@ -86,11 +85,6 @@ function select(tool: ToolboxTool): void {
       </div>
       <div v-if="!hasResult" class="toolbox-nav-empty">{{ t('toolbox.emptySearch') }}</div>
     </div>
-
-    <footer class="toolbox-nav-foot">
-      <el-icon><Lock /></el-icon>
-      <span>{{ t('toolbox.localOnly') }}</span>
-    </footer>
   </aside>
 </template>
 
@@ -107,22 +101,17 @@ function select(tool: ToolboxTool): void {
 }
 
 .toolbox-nav-head {
-  padding: 16px 16px 10px;
+  /* 与左侧栏子菜单标题保持同一间距 */
+  padding: 10px 16px 12px;
 }
 
+/* 与左侧栏子菜单标题保持同一字号与行高 */
 .toolbox-nav-title {
   margin: 0;
   color: var(--desk-text);
-  font-size: 15px;
+  font-size: var(--desk-font-lg);
   font-weight: 600;
-  line-height: 1.4;
-}
-
-.toolbox-nav-subtitle {
-  margin: 3px 0 0;
-  color: var(--desk-text-tertiary);
-  font-size: 11px;
-  line-height: 1.5;
+  line-height: 32px;
 }
 
 .toolbox-nav-search {
@@ -131,18 +120,12 @@ function select(tool: ToolboxTool): void {
 
 /* 搜索框对齐面板密度：28px 高、6px 圆角、12px 字号 */
 .toolbox-nav-search-input :deep(.el-input__wrapper) {
-  height: 28px;
-  min-height: 28px;
+  height: var(--desk-control-sm);
+  min-height: var(--desk-control-sm);
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--desk-radius-sm);
   background: var(--desk-surface-elevated);
   box-shadow: 0 0 0 1px var(--desk-border) inset;
-}
-
-.toolbox-nav-search-input :deep(.el-input__wrapper.is-focus) {
-  box-shadow:
-    0 0 0 1px var(--desk-input-border-focus) inset,
-    var(--desk-focus-ring);
 }
 
 .toolbox-nav-search-input :deep(.el-input__inner) {
@@ -157,38 +140,43 @@ function select(tool: ToolboxTool): void {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 2px 8px 12px;
+  /* 与左侧栏子菜单列表左右内边距保持一致 */
+  padding: 0 10px 12px;
 }
 
 .toolbox-nav-group + .toolbox-nav-group {
   margin-top: 14px;
 }
 
+/* 与会话模块「项目」分组标题保持同一字体 */
 .toolbox-nav-group-title {
-  padding: 0 8px 5px;
-  color: var(--desk-text-tertiary);
-  font-size: 11px;
+  padding: 0 6px 5px;
+  color: var(--desk-text-secondary);
+  font-size: var(--desk-font-xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
 }
 
 .toolbox-nav-item {
   width: 100%;
-  height: 32px;
-  padding: 0 8px;
+  /* 与左侧栏子菜单项保持同一行高与左对齐 */
+  height: 36px;
+  padding: 0 6px;
+  margin-bottom: 2px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--desk-radius-md);
   background: transparent;
   color: var(--desk-text-secondary);
-  font-size: var(--desk-font-xs);
+  font-family: inherit;
+  font-size: var(--desk-font-base);
+  font-weight: 400;
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
   text-align: left;
   transition:
-    background 0.15s ease,
-    color 0.15s ease;
+    background var(--desk-motion-fast) ease,
+    color var(--desk-motion-fast) ease;
 }
 
 .toolbox-nav-item:hover {
@@ -199,7 +187,6 @@ function select(tool: ToolboxTool): void {
 .toolbox-nav-item.active {
   background: var(--desk-selected-bg);
   color: var(--desk-primary);
-  font-weight: 600;
 }
 
 .toolbox-nav-icon {
@@ -208,8 +195,9 @@ function select(tool: ToolboxTool): void {
   height: 20px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 15px;
+  /* 图标左对齐，与分组标题 / 顶部标题文案齐平 */
+  justify-content: flex-start;
+  font-size: var(--desk-font-md);
 }
 
 .toolbox-nav-label {
@@ -225,14 +213,4 @@ function select(tool: ToolboxTool): void {
   font-size: var(--desk-font-xs);
 }
 
-.toolbox-nav-foot {
-  flex-shrink: 0;
-  padding: 10px 14px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  border-top: 1px solid var(--desk-border);
-  color: var(--desk-text-tertiary);
-  font-size: 11px;
-}
 </style>

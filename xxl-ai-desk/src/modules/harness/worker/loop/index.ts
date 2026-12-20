@@ -15,7 +15,7 @@ import { assembleBuiltinTools } from '../tool/assemble'
 import { assembleMcpTools } from '../mcp/runtime'
 import type { HostEvent, ModelRequestTrace, ProviderModelConfig, ToolSource } from '../../shared/protocol'
 import type { ResourcePermission } from '@modules/common/shared/resourcePermission'
-import type { ReasoningLevel } from '@modules/common/shared/model'
+import type { ModelImageContent, ReasoningLevel } from '@modules/common/shared/model'
 import { translate, type AppLanguage } from '@modules/common/shared/i18n'
 import type { McpRuntimeConfig } from '@modules/plugin/mcp/shared'
 import type { SkillRuntimeConfig } from '@modules/plugin/skill/shared'
@@ -38,7 +38,7 @@ export interface AgentRuntimeOptions {
   sessionId: number
   provider: ProviderModelConfig
   modelId: string
-  /* 推理等级：仅对话模型生效 */
+  /* 推理等级：仅选中推理标签的模型生效 */
   reasoningLevel: ReasoningLevel
   systemPrompt: string
   /* 资源权限（决定工具装配与全局读写范围）与项目根目录（工作区边界） */
@@ -48,7 +48,7 @@ export interface AgentRuntimeOptions {
   runtimeFingerprint: string
   /* 应用语言：工具错误与摘要文案使用对应语言 */
   language: AppLanguage
-  /* 运行时 PATH（MCP stdio 与 run_command 共用） */
+  /* 运行时 PATH（MCP stdio 与 bash 共用） */
   runtimePath: string
   /* 已生效的 MCP 服务配置 */
   mcpServers: McpRuntimeConfig[]
@@ -111,15 +111,21 @@ async function createAgent(options: AgentRuntimeOptions): Promise<Agent> {
         providerId: options.provider.id,
         modelId: options.modelId,
         contextWindow: model.contextWindow,
+        httpStatus: 0,
         request: JSON.stringify({
-          systemPrompt,
           messages: context.messages
         })
       }
       requestTraces.push(trace)
+      const externalOnResponse = streamOptions?.onResponse
       const stream = models.streamSimple(model, context, {
         ...streamOptions,
-        timeoutMs: REQUEST_TIMEOUT_MS
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        /* 采集真实响应状态码（含重试与错误响应），随本次请求 trace 落库 */
+        onResponse: async (response, responseModel) => {
+          trace.httpStatus = Number(response?.status) || 0
+          await externalOnResponse?.(response, responseModel)
+        }
       })
       /* 请求失败不会产生 message_end：移除对应 trace，避免被下一次成功响应误消费 */
       void stream.result().catch(() => {
@@ -167,14 +173,33 @@ export function getAgent(options: AgentRuntimeOptions): Promise<Agent> {
 }
 
 /* 执行一轮对话：请求失败重试、长度截断/未知状态统一按 error 处理 */
-export async function runPrompt(
-  agent: Agent,
-  text: string,
-  sink: (event: HostEvent) => void,
-  sessionId = 0,
-  language: AppLanguage = 'zh',
-  knowledgeContext = ''
-): Promise<RuntimeMessage[]> {
+export interface RunPromptInput {
+  /* 会话 Agent */
+  agent: Agent
+  /* 本轮文本（已附加附件路径块） */
+  text: string
+  /* 流式事件出口 */
+  sink: (event: HostEvent) => void
+  /* 会话主键（0 表示不登记运行态） */
+  sessionId?: number
+  /* 应用语言 */
+  language?: AppLanguage
+  /* 知识库检索上下文（拼到本轮提问前） */
+  knowledgeContext?: string
+  /* 本轮用户图片内容（仅多模态模型下发） */
+  images?: ModelImageContent[]
+}
+
+export async function runPrompt(input: RunPromptInput): Promise<RuntimeMessage[]> {
+  const {
+    agent,
+    text,
+    sink,
+    sessionId = 0,
+    language = 'zh',
+    knowledgeContext = '',
+    images = []
+  } = input
   const tr = (key: string, params?: Array<string | number>): string =>
     translate(language, key, params)
   /* 登记当前运行：终止请求不再依赖运行时缓存，多步执行中也能立即命中 */
@@ -277,10 +302,11 @@ export async function runPrompt(
           ? `${knowledgeContext}\n\n${text}`
           : text
         : tr('runtime.continuePrompt')
+      const promptImages = first ? images : []
       const beforeCount = (agent.state.messages as RuntimeMessage[]).length
       first = false
       try {
-        await agent.prompt(promptText)
+        await agent.prompt(promptText, promptImages.length > 0 ? promptImages : undefined)
       } catch (error) {
         thrown = error
       } finally {

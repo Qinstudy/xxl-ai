@@ -4,7 +4,6 @@ import com.xxl.ai.api.business.agent.mapper.AgentMapper;
 import com.xxl.ai.api.business.agent.model.entity.Agent;
 import com.xxl.ai.api.business.chat.service.ChatFileService;
 import com.xxl.ai.api.business.chat.service.ChatService;
-import com.xxl.ai.api.business.harness.content.ContentTool;
 import com.xxl.ai.api.business.harness.loop.ChatTool;
 import com.xxl.ai.api.business.session.mapper.SessionMapper;
 import com.xxl.ai.api.business.session.mapper.SessionMessageMapper;
@@ -51,8 +50,6 @@ public class ChatServiceImpl implements ChatService {
     private ChatTool chatTool;
     @Resource
     private ChatFileService chatFileService;
-    @Resource
-    private ContentTool contentTool;
 
     /**
      * Load Agent 基础信息（仅已发布、正常的 Agent）
@@ -121,11 +118,10 @@ public class ChatServiceImpl implements ChatService {
             // 附件只信任 path：由服务端按会话访客重新校验工作区范围、真实文件、体积与分类
             List<SessionAttachmentDTO> normalizedAttachments = chatFileService.normalize(agent, visitorId.trim(), attachments);
             long msgId = sessionService.openRound(session, content, normalizedAttachments);
-            // 当前轮模型上下文：原始输入 + 附件路径块；消息正文仍只存原始输入
-            String turnContent = contentTool.buildUserContent(content, normalizedAttachments);
+            // 当前轮模型上下文由 worker 按模型多模态能力装配（图片直传 / 路径块），队列只传原始正文
             try {
                 // 任务队列属系统内部流转，使用 agent_id（uuid 仅用于 C 端投放入口）
-                chatTool.submit(msgId, agent.getId(), sessionId, turnContent, variables);
+                chatTool.submit(msgId, agent.getId(), sessionId, content == null ? "" : content, variables);
             } catch (Exception submitError) {
                 // 投递失败：占位消息回填失败态，避免永远停留在生成中（无任务可消费）
                 sessionService.fail(msgId, sessionId);

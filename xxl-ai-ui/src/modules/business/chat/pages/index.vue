@@ -3,11 +3,9 @@
   免登录访问：左侧维护多个对话，右侧对话正文（SSE 流式 + RAG 知识库引用卡片 + 工具调用实时胶囊 + 全链路可观测追踪抽屉）
 -->
 <template>
-  <div class="agent-chat-page" :class="{ 'theme-dark': chatThemeDark }">
-    <!-- 移动端遮罩：会话面板展开时显示，点击关闭 -->
-    <div v-if="isMobile && !collapsed" class="session-mask" @click="closeMobilePanel" />
-    <!-- 移动端遮罩：工具面板展开时显示，点击关闭 -->
-    <div v-if="isMobile && toolPanelVisible" class="tool-panel-mask" @click="toolPanelVisible = false" />
+  <div class="agent-chat-page" :class="{ 'theme-dark': chatThemeDark, 'tool-open': toolPanelVisible }">
+    <!-- 移动端遮罩：会话面板以覆盖抽屉展开时显示，点击关闭（工作栏展开时侧栏改为占位或互斥，无需遮罩） -->
+    <div v-if="isMobile && !collapsed && !toolPanelVisible" class="session-mask" @click="closeMobilePanel" />
     <!-- 左侧：会话列表（100% 高度） -->
     <aside class="session-panel" :class="{ collapsed }">
       <div class="session-header">
@@ -153,7 +151,12 @@
                   </div>
 
                   <!-- 2、助手消息：执行过程时间线（思考/工具/正文 + 轮次状态 + 工作区文件卡片） -->
-                  <MessageTimeline v-if="msg.role === 'assistant'" :message="msg" :file-link-base="fileLinkBase" />
+                  <MessageTimeline
+                    v-if="msg.role === 'assistant'"
+                    :message="msg"
+                    :file-link-base="fileLinkBase"
+                    :load-events="loadMessageEvents"
+                  />
                   <!-- 访客输入：文本 + 附件卡片 -->
                   <div v-else class="user-message">
                     <span v-if="msg.content" class="user-text">{{ msg.content }}</span>
@@ -399,7 +402,7 @@
     </div>
 
     <!-- 访客信息弹框：展示当前访客标识 -->
-    <el-dialog v-model="visitorDialogVisible" :title="t('business.chat.visitorInfo')" width="520px" append-to-body>
+    <el-dialog v-model="visitorDialogVisible" :title="t('business.chat.visitorInfo')" width="min(520px, 92vw)" append-to-body>
       <el-descriptions :column="1" border>
         <el-descriptions-item :label="t('business.chat.visitorId')">
           <span class="visitor-id">{{ visitorId }}</span>
@@ -412,7 +415,7 @@
     </el-dialog>
 
     <!-- 关于弹框：平台介绍（与管理端帮助中心一致） -->
-    <el-dialog v-model="aboutDialogVisible" :title="t('business.chat.about')" width="720px" append-to-body>
+    <el-dialog v-model="aboutDialogVisible" :title="t('business.chat.about')" width="min(720px, 92vw)" append-to-body>
       <div class="about-card">
         <h2>{{ brandName }}｜{{ t('app.title') }}</h2>
         <p>{{ t('help.intro') }}</p>
@@ -690,10 +693,16 @@ const newChatInputRef = ref<any>()
 const chatInputRef = ref<any>()
 /** 移动端断点（与管理端布局一致） */
 const mobileMedia = window.matchMedia('(max-width: 992px)')
+/** 窄屏手机断点：低于 600px 时菜单栏与工作栏互斥，平板（600~992px）改为并排占位 */
+const narrowMedia = window.matchMedia('(max-width: 599px)')
 /** 是否移动端：用于遮罩与面板关闭交互 */
 const isMobile = ref(mobileMedia.matches)
+/** 是否窄屏手机：用于菜单栏与工作栏互斥联动 */
+const isNarrow = ref(narrowMedia.matches)
 /** 左侧会话面板折叠状态（移动端初始折叠） */
 const collapsed = ref(isMobile.value)
+/** 窄屏互斥期间工作栏被临时收起：侧栏关闭后自动恢复 */
+let restoreToolPanelOnClose = false
 /** 对话标题编辑：编辑态与保存 */
 const { editingSessionId, editingTitle, startEditSessionTitle, saveSessionTitle, cancelSessionTitle } = useSessionTitle(
   () => visitorId.value
@@ -814,19 +823,54 @@ function handleRefresh() {
   window.location.reload()
 }
 
+/** 展开左侧对话面板：窄屏下与工作栏互斥，先收起工作栏并记录待恢复 */
+function openSidebar() {
+  if (isNarrow.value && toolPanelVisible.value) {
+    toolPanelVisible.value = false
+    restoreToolPanelOnClose = true
+  }
+  collapsed.value = false
+}
+
+/** 收起左侧对话面板：窄屏互斥期间若工作栏被临时收起，关闭侧栏后自动恢复 */
+function collapseSidebar() {
+  collapsed.value = true
+  if (isNarrow.value && restoreToolPanelOnClose) {
+    restoreToolPanelOnClose = false
+    toolPanelVisible.value = true
+  }
+}
+
 /** 折叠/展开左侧对话面板 */
 function togglePanel() {
-  collapsed.value = !collapsed.value
+  if (collapsed.value) {
+    openSidebar()
+  } else {
+    collapseSidebar()
+  }
 }
 
 /** 移动端关闭会话面板：遮罩点击 / 选中会话后调用 */
 function closeMobilePanel() {
-  if (isMobile.value) collapsed.value = true
+  if (isMobile.value) collapseSidebar()
+}
+
+/** 展开工具面板：窄屏下与菜单栏互斥，直接收起侧栏且不触发工作栏恢复 */
+function openToolPanel() {
+  if (isNarrow.value && !collapsed.value) {
+    restoreToolPanelOnClose = false
+    collapsed.value = true
+  }
+  toolPanelVisible.value = true
 }
 
 /** 切换右侧工具面板 */
 function toggleToolPanel() {
-  toolPanelVisible.value = !toolPanelVisible.value
+  if (toolPanelVisible.value) {
+    toolPanelVisible.value = false
+    return
+  }
+  openToolPanel()
 }
 
 /** 打开文件选择框 */
@@ -919,7 +963,7 @@ async function loadMessages(sessionId: number) {
   messages.value = res.data.map(toChatMessage)
 }
 
-/** 会话消息 → 渲染消息：由事件按步骤模型重建执行过程，同时解析 extJson 全链路可观测数据 */
+/** 会话消息 → 渲染消息：进入会话只加载正文，执行过程展开时再异步补载事件，同时解析 extJson 全链路可观测数据 */
 function toChatMessage(msg: SessionMessage): ChatMessageItem {
   const running = msg.status === 'running'
   return {
@@ -931,7 +975,7 @@ function toChatMessage(msg: SessionMessage): ChatMessageItem {
     content: msg.content,
     attachments: msg.attachments ?? [],
     error: msg.error,
-    steps: buildMessageSteps(msg, msg.events),
+    steps: [],
     addTime: msg.addTime,
     updateTime: msg.updateTime,
     pending: running,
@@ -939,7 +983,33 @@ function toChatMessage(msg: SessionMessage): ChatMessageItem {
     endedAt: running ? undefined : parseTimeValue(msg.endedAt ?? msg.updateTime),
     showReferences: false,
     extJson: msg.extJson,
-    extData: parseSessionMsgExt(msg.extJson)
+    extData: parseSessionMsgExt(msg.extJson),
+    record: msg,
+    processLoaded: false,
+    processLoading: false
+  }
+}
+
+/** 按消息异步加载执行事件：展开会话过程时调用，只补载该条消息的步骤数据 */
+async function loadMessageEvents(msg: ChatMessage): Promise<void> {
+  const sessionId = msg.sessionId ?? currentSessionId.value
+  if (!sessionId || msg.id == null || msg.processLoaded || msg.processLoading) return
+  const list = messages.value
+  msg.processLoading = true
+  try {
+    const res = await chatApi.listMsgEvents(sessionId, msg.id, visitorId.value)
+    /* 请求期间已切换会话：丢弃旧消息结果，避免串写 */
+    if (messages.value !== list || !msg.record) return
+    msg.steps = buildMessageSteps(msg.record, res.data ?? [])
+    msg.processLoaded = true
+  } catch (e) {
+    if (messages.value === list) {
+      modal.msgError(t('business.chat.loadProcessFailed', [(e as Error).message]))
+    }
+  } finally {
+    if (messages.value === list) {
+      msg.processLoading = false
+    }
   }
 }
 
@@ -1087,17 +1157,15 @@ async function resumeGenerating(msg: ChatMessageItem) {
   resetLiveTurn(msg)
   msg.pending = true
   msg.extData = {}
+  msg.processLoaded = true
   const token = ++activeToken
   if (sessionId != null) startReconcile(sessionId, token)
   try {
     const outcome = await resumeMessage(msg.id, createStreamHandlers(msg, token), visitorId.value)
     if (activeToken !== token) return
     if (outcome === 'timeout') {
-      // 续传耗尽：让后端结算残留「生成中」消息，再延迟回读状态，避免永远运行中
-      if (sessionId != null) {
-        await chatApi.stopStream(sessionId, visitorId.value).catch(() => {})
-        await reloadAfterStop(sessionId)
-      }
+      // 未取得流标识等极端情况：以数据库为准回读，不终止后端生成
+      if (sessionId != null) await reloadMessages()
       return
     }
     if (outcome === 'done' || outcome === 'error') {
@@ -1258,6 +1326,8 @@ async function dispatchRound(content: string, files: SessionAttachment[] = []): 
     steps: [],
     status: 'running',
     pending: true,
+    processLoaded: true,
+    processLoading: false,
     startedAt: Date.now(),
     showReferences: false,
     extData: {},
@@ -1285,9 +1355,8 @@ async function dispatchRound(content: string, files: SessionAttachment[] = []): 
     )
     if (activeToken !== token) return ok
     if (outcome === 'timeout') {
-      // 前台续传耗尽：让后端结算并延迟回读，避免一直停留在运行中
-      await chatApi.stopStream(sessionId, visitorId.value).catch(() => {})
-      await reloadAfterStop(sessionId)
+      // 未取得流标识等极端情况：以数据库为准回读，不终止后端生成
+      await reloadMessages()
     } else if (outcome === 'done' || outcome === 'error') {
       // 终态以数据库为准（含完成/失败/截断状态与用量）
       await reloadMessages()
@@ -1578,21 +1647,62 @@ function smoothScrollBottom(el: HTMLElement) {
   requestAnimationFrame(tick)
 }
 
+// ---------------------- 移动端触摸手势防护 ----------------------
+
+/** 最近一次触摸结束时间：用于双击放大兜底判定 */
+let lastTouchEndTime = 0
+
+/** iOS 手势事件阻止默认行为：禁用双指缩放（旧版 Safari 不识别 touch-action） */
+function preventTouchGesture(event: Event) {
+  event.preventDefault()
+}
+
+/** 双击放大兜底：非可编辑目标 300ms 内连续触摸结束则阻止默认行为（兼容 iOS 13.4 以下） */
+function preventDoubleTapZoom(event: TouchEvent) {
+  const now = Date.now()
+  const target = event.target
+  const editable = target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')
+  if (!editable && now - lastTouchEndTime <= 300) {
+    event.preventDefault()
+  }
+  lastTouchEndTime = now
+}
+
 // ---------------------- 页面初始化 ----------------------
-/** 视口跨断点时同步折叠态：进入移动端折叠左侧会话并收起右侧工具面板，回到 PC 端展开左侧会话 */
+/** 视口跨移动端断点：进入移动端折叠左侧会话并收起右侧工具面板，回到 PC 端展开左侧会话 */
 function handleViewportChange(event: MediaQueryListEvent) {
   isMobile.value = event.matches
   // 移动端默认折叠两侧面板：左侧会话滑出、右侧工具面板关闭，避免遮挡正文
   collapsed.value = event.matches
+  restoreToolPanelOnClose = false
   if (event.matches) toolPanelVisible.value = false
+}
+
+/** 视口跨窄屏断点：从平板缩到手机宽度且两栏同时打开时，收起侧栏只保留工作栏 */
+function handleNarrowChange(event: MediaQueryListEvent) {
+  isNarrow.value = event.matches
+  if (!event.matches) {
+    restoreToolPanelOnClose = false
+  } else if (toolPanelVisible.value && !collapsed.value) {
+    collapsed.value = true
+  }
 }
 onMounted(() => {
   mobileMedia.addEventListener('change', handleViewportChange)
+  narrowMedia.addEventListener('change', handleNarrowChange)
+  // gesture 事件仅 iOS Safari 触发，touchend 仅触屏触发，桌面端不受影响
+  document.addEventListener('gesturestart', preventTouchGesture, { passive: false })
+  document.addEventListener('gesturechange', preventTouchGesture, { passive: false })
+  document.addEventListener('touchend', preventDoubleTapZoom, { passive: false })
   init()
 })
 
 onBeforeUnmount(() => {
   mobileMedia.removeEventListener('change', handleViewportChange)
+  narrowMedia.removeEventListener('change', handleNarrowChange)
+  document.removeEventListener('gesturestart', preventTouchGesture)
+  document.removeEventListener('gesturechange', preventTouchGesture)
+  document.removeEventListener('touchend', preventDoubleTapZoom)
   statusRefreshDisposed.value = true
   stopStatusRefresh()
   stopReconcile()
@@ -1984,14 +2094,6 @@ onBeforeUnmount(() => {
   color: var(--el-color-primary);
 }
 
-/* 工具面板移动端遮罩 */
-.tool-panel-mask {
-  position: absolute;
-  inset: 50px 0 0;
-  z-index: 20;
-  background: var(--ac-mask);
-}
-
 /* 会话附件选择：隐藏原生控件，由底部回形针按钮触发 */
 .file-input {
   display: none;
@@ -2027,7 +2129,8 @@ onBeforeUnmount(() => {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 24px;
+  /* 右侧为会话导航轨预留宽度，避免消息操作按钮被轨道悬停区覆盖 */
+  padding: 24px 44px 24px 24px;
   background: var(--ac-surface);
 }
 
@@ -2587,10 +2690,23 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
+/* 触屏设备无 hover：会话编辑/删除按钮常显，避免触屏无法操作 */
+@media (hover: none) {
+  .session-edit,
+  .session-del {
+    visibility: visible;
+  }
+}
+
 /* --- 移动端自适应（与管理端布局一致）：会话面板浮层 + 遮罩，跨断点自动收展 --- */
 @media (max-width: 992px) {
   .agent-chat-page {
     position: relative;
+    /* 禁止双击/双指缩放与点击高亮，仅保留单指滚动；旧版 iOS 由脚本手势兜底 */
+    touch-action: pan-x pan-y;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
   }
 
   /* 遮罩：面板展开时覆盖正文，点击关闭 */
@@ -2608,6 +2724,7 @@ onBeforeUnmount(() => {
     left: 0;
     z-index: 20;
     width: 220px;
+    padding-top: env(safe-area-inset-top, 0px);
     transform: translateX(0);
     transition: transform 0.28s ease;
 
@@ -2621,20 +2738,34 @@ onBeforeUnmount(() => {
     }
   }
 
+  .session-list,
+  .chat-body {
+    overscroll-behavior: contain;
+  }
+
   .chat-panel {
     --chat-input-reserve: 150px;
   }
 
   .chat-header {
-    padding: 0 12px;
+    height: calc(50px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) calc(12px + env(safe-area-inset-right, 0px)) 0
+      calc(12px + env(safe-area-inset-left, 0px));
   }
 
   .chat-body {
-    padding: 16px 12px;
+    padding: 16px calc(12px + env(safe-area-inset-right, 0px)) 16px calc(12px + env(safe-area-inset-left, 0px));
   }
 
   .chat-input {
-    padding: 8px 12px 12px;
+    padding: 8px calc(12px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px))
+      calc(12px + env(safe-area-inset-left, 0px));
+  }
+
+  /* iOS 聚焦字号小于 16px 的输入框会自动放大页面，移动端会话输入统一 16px */
+  :deep(.el-textarea__inner),
+  :deep(.el-input__inner) {
+    font-size: 16px;
   }
 
   .chat-new-title {
@@ -2643,6 +2774,32 @@ onBeforeUnmount(() => {
 
   .chat-new-sub {
     font-size: 15px;
+  }
+}
+
+/* 平板 / 手机横屏（600~992px）：工作栏展开时侧栏改为流式占位，二者并排互不遮挡 */
+@media (min-width: 600px) and (max-width: 992px) {
+  .agent-chat-page.tool-open .session-panel {
+    position: relative;
+    top: auto;
+    bottom: auto;
+    left: auto;
+    z-index: auto;
+    width: clamp(160px, 40vw, 220px);
+    transform: none;
+    transition:
+      width 0.25s ease,
+      border-right-color 0.25s ease;
+    box-shadow: none;
+    pointer-events: auto;
+
+    &.collapsed {
+      width: 0;
+      transform: none;
+      border-right-color: transparent;
+      box-shadow: none;
+      pointer-events: none;
+    }
   }
 }
 
