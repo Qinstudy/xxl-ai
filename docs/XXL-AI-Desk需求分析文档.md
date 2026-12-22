@@ -1,7 +1,7 @@
 # XXL-AI 桌面端（XXL-AI-Desk）深度需求分析文档
 
 > **文档定位**：深度研读 / 开源拆解型需求分析报告（聚焦产品定位、核心功能抽象、架构亮点、许雪里的设计取舍与演进洞察；轻化逐字段建表细节与像素级 UI 拆解）。
-> **分析基准**：完全以许雪里上游仓库 [`xuxueli/xxl-ai`](https://github.com/xuxueli/xxl-ai) **v2.1.0（含 v2.1.1-SNAPSHOT 最新演进）** 及[官方文档](https://www.xuxueli.com/xxl-ai/)完整形态为准。*（注：当前本地工作区 `master` 分支处于 `v1.5.0-SNAPSHOT`，文中凡提及 `v1.5 → v2.1` 变化，均明确标为演进脉络。）*
+> **分析基准**：以当前工作区最新 `master`（同步上游 [`xuxueli/xxl-ai`](https://github.com/xuxueli/xxl-ai) **v2.1.1-SNAPSHOT**，基准提交 `14a870dd`）源码及[官方文档](https://www.xuxueli.com/xxl-ai/)完整形态为准。*（注：文中凡提及 `v1.5 → v2.1` 变化，均作为架构演进脉络参考。）*
 
 ---
 
@@ -13,7 +13,7 @@ XXL-AI 定位为「**云本结合（Cloud + Desk）**」双形态的开源 AI Ag
 
 - **零服务依赖，开箱即用**：无需 MySQL、Redis 或 Milvus，全部状态与业务数据落本机单文件 SQLite，断网亦可正常浏览历史与离线使用（接入本地 Ollama 可完全离线）。
 - **项目即工作区**：直接围绕本机磁盘项目目录提供对话、文件读写、终端命令、Git 审核与内嵌浏览器操作，让 Agent 真正「在本机工程里干活」。
-- **从对话工具走向自主助理**：从 v1.x 的单会话编码助手，演进到 v2.1 的「**多 Agent 编排 + 本地 RAG 知识库 + 定时任务 + Bot 常驻监督助理**」完整工作台。
+- **从对话工具走向自主助理**：从 v1.x 的单会话编码助手，演进到 v2.1 的「**多 Agent 能力配置 + 本地 RAG 知识库 + 定时任务 + Bot 跨会话委派监督助理**」完整工作台。*（注：单个普通会话创建时 1:1 强绑定 1 个 Project 与 1 个 Agent 且不可修改，不支持单会话绑定多 Agent；多 Agent 协同由上层 Bot 拆解任务并跨会话委派实现。）*
 
 ### 1.2 云版 vs 本地版（Cloud vs Desk）定位边界对照
 
@@ -45,11 +45,11 @@ XXL-AI 定位为「**云本结合（Cloud + Desk）**」双形态的开源 AI Ag
 | 功能域 | 核心等级 | 核心子功能点与能力抽象 | v2.1 状态与关键特征 |
 |---|---|---|---|
 | **1. Harness 运行时与权限安全** | **P0** | 三进程隔离架构、Harness 9 组件收口、装配指纹重建、精简内置工具集、三档资源权限、三层安全闸门、内联人机协同（越界审批 + `ask_user`） | **成熟定型**：工具大幅收敛至 `read/write/edit/bash` + 3 个动作式浏览器工具；输入框隐藏人机模式切换 |
-| **2. 扩展中心与能力编排** | **P0** | 多 Agent 编排实体、MCP 外部工具（HTTP/stdio + 市场发现）、SKILL 流程知识（目录权威 + 双市场）、本地 RAG 知识库、双层记忆（短期摘要 + 项目长期记忆） | **完整闭环**：v2.0 新增本地知识库；v1.9 记忆独立建表 `desk_memory` 并从系统设置迁入扩展中心 |
-| **3. 核心对话工作区** | **P0** | 统一 `Message/Step/Event` 模型、流式时间线与状态机、会话发送队列、多模态图片与文件附件、导航轨与状态信息条、三层持久化与断点恢复 | **性能强化**：`Step` 不落库按需聚合；首屏仅查正文、展开过程懒加载事件；支持多模态图片直传 |
+| **2. 扩展中心与能力编排** | **P0** | 多 Agent 能力配置（单会话 1:1 强绑定）、MCP 外部工具（HTTP/stdio + 市场发现）、SKILL 流程知识（目录权威 + 双市场）、本地 RAG 知识库、双层记忆（短期摘要 + 项目长期记忆） | **完整闭环**：v2.0 新增本地知识库；v1.9 记忆独立建表 `desk_memory` 并从系统设置迁入扩展中心 |
+| **3. 核心对话工作区** | **P0** | 统一 `Message/Step/Event` 模型（完整设计流程与实现方案下沉详设文档）、流式时间线与状态机、会话发送队列、多模态图片与文件附件、导航轨与状态信息条、三层持久化与断点恢复 | **性能强化**：`Step` 不落库按需聚合；首屏仅查正文、展开过程懒加载事件；支持多模态图片直传（DB 只存路径、发请求时按模型标签实时 Base64 编码） |
 | **4. 自动化与 Bot 助理** | **P0** | **定时任务**（Cron/复用/阻塞/过期/超时/防休眠/无人值守/日志）；**Bot 助理**（独立身份与记忆、任务委派监督、项目会话复用、重试/重规划熔断） | **核心亮点**：v1.6 上线定时任务并经 v1.7–v1.9 加固；v2.0–v2.1 引入 Bot Super Agent 并收敛至应用中心可选启用 |
 | **5. 右侧工具面板与可观测** | **P1** | 统一右侧 Tab（文件编辑 / Git 审核推送 / `node-pty` 真实终端 / 内嵌多标签浏览器 + 虚拟光标人机共视）；开发者模式会话观测（会话信息 + 会话轨迹） | **收敛优化**：取消独立 `desk_llm_trace` 表，观测复用 `desk_message_event`；`llm_data.request` 仅开发者模式记录 |
-| **6. 多供应商与本地基础设施** | **P1** | OpenAI 兼容多供应商与模型分类/标签/推理等级、API Key 加密、三层数据目录、SQLite 增量回收与 WAL 限流、零迁移备份重建、品牌个性化、Atom Feed 更新检测与跨平台打包 | **稳健工程化**：预置 9 大主流供应商；超 256MB 自动增量回收；v2.1.1 改用 Atom Feed 避开 GitHub API 限流 |
+| **6. 多供应商与本地基础设施** | **P1** | OpenAI 兼容多供应商与模型分类/标签/推理等级、API Key 加密、三层数据目录、SQLite 增量回收与 WAL 限流、零迁移备份重建、品牌个性化、Atom Feed 更新检测与跨平台打包 | **稳健工程化**：预置 9 大主流供应商；超 256MB 自动增量回收已删数据释放的空闲页；v2.1.1 改用 Atom Feed 避开 GitHub API 限流 |
 | **7. 应用中心与常规子应用** | **P2** | 内置应用注册表、安装/启用分离、应用设置面板解耦、子应用隐藏外壳子菜单；已落地 **笔记（Note）**、**工具箱（Toolbox）**、**翻译（Translate）** | **精炼聚焦**：v2.1 新增翻译应用、工具箱支持模块级状态单例；清理了 v1.5 预留的「公众号」占位 |
 
 ### 2.2 核心领域概念分层
@@ -59,7 +59,7 @@ XXL-AI 定位为「**云本结合（Cloud + Desk）**」双形态的开源 AI Ag
 > **「Agent 是能力，Session 是一次会话，Schedule 是触发时机，Bot 是承载独立身份与长期记忆、长期负责的主体。」**
 
 围绕这四元主体，外加两个支撑基石：
-- **Project（项目）**：绑定本机磁盘目录的 1:1 工作区边界，既是文件沙箱根与默认 `cwd`，也是项目级长期记忆的唯一归属维度。
+- **Project（项目）**：绑定本机磁盘目录的 1:1 工作区边界，既是文件沙箱根与默认工作目录（`cwd`，Current Working Directory——即 `bash` 命令执行、文件工具相对路径解析与右侧终端启动的默认基准目录；单次命令内可 `cd` 切出，越界写触发审批），也是项目级长期记忆的唯一归属维度。
 - **Harness（运行时引擎）**：全应用唯一的 Agent 执行闭环，负责模型请求、上下文组装、工具/MCP/SKILL 装配、沙箱审批与轮次状态机；被手动会话（Chat）、定时任务（Schedule）与 Bot 委派执行统一复用。
 
 ### 2.3 核心领域概念与实体关系图
@@ -99,6 +99,11 @@ erDiagram
 ```
 
 > **模型演进注记**：相比 v1.5，v2.1 完成了三项关键实体重构——① 长期记忆从 `desk_project` 行内字段拆出为独立表 `desk_memory`；② 执行过程从单表 `desk_message.data` + 独立 `desk_llm_trace` 收敛为 **`desk_message`（正文）+ `desk_message_event`（事件）**，**不再设独立 Trace 表**；③ 新增知识库三表（`desk_knowledge_base / doc / chunk`）、定时任务双表（`desk_scheduled_task / log`）与 Bot 三表（`desk_bot / bot_message / bot_task`）。
+>
+> **核心术语辨析（Turn / Step / Event，三层不等价）**：
+> - **Turn（轮次）**：**1 次完整用户问答**（用户发送 1 次提问 → Agent 历经若干步推理/工具调用 → 助手给出最终答复）。对应 `desk_message` 中 1 条 `user`（其 `id` 即 `turnId`）+ 1 条 `assistant`（`parent_message_id = turnId`），发送即 `turns + 1`。**1 个 Turn 包含 1~N 个 Step**。
+> - **Step（步骤）**：**轮次内 1 次真实模型请求 + 该次响应触发的 0~M 次工具调用**。不建表，按 `step_no`（1, 2, 3…）在渲染层实时聚合；真实模型响应成功才 `steps + 1`。
+> - **Event（事件）**：落库在 `desk_message_event` 中的原子执行记录（`model / tool / notice / retry / error`）。`notice / retry` 附着最新步且不计步，`error` 写 `max(step_no) + 1` 作为末尾合成步。
 
 ---
 
@@ -174,7 +179,7 @@ v2.1 对内置工具面进行了一次极具克制感的重构收敛，显著降
 - **`fileTerminal` 组**：从 v1.5 的 8 个细粒度文件工具（`read_file / list_directory / glob_files / search_files / write_file / edit_file / delete_file / move_file`）+ `run_command` + `get_current_time`，**大幅收敛为 `read / write / edit / bash` 4 个核心工具**。
 - **`browser` 组**：从 v1.5 的 13 个分散工具，**收口为 `browser_open`（导航/标签/等待）、`browser_read`（读取/快照/截图/诊断）、`browser_operate`（点击/填写/键盘/悬停/拖拽/滚动/上传/对话框）3 个动作式工具**（通过 `args.action` 分发）。
 - **`interaction` 组**：`ask_user`（多选项主动询问）。
-- **内部 `skill` 组**：`read_skill`（仅在存在启用技能时注册，按产品白名单原则**不暴露在「扩展中心 → 内置工具」目录中**）。
+- **内部 `skill` 组**：`read_skill`（仅在存在启用且被当前 Agent 选中的技能时注册；按许雪里的产品白名单约束**不暴露在「扩展中心 → 内置工具」目录中**——该目录只收录面向用户可独立管理的自有能力，而非运行时注册表镜像；SKILL 已在独立页与 Agent 抽屉中配置，`read_skill` 仅是两级加载的内部胶水工具，同理 RAG 预检索 `search_knowledge` 也不入该目录，仅在开发者会话轨迹中透明展示）。
 
 #### （3）三档资源权限与三层安全闸门
 
@@ -194,7 +199,7 @@ v2.1 对内置工具面进行了一次极具克制感的重构收敛，显著降
 - **被动越界审批**（权限审批申请，淡红风险配色）：多个越界目标自动合并为一张卡片，支持「允许一次 / 本会话全部允许 / 拒绝」；会话级信任仅驻内存，重启失效。
 - **主动多选询问**（`ask_user` 用户确认，黄色提示配色）：每题 2~20 选项，支持单选/多选+「其他」，多题按 `1/N` 逐题推进。
 - **交互形态收敛**：两类交互均**内联占用输入框位置**，不再使用全局模态弹窗；交互队列按会话严格隔离，切换会话不抢占输入区；交互入队触发会话状态切至 `waiting-confirm`，结算后恢复 `running`。
-- **无人值守边界**：v1.8 起隐藏输入框内的人机协同模式切换按钮——手动会话默认 `ask-user`，定时任务与 Bot 委派会话强制 `autonomous`（越界自动拒绝、`ask_user` 交回模型自行决策）。
+- **无人值守边界**：v1.8 起隐藏输入框内的人机协同模式切换按钮——手动会话默认 `ask-user`，定时任务与 Bot 委派会话强制 `autonomous`。在 `autonomous` 模式下，主进程 `openInteraction` 在推送 UI 与切换状态前即通过 `autoResolver` 同步拦截结算（越界审批返回 `declined`，`ask_user` 返回 `autonomous` 交回模型自行决策），**既不弹审批 / `ask_user` 面板，也不进入 `waiting-confirm` 状态**（会话状态保持 `running`）。
 
 > **就地取舍点**：
 > - **不自研协议，复用 Pi SDK**：Agent 循环、模型适配与 MCP 协议全面基于 `@earendil-works/pi-*`，把研发精力集中在产品编排与本地安全边界。
@@ -207,10 +212,10 @@ v2.1 对内置工具面进行了一次极具克制感的重构收敛，显著降
 
 扩展中心在 v2.1 统一收口 **Agent / MCP 工具 / SKILL 技能 / 知识库 / 内置工具 / 长期记忆** 六个子页，遵循「**配置归扩展中心、执行归 Harness**」原则。
 
-#### （1）多 Agent 编排实体
-- Agent 持有：名称、描述、头像、系统指令、知识库引用（`kb_ids`）、SKILL 引用（`skill_ids`）、MCP 引用（`mcp_ids`）与四类内置工具开关（`fs / shell / browser / interaction`）。
+#### （1）多 Agent 能力配置实体
+- Agent 持有：名称、描述、头像、系统指令、知识库引用（`kb_ids`）、SKILL 引用（`skill_ids`）、MCP 引用（`mcp_ids`）与**三类内置工具开关（`fileTerminal / browser / interaction`，落库列 `tool_file_terminal / tool_browser / tool_interaction`）**。
 - 首次启动预置「通用助手（默认）/ 编程助手 / 陪伴交流」；默认内置 Agent 与仍被会话引用的 Agent 禁止删除（提示关联会话数）。
-- 新建会话**强绑定 Project 与 Agent 且创建后不可修改**；能力修改只写库，下一轮按装配指纹生效。
+- 新建会话 **1:1 强绑定单 Project 与单 Agent 且创建后不可修改**，不支持单会话绑定多个 Agent 或中途切换（多 Agent 协同由上层 Bot 拆解任务并跨会话委派实现）；Agent 能力修改只写库，下一轮按装配指纹生效。
 
 #### （2）MCP 外部工具接入与市场
 - 支持远程 **Streamable HTTP** 与本地 **stdio 子进程**两种协议，集成 **mcp.so** 社区检索发现。
@@ -249,25 +254,25 @@ v2.1 对内置工具面进行了一次极具克制感的重构收敛，显著降
 
 #### （1）统一会话模型（Message / Step / Event）
 
-v1.9–v2.0 重构彻底告别早期「大 JSON 塞进单条消息」的做法，确立清晰三层语义：
+v1.9–v2.0 重构彻底告别早期「大 JSON 塞进单条消息」的做法，确立清晰三层语义（**注**：本节仅明确「正文与过程分离、按需加载、观测同源」的需求与边界约束；完整表结构、读写/投影事务流程与聚合实现方案统一放入对应的**详细设计文档**）：
 - **`desk_message`（持久层）**：只存用户输入与助手最终正文（及起止时间、附件元数据、父消息 ID）。
 - **`desk_message_event`（持久层）**：细粒度记录 `model / tool / notice / retry / error` 执行事件，承载 `step_no`、`llm_data`、`tool_data`、`token_data`。
-- **`Step`（渲染聚合层，不落库）**：由渲染层按 `step_no` 实时聚合（1 步 = 1 次 `model` 请求 + 同 `step_no` 工具事件；`notice/retry` 附着最新步，`error` 为末尾合成步）。
+- **`Step`（渲染聚合层，不落库）**：**1 轮（Turn）包含 1~N 步（Step）**；由渲染层按 `step_no` 实时聚合（1 步 = 1 次真实 `model` 请求 + 同 `step_no` 的 0~M 次工具事件；`notice/retry` 附着最新步不计步，`error` 为末尾合成步）。
 
 **v2.1 性能强化**：进入会话时**仅查询并渲染正文数据**，用户点击展开执行过程时才**异步懒加载事件数据**；同时限制并行渲染会话数量并隔离工具面板渲染，显著降低长会话切换卡顿与内存峰值。
 
 #### （2）核心交互与多模态能力
 - **时间线交错渲染**：思考过程（运行中跑马灯吸底、完成后自动收起）、工具调用（icon + 动作摘要 + 参数/状态/耗时，支持单轮多步展开互斥）、最终正文（GitHub 风格代码高亮、Mermaid、KaTeX）。
-- **会话发送队列（v1.9）**：会话运行中提交新消息自动入队，当前轮结束后无缝触发下一轮，消除等待空转。
-- **多模态与会话文件（v1.9 & v2.1）**：上传文件默认落 `<project>/tmp`（同名不覆盖，移除附件同步回收），以统一 `FileCard` 渲染与下载；**智能多模态适配**：若当前模型带有 `multimodal` 标签，图片直传为 `image` 内容块；否则仅传递工作区文件路径，由模型借助工具按需处理。
+- **会话发送队列（v1.9）**：会话运行中提交新消息自动入队，当前轮正常结束后无缝触发下一轮，消除等待空转。*（实现与取舍：队列按会话隔离、**仅驻留渲染进程内存、不落库，应用重启即清空**，并在本轮报错 / 手动停止 / 删除会话时主动清空，避免异常中断重启后自动误触发后续指令。）*
+- **多模态与会话文件（v1.9 & v2.1）**：上传文件默认落 `<project>/tmp`（同名不覆盖，移除附件同步回收），以统一 `FileCard` 渲染与下载；**智能多模态适配**：`desk_message.attachments_json` 仅存文件元数据、**不存 Base64**；每次发请求或重建历史时按当前模型是否带有 `multimodal` 标签动态决定——支持多模态且为工作区内 ≤ 10MB 真实图片时，实时读盘编码为 `image` 内容块直传（Pi 模型构建时同步声明 `input: ['text', 'image']`），否则回退为工作区相对路径文本（避免纯文本模型 400 报错）；历史窗口裁剪忽略 Base64 字符体积，且摘要 / 记忆 / 错误续写不重复内联图片，兼顾 SQLite 瘦身与同会话中途切换模型兼容。
 - **可感知工作台**：右侧会话导航轨（多轮刻度定位）、会话内关键词搜索、输入框底部会话状态信息条（轮次/步数/耗时/生成速度、Token 用量与缓存命中、上下文占用率与分项估算）。
 
 #### （3）三层对话持久化与断点恢复
-本地桌面端最大的灾难是「长轮次生成一半应用闪退，整轮白干」。Desk 采用三层落库保证**已产生内容尽量不丢**：
-1. **用户提问即时落库**：发送即建轮次（`turnId`）并写库，哪怕模型冷启动即崩溃也不丢提问。
-2. **完成消息快照重写（`checkpoint`）**：Worker 每次完成一条消息（含工具调用/结果）回传快照，主进程按 `turnId` 幂等重写本轮助手/工具行（`replaceTurnMessages`）。
-3. **流式草稿 3s 节流落库**：聚合 `delta / thinking`，每 3 秒将进行中的正文与思考写入草稿（不含未完成工具调用）。
-4. **崩溃自愈**：重启或重发加载历史时，`stripUnpairedToolCalls` 自动剔除「有调用无结果」的悬空工具调用，避免供应商因上下文结构非法直接 400 拒绝。
+本地桌面端最大的灾难是「长轮次生成一半应用闪退，整轮白干」。Desk 采用三层落库（涉及 **`desk_message`、`desk_message_event`、`desk_session`** 三张表）保证**已产生内容尽量不丢**：
+1. **层 1 · 用户提问即时落库（`startTurn`）**：发送即建轮次（`turnId`）——同事务向 `desk_message` 插入 `user` 行与 `assistant` 占位行，并更新 `desk_session`（`metrics_json.turns + 1`、首次更新 `title`、状态置 `running`），哪怕模型冷启动即崩溃也不丢提问。
+2. **层 2 · 完成消息快照重写（`checkpoint` → `replaceTurnMessages`）**：Worker 每次完成一条消息（含工具调用/结果）回传快照，主进程按 `turnId` 幂等 upsert `desk_message_event`（真实 `model` 与 `tool` 事件），更新 `desk_message` 助手行的最终正文/状态/错误/结束时间，并同事务按差值增量更新 `desk_session.metrics_json`（另在 `usage` 事件更新 `context_json`）。
+3. **层 3 · 流式草稿 3s 节流落库（`persistRound`）**：聚合 `delta / thinking`，每 3 秒将进行中的正文写入 **`desk_message` 助手占位行**（保持 `status='running'`）；**草稿不写 `desk_message_event`、不生成步骤、不含未完成工具调用**，避免写入半截工具数据。
+4. **辅助事件与崩溃自愈**：RAG 预检索、`notice / retry` 写入 `desk_message_event`，失败/中断备注同时追加 `desk_message.content` 并补 `error` 事件；重启或重发加载历史时，`stripUnpairedToolCalls` 自动剔除「有调用无结果」的悬空工具调用，避免供应商因上下文结构非法直接 400 拒绝。
 
 #### （4）核心对话全链路时序图
 
@@ -282,35 +287,40 @@ sequenceDiagram
     participant LLM as 模型供应商 API
 
     U->>H: 发送提问 (或队列自动出队)
-    H->>DB: 层1: 即时落库用户消息 (生成 turnId)
+    H->>DB: 层1: 写 desk_message(user+assistant占位) & desk_session(turns+1)
     H-->>U: 推送 turn-start (状态切至 running)
 
     opt Agent 绑定了知识库
         H->>K: 预执行多库 TopK 余弦检索
         K-->>H: 返回命中片段 / 降级提示
-        H->>DB: 写入 toolSource='rag' 执行事件
+        H->>DB: 写入 toolSource='rag' 事件至 desk_message_event
     end
 
     H->>H: 组装提示词/历史/attachments 并计算 runtimeFingerprint
     H->>W: 下发 RunAgentInput
     W->>W: 指纹变更则按权限与开关重建 Agent (MCP/SKILL/内置工具)
 
-    loop Agent 执行循环 (多步工具调用)
-        W->>LLM: 发起流式模型请求
-        LLM-->>W: delta / thinking / toolCall
-        W-->>H: 回传事件流 (3s 节流写草稿 - 层3)
+    loop Agent 执行循环 (每步 1 次短连接 LLM 请求)
+        W->>LLM: Step N 发起 HTTP/SSE 流式请求 (超时 2min)
+        LLM-->>W: 返回 delta / thinking / toolCall 并结束本次流 (HTTP 断开)
+        W-->>H: 流式增量 (3s 节流仅更新 desk_message 草稿 - 层3)
         H-->>U: 实时渲染时间线与状态信息条
-
-        opt 写操作或 bash 写目标越界
-            W->>H: interaction-request (合并越界路径)
-            H-->>U: 内联审批卡片 (状态切至 waiting-confirm)
-            U->>H: 允许一次 / 本会话允许 / 拒绝
-            H->>W: 返回审批结果 (恢复 running)
-        end
-
-        W->>W: 执行内置工具或 MCP 工具
         W-->>H: message_end 触发 checkpoint (层2: 快照幂等重写)
-        H->>DB: replaceTurnMessages + 记录 desk_message_event
+        H->>DB: upsert desk_message_event + 更新 desk_message / metrics_json
+
+        opt 模型返回了 toolCall，进入本地工具执行阶段
+            Note over W,LLM: 本次 LLM 连接已断开，本地工具与 waiting-confirm 挂起期间无网络通信，不触发模型 2min 超时
+            opt 写操作 / bash 写目标越界，或调用 ask_user (仅 ask-user 模式)
+                W->>H: interaction-request (Worker 本地挂起 Promise)
+                H-->>U: 内联审批 / 提问卡片 (状态切至 waiting-confirm)
+                U->>H: 允许一次 / 本会话允许 / 拒绝 / 提交选项
+                H->>W: interaction-response 唤醒 Promise (恢复 running)
+            end
+            W->>W: 执行内置工具或 MCP 工具，生成 toolResult
+            W-->>H: message_end 触发 checkpoint (写入 tool 事件)
+            H->>DB: upsert desk_message_event + 更新 metrics_json
+            Note over W,LLM: 下一循环携带 toolResult，向 LLM 重新发起 Step N+1 全新 HTTP 请求
+        end
     end
 
     H->>DB: 终态结算 (completed / failed / aborted)
@@ -320,22 +330,48 @@ sequenceDiagram
     end
 ```
 
+> **通信机制一句话理解**：大模型采用无状态短连接交互——每次返回 `toolCall` 后当次 HTTP/SSE 流即关闭断开；`waiting-confirm` 期间 Worker 仅在本地挂起 `Promise` 等待用户点击（零网络通信、不消耗模型超时）；用户应答恢复 `running` 后，工具执行完毕再携 `toolResult` 发起下一次全新模型请求。
+
 #### （5）会话 Loop 状态机
 
+按生命周期分为**「① 初始态 → ② 执行中 → ③ 静止结果态 + 多轮回环」**三阶段（保留源码真实枚举名 `waiting-confirm`）：
+
 ```mermaid
-stateDiagram-v2
-    [*] --> idle
-    idle --> running : "用户发送 / 定时任务触发 / Bot 委派"
-    running --> waiting_confirm : "越界审批或 ask_user 入队 (仅 ask-user 模式)"
-    waiting_confirm --> running : "交互结算 (allow / declined / answered)"
-    waiting_confirm --> aborted : "用户终止 / 删除会话 / 退出应用"
-    running --> completed : "模型完成最终输出"
-    running --> failed : "模型/运行时异常 (连续5次异常终止判定)"
-    running --> aborted : "用户手动终止 / 任务超时 / force 抢占"
-    completed --> [*]
-    failed --> [*]
-    aborted --> [*]
+flowchart LR
+    subgraph G1["① 初始态 (只经历一次)"]
+        IDLE["idle (新建未对话)"]
+    end
+
+    subgraph G2["② 执行中 (本轮 Turn 活跃期)"]
+        RUN["running (模型生成 / 执行工具)"]
+        WAIT["waiting-confirm (暂停等审批 / 选项)"]
+        RUN -->|"越界写 / ask_user"| WAIT
+        WAIT -->|"允许 / 拒绝 / 已作答"| RUN
+    end
+
+    subgraph G3["③ 静止结果态 (停下并记住上轮结果)"]
+        OK["completed (上轮正常完成)"]
+        FAIL["failed (上轮失败 / 退出 / 崩溃重启)"]
+        ABORT["aborted (上轮手动停止 / 超时)"]
+    end
+
+    IDLE -->|"发送首条消息"| RUN
+
+    RUN -->|"模型输出完毕"| OK
+    RUN -->|"报错 / 退出 / 崩溃重启"| FAIL
+    RUN -->|"手动停止 / 超时 / force抢占"| ABORT
+
+    WAIT -->|"手动停止"| ABORT
+    WAIT -->|"退出 / 崩溃重启"| FAIL
+
+    OK --> NEXT(["再发下一句 / 队列出队 / 定时或Bot复用"])
+    FAIL --> NEXT
+    ABORT --> NEXT
+    NEXT --> RUN
 ```
+
+- **流转要点**：① `idle` 仅在会话新建未发送首条消息时出现，之后永不再回 `idle`；② **删除会话**直接物理删除 `desk_session` 行，不属于状态流转；③ 定时任务与 Bot 委派会话固定 `autonomous`，永远不会进入 `waiting-confirm`；④ 应用强杀/崩溃后下次启动时，`settleInterruptedSessions()` 会将库中遗留的 `running` 和 `waiting-confirm` 统一结算为 `failed`。
+- **v2.1.1-SNAPSHOT 源码现状注记**（后续详设与改造待修正项）：① Worker 在连续失败 5 次达上限时仅发出 `error` 事件并正常返回 `run-done`，导致主进程将 `desk_session.status` 误落成 `completed`（尽管助手消息本身已正确落为 `error`）；② 用户在 `waiting-confirm` 或 `running` 态点击停止时，主进程可能先短暂写入一次 `completed` 再于 `finally` 覆盖为 `aborted`，存在瞬态状态抖动（可能干扰 `onSessionStatusChange` 订阅方）。
 
 > **就地取舍点**：
 > - **`Step` 不落库、事件按需懒加载**：把易变的 UI 展示分组从持久层解耦，同时避免打开长会话时一次性拉取数百 KB 工具输出造成主线程卡顿。
@@ -369,7 +405,7 @@ Bot 是 Desk 中定位最高的抽象实体——**拥有独立身份、专属�
   - `session_read`：校验绑定项目后读取委派会话的可见正文（截断保留最近 12000 字），用于验收判断。
 - **项目会话统筹与复用（v2.1）**：Bot 委派给绑定项目的 Agent 经 Harness `runTurn` 执行；**单任务在同一项目内复用同一 `triggerType='bot'` 会话**，避免任务步骤一多造成侧栏会话爆炸，且每次触发下一步均完整携带「整体目标 + 历史步骤进展 + 新步骤要求」。
 - **事件驱动 + 巡检兜底监督闭环**：订阅 `onSessionStatusChange` 在委派会话结束、规划完成、步骤通过/重试/重规划后立即推进下一步；同时由默认 **10s（5~600s）** 巡检链兜底（单轮最多并行 5 任务、`inFlight` 去重）。
-- **防死循环熔断**：单步骤尝试上限 **3 次**，任务级重规划/连续失败上限 **20 次**；阻塞仅提示一次且 Bot 委派会话固定 `autonomous`。
+- **防死循环熔断**：单步骤尝试上限 **3 次**，任务级重规划/连续失败上限 **20 次**；Bot 委派会话固定 `autonomous`（主进程前置结算，本身不会弹审批或进入 `waiting-confirm`；监督器对 `waiting-confirm` 的单次阻塞提示仅为防御性兜底）。
 - **交互克制与规范**：固定 Dock 多任务浮卡（多任务标签切换、新任务自动聚焦、可展开步骤时间线、终态缓慢闪烁 5s 后自动收起），不在对话消息流内堆砌任务卡；完成时发送一条汇总正文（与用户消息一致的对话流体验）。**v2.1 将 Bot 从一级主导航下沉为应用中心可选应用**，不打扰纯对话/编码用户。
 
 ```mermaid
@@ -399,7 +435,7 @@ flowchart TD
 ```
 
 > **就地取舍点**：
-> - **定时任务与 Bot 委派都强制 `autonomous`**：无人值守场景一旦弹审批或 `ask_user`，整个后台自动化将永久挂起。
+> - **定时任务与 Bot 委派都强制 `autonomous`**：无人值守场景一旦弹审批或 `ask_user`，整个后台自动化将永久挂起；因此主进程入口直接同步结算，既不弹审批 / `ask_user` 卡片，也不触发 `waiting-confirm` 状态。
 > - **Bot 做「管理者」而非「全能执行者」**：解耦「目标规划验收」与「项目工程执行」，天然复用项目隔离、Agent 专业能力与 Harness 全套沙箱。
 > - **Bot 从一级菜单收进应用中心**：避免把高频实验性/进阶能力强加给所有用户，提升主导航屏效。
 
@@ -442,7 +478,7 @@ flowchart TD
 | **系统缓存目录** | Electron `userData` / `sessionData`：Cache、Code Cache、GPUCache、Cookies、Local Storage | 否 | 是（仅丢登录态） | 否 |
 
 #### （3）SQLite 存储治理与「零迁移」升级兼容
-- **存储优化（v2.1）**：启用增量空间回收（auto_vacuum incremental）、限制 WAL 文件体积；重启或删除会话后数据库超过 **256MB** 自动执行增量回收。
+- **存储优化（v2.1）**：启用增量空间回收（`auto_vacuum = INCREMENTAL` + `PRAGMA incremental_vacuum`）与 WAL 体积上限（`journal_size_limit = 32MB`）；重启或删除会话后若主库文件超过 **256MB**，则自动回收**已删数据释放的空闲页（`freelist`）**并从文件尾截断还给操作系统。**增量回收不删除任何有效业务数据**，相比全量 `VACUUM` 避免了锁库与双倍磁盘占用；有效数据规模由 7 天清理 `llm_data.request` 及附件/知识库原文件外置磁盘协同控制。
 - **零迁移升级兼容策略**：启动时在内存库执行最新 DDL，与磁盘库表/字段对比；若检测到结构不兼容或库损坏：
   1. 关闭连接并自动备份旧库为 `{原文件名}-backup-{yyyyMMdd-HHmmss}`；
   2. 删除旧库及其 `-wal/-shm/-journal`，按最新 DDL 重建并初始化种子；
