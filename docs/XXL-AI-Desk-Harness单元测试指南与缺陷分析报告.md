@@ -1,0 +1,190 @@
+# XXL-AI-Desk Harness Phase 1 单元测试指南与缺陷分析报告
+
+- **分支 / 基线**：`docs/xxl-ai-desk-requirements`（`2.1.1-SNAPSHOT`）
+- **整理日期**：2026-12-23
+- **实施原则**：零侵入生产代码（`xxl-ai-desk/src/` 零改动）+ 精确版本依赖（`vitest@5.1.2`）+ 独立测试根（`xxl-ai-desk/tests/`）+ 已知/新发现缺陷以 `it.fails()` 锁定正确行为
+- **实测结果**：16 个测试文件全部通过 —— **77 passed | 18 expected fail（共 95 用例）**（本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已拆至基于 `master` 的纯净上游 PR 分支 `fix/desk-harness-edit-history`），`type-check:test` 与既有构建链零回归。
+
+> [!NOTE]
+> 本文档为独立分析沉淀，**未修改**现有 `docs/XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md`。下文 `DEFECT-H01` ~ `DEFECT-H11` 经用户复核后，再决定是否合入主待办清单或单开修复分支。
+
+---
+
+## 一、背景、选型与快速命令
+
+### 1.1 测试基础设施结构
+
+```text
+xxl-ai-desk/
+├── vitest.config.ts                # 独立 Vitest 配置（alias 镜像 electron.vite.config.ts，默认 node 环境）
+├── tsconfig.test.json              # 独立测试 TS 配置（与原 tsconfig.node / tsconfig.web 隔离）
+└── tests/
+    ├── setup.ts                    # 全局钩子：静默 Mock electron-log/main + 注册 harness i18n 词条
+    ├── helpers/
+    │   ├── tempDir.ts              # 隔离临时目录夹具（createTempDir + cleanup）
+    │   └── harnessFixtures.ts      # ToolContext / ProviderConfig / 严格类型 HarnessDeps 桩
+    └── modules/
+        ├── common/main/utils/
+        │   └── pathGuard.test.ts
+        └── harness/
+            ├── shared/
+            │   ├── messageStatus.test.ts
+            │   ├── session.test.ts
+            │   └── content/historyAndSerialize.test.ts
+            ├── main/
+            │   ├── content/prompt.test.ts
+            │   ├── model/target.test.ts
+            │   └── session/statusAndInteraction.test.ts
+            └── worker/
+                ├── content/token.test.ts
+                ├── model/buildAndInvoke.test.ts
+                ├── runtime/sandbox.test.ts
+                ├── tool/
+                │   ├── shellPolicy.test.ts
+                │   ├── toolkitAndRegistry.test.ts
+                │   ├── fsTools.test.ts
+                │   └── askUserTool.test.ts
+                ├── skill/skillTool.test.ts
+                └── mcp/namingAndConvert.test.ts
+```
+
+### 1.2 核心设计决策
+
+| 决策项 | 选定方案 | 理由 |
+|---|---|---|
+| 测试框架 | 仅引入精确版 `vitest@5.1.2` | 原生兼容当前 `vite@8.4.4` 与 Node 24；安装时使用 `--ignore-scripts` 避免重触发 Electron / 原生依赖重建 |
+| 目录落位 | 独立 `xxl-ai-desk/tests/` 镜像 `src/modules/` | 不破坏 `.agents/skills/xxl-ai-desk/SKILL.md` 的两级模块目录规范，不侵入原 `tsconfig` |
+| DOM 测试包 | 本阶段暂不引入 `happy-dom` / `@vue/test-utils` | Phase 1 聚焦纯逻辑、`main`、`worker`、工具与沙箱，保持最小依赖面 |
+| 缺陷处理 | 零改生产代码 + `it.fails()` 断言正确行为 | 保证 `npm test` 退出码恒为 `0`，同时在后续修复某缺陷时由 Vitest 自动提醒将其转为普通 `it()` 回归用例 |
+
+### 1.3 常用命令
+
+```powershell
+cd xxl-ai-desk
+npm test                  # 运行全部单测（vitest run）
+npm run test:watch        # 监听模式
+npm run type-check:test   # 仅检查 tests/ 与 vitest.config.ts 的严格类型
+npm run type-check        # 既有 node + web 类型检查
+npm run build             # 完整类型检查 + 三进程构建
+```
+
+---
+
+## 二、XXL-AI-Desk 单元测试编写范式（供后续扩写复用）
+
+### 2.1 三层测试金字塔
+
+1. **L1 · 纯逻辑 / Worker / 工具层（当前 Phase 1 已落地）**
+   - 对象：`shared/*`、`worker/{content,model,runtime,tool,skill,mcp}`、`main/{content,model}`。
+   - 特点：无 DB、无 Electron 窗口；用 `tempDir`、`setInteractionSender`、`configureHarness` 即可毫秒级跑完。
+2. **L2 · 主进程服务 + 真实内存 SQLite（Phase 2 衔接 `chat` / `bot` / `knowledge` / `schedule`）**
+   - 已实测确认：本机 Node `v24.11.1` 可直接加载 `better-sqlite3` 并执行 `auto_vacuum = INCREMENTAL`、`VACUUM`、`journal_mode = WAL` 与 Drizzle DDL。
+   - 建议做法：在 `tests/helpers/sqlite.ts` 提供 `createMemoryDb()`，复用各域 `ddl.ts` 在 `:memory:` 建库。
+3. **L3 · Renderer 状态机与组件（按需引入 DOM 依赖）**
+   - 优先单测纯函数（如 `chat/renderer/utils/turnSteps.ts`、`config/stepView.ts`、`store/messageMapping.ts`），最后再考虑引入 `happy-dom` + `@vue/test-utils`。
+
+### 2.2 依赖隔离与 Mock 边界清单
+
+| 依赖 | 隔离方式 | 落位 / 示例 |
+|---|---|---|
+| `electron-log/main` | 全局静默 Mock（`debug/info/warn/error/log` 为 `vi.fn()`） | `tests/setup.ts` |
+| `harness.*` i18n 词条 | 直接导入 `@modules/harness/worker/i18n` 注册词典 | `tests/setup.ts` |
+| `HarnessDeps` 数据/存储/事件端口 | `createFakeHarnessDeps()` + `configureHarness(deps)` | `tests/helpers/harnessFixtures.ts` |
+| `os.tmpdir()`（避免临时测试路径被沙箱误判为系统临时目录） | `vi.hoisted` + `vi.mock('os', async (importOriginal) => ...)` 将 `tmpdir()` 指向隔离的 `fakeSysTmp` | `sandbox.test.ts` |
+| `@modules/plugin/mcp/worker` 外部连接 | `vi.hoisted` + `vi.mock('@modules/plugin/mcp/worker', ...)` 桩化 `getMcpConnection / callMcpTool / loadPiMcp` | `namingAndConvert.test.ts` |
+| `node:fs` 临时工作区 | `createTempDir()` 创建、`afterEach` 中 `cleanup()` | `tests/helpers/tempDir.ts` |
+
+### 2.3 全局单例状态清理规范
+
+`harness` 内多处模块维护进程级单例 `Map / Set`，编写测试时必须在 `beforeEach / afterEach` 中成对清理，防止串扰：
+
+- `sandbox.ts`：`clearSessionPermissions(sessionId)`（推荐每个用例自增 `sessionId`）
+- `hitl.ts`：`cancelAllInteractions()` + `setInteractionSender(null)`
+- `interaction.ts`：`setInteractionAutoResolver(null)` + `clearInteractions()`
+- `status.ts`：测试注册监听器后显式调用返回的 `off()`
+
+### 2.4 用 `it.fails()` 锁定缺陷与修复升级流程
+
+```ts
+/*
+ * DEFECT-Hxx：src/modules/xxx.ts#L行号
+ * 实际缺陷：简述根因与当前错误行为。
+ */
+it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
+  expect(actualResult).toBe(expectedCorrectBehavior)
+})
+```
+
+> [!TIP]
+> 确保 `it.fails()` 失败原因**严格是目标业务断言失败**（而非 import / setup / 参数拼错）。当后续修复该缺陷后，Vitest 会自动报 `Error: Expect test to fail`，此时将 `it.fails` 改为 `it` 即可无缝升级为永久回归测试。
+
+---
+
+## 三、`harness` Phase 1 架构导读与测试矩阵
+
+| 测试文件 | 对应源码 | 核心设计意图与不变量 | 通过 | 预期失败 |
+|---|---|---|---:|---:|
+| `tests/modules/common/main/utils/pathGuard.test.ts` | `common/main/utils/pathGuard.ts` | `canonicalize` 解析符号链接与未创建祖先；`isWithinRoot` 防兄弟前缀与 `..` 穿越 | 5 | 2 |
+| `tests/modules/harness/shared/messageStatus.test.ts` | `harness/shared/messageStatus.ts` | 状态优先级 `aborted > error/errorMessage > length > 可见片段 > error`；纯 thinking 不算成功 | 4 | 0 |
+| `tests/modules/harness/shared/session.test.ts` | `harness/shared/session.ts` | 枚举边界归一；`schedule / bot` 强制 `autonomous` | 5 | 0 |
+| `tests/modules/harness/shared/content/historyAndSerialize.test.ts` | `shared/content/history.ts` + `main/content/serialize.ts` | 剥离 `thinking`、`requestTrace`、悬空 `toolCall` 与裁剪后孤立 `toolResult`；窗口 50 条 / 120k 字符（忽略图片 base64） | 9 | 3 |
+| `tests/modules/harness/main/content/prompt.test.ts` | `harness/main/content/prompt.ts` | 9 段固定顺序渲染；无工具省略权限/工具约束/文件交付/交互段落 | 4 | 0 |
+| `tests/modules/harness/main/model/target.test.ts` | `harness/main/model/target.ts` | 严格模式禁静默回退；宽松模式按会话 → 默认 → 首个 `chat` 回退 | 5 | 0 |
+| `tests/modules/harness/main/session/statusAndInteraction.test.ts` | `main/session/status.ts` + `main/runtime/{interaction,interactionPolicy}.ts` + `worker/runtime/hitl.ts` | 状态写库与订阅统一出口；无人值守主进程结算；双端 `requestId` 配对防悬挂 | 10 | 1 |
+| `tests/modules/harness/worker/content/token.test.ts` | `harness/worker/content/token.ts` | CJK 1 token/字、非 CJK 4 字符/token；`messageTokens` 钳位 ≥ 0 | 2 | 0 |
+| `tests/modules/harness/worker/model/buildAndInvoke.test.ts` | `harness/worker/model/{build,invoke}.ts` | 跨应用唯一 Pi 模型适配：`normalizeBaseUrl`、`USER_AGENT`、`{session}`、标签映射、本地免 Key | 5 | 1 |
+| `tests/modules/harness/worker/runtime/sandbox.test.ts` | `harness/worker/runtime/sandbox.ts` | 全局读；`read-only` 优先于信任域；敏感路径硬拦截；多目标合并去重一次审批 | 6 | 2 |
+| `tests/modules/harness/worker/tool/shellPolicy.test.ts` | `harness/worker/tool/shellPolicy.ts` | 危险命令规则拦截；仅识别写入用途静态路径（忽略读取/heredoc/URL/变量） | 3 | 5 |
+| `tests/modules/harness/worker/tool/toolkitAndRegistry.test.ts` | `harness/worker/tool/{toolkit,registry,assemble}.ts` | 注册表统一开关/权限过滤、`raceAbort` 终止竞速与 `clipToolResult` 截断 | 4 | 0 |
+| `tests/modules/harness/worker/tool/fsTools.test.ts` | `harness/worker/tool/{fsRead,fsWrite}.ts` | 行号切片读取、图片 base64 内联、自动建父目录、精确字面量文本编辑 | 4 | 3 |
+| `tests/modules/harness/worker/tool/askUserTool.test.ts` | `harness/worker/tool/interaction.ts` | 1~10 题、2~20 去重选项、`1/N` 推进、`declined` 停止、`autonomous` 续推 | 3 | 1 |
+| `tests/modules/harness/worker/skill/skillTool.test.ts` | `harness/worker/skill/tool.ts` | 无技能不装配；`name/id` 忽略大小写匹配；防目录穿越/软链/二进制读取 | 3 | 0 |
+| `tests/modules/harness/worker/mcp/namingAndConvert.test.ts` | `harness/worker/mcp/{naming,convert}.ts` | `mcp_{server}_{tool}` ≤64 字符防冲突；单服务故障隔离；图片 details 压缩 | 5 | 0 |
+| **合计** | **16 个测试套件** | **共 95 个用例** | **77** | **18** |
+
+---
+
+## 四、实证发现的缺陷台账（`DEFECT-H01` ~ `DEFECT-H11`，共 18 个锁定用例）
+
+> [!WARNING]
+> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR 分支 `fix/desk-harness-edit-history`；其余 13 项待评审排期修复。
+
+| 编号 | 严重度 | 源码位置 | 缺陷摘要与最小复现 | 状态 / 建议修复方向 |
+|---|---|---|---|---|
+| `DEFECT-H01a` | **P1** | `harness/worker/tool/shellPolicy.ts#L275` | `looksLikePath` 的 `/\\[nrt]/` 正则将合法 Windows 路径 `C:\temp\evil.txt`（含 `\t`）误判为转义代码片段过滤，导致越界写入漏检 | 待修复：先识别 Windows 盘符绝对路径（`/^[A-Za-z]:\\/`）或仅在含多字符转义语境下过滤 |
+| `DEFECT-H01b` | **P1** | `harness/worker/tool/shellPolicy.ts#L311` | `absoluteToken` 仅检查 `value.includes('/')`，漏检 Windows 反斜杠相对越界 `echo hi > ..\outside.txt` | 待修复：改为 `value.includes('/') \|\| value.includes('\\')` |
+| `DEFECT-H01c` | **P1** | `harness/worker/tool/shellPolicy.ts#L36-L52` | `WRITE_OPERAND_COMMANDS` 仅有 Unix 命令，缺失 `del / erase / rd / rmdir` 等 Windows 原生写命令，导致 `del C:\other\important.txt` 漏检 | 待修复：补充 Windows 常见删除/写入命令别名 |
+| `DEFECT-H02` | **P2** | `harness/worker/tool/shellPolicy.ts#L119-L130` | `detectDangerousCommand` 对整串命令直接跑正则，未剥离引号内容，导致 `git commit -m "fix reboot crash"` 被误拦为关机命令 | 待修复：匹配前剥离引号内纯文本或区分命令位置与普通参数字符串 |
+| `DEFECT-H03` | **P1** | `harness/worker/tool/shellPolicy.ts#L242-L249, L373` | `tokenize` 把 `>>` 拆成两个 `>`，解析 `cp ./a.txt <outside> >> ./log.txt` 时 `./log.txt` 混入 `operands` 末尾，覆盖掉真实越界目标 `<outside>` 导致漏检 | 待修复：分词阶段识别 `>>` / `2>` / `2>&1` 为完整重定向 token |
+| `DEFECT-H04a` | **P2** | `common/main/utils/pathGuard.ts#L36` | `rootPath` 为卷根目录（`E:\` 或 `/`）时，`rootPath + sep` 拼出双斜杠（`E:\\` / `//`），`isWithinRoot(root, join(root, 'foo'))` 恒为 `false` | 待修复：使用 `rootPath.endsWith(sep) ? rootPath : rootPath + sep` |
+| `DEFECT-H04b` | **P2** | `common/main/utils/pathGuard.ts#L36` | Windows NTFS 大小写不敏感，但未创建目录的大小写变体（`NoSuchDir` vs `nosuchdir\a.txt`）因区分大小写比较误判为越界 | 待修复：Windows 平台对比前统一 `.toLowerCase()` |
+| `DEFECT-H05a` | **P3** | `harness/worker/runtime/sandbox.ts#L166, L184` | `guardPaths` 传入 `[insideFile, outsideFile]` 时，首次审批通过返回 `pending[0]`（`outsideFile`），`sessionTrusted` 命中时返回 `targets[0]`（`insideFile`），语义不一致 | 待修复：统一返回 `targets[0]`（或显式返回被审批列表字段） |
+| `DEFECT-H05b` | **P1** | `harness/worker/runtime/sandbox.ts#L73-L75` | `tempRoots()` 无条件包含 `'/tmp'`，Windows 上 `resolve('/tmp')` 解析为当前盘根目录（如 `E:\tmp`），导致 `workspace-write` 免审放行盘根 `\tmp` 写入 | 待修复：仅在非 Windows 平台追加 `'/tmp'` |
+| `DEFECT-H06a` | **P1** | `harness/shared/content/history.ts` | `historyEntriesOf` 在遇到损坏 JSON 或 `system` 行时返回 `{ message: null, source }`，原 `trimHistory` 在过滤 `null` 前就把 `null` 传给 `stripThinking`，抛 `TypeError` | 本分支 `it.fails()` 锁定；**修复已拆至基于 `master` 的 PR 分支 `fix/desk-harness-edit-history`**（入口先过滤 `entry.message !== null`） |
+| `DEFECT-H06b` | **P2** | `harness/shared/content/history.ts` | 条数/字符裁剪切断前置 `assistant(toolCall)` 后，残留孤立 `toolResult` 送给模型 | 本分支 `it.fails()` 锁定；**修复已拆至基于 `master` 的 PR 分支 `fix/desk-harness-edit-history`**（新增 `stripOrphanedToolResults` 在裁剪后清理孤立 `toolResult`） |
+| `DEFECT-H07` | **P2** | `harness/main/runtime/interaction.ts#L114-L120` | `cancelInteractionsOf(sessionId)` 在会话中止/删除清理挂起交互时调用 `releasePrompt`，`pendingCount` 归零时会误调用 `setSessionStatus(sessionId, 'running')`，导致状态短暂回闪 | 待修复：区分「正常应答出队（恢复 `running`）」与「取消/终止出队（不改写为 `running`）」 |
+| `DEFECT-H08a` | **P1** | `harness/worker/tool/fsWrite.ts` | `edit` 在 `replace_all=false` 时调用 `content.replace(old_string, new_string)`，`new_string` 含 `$$` / `$&` 等特殊替换模式时会损坏写入内容 | 本分支 `it.fails()` 锁定；**修复已拆至基于 `master` 的 PR 分支 `fix/desk-harness-edit-history`**（改为 `content.replace(old_string, () => new_string)`） |
+| `DEFECT-H08b` | **P2** | `harness/worker/tool/fsWrite.ts` | `edit` 未拦截空 `old_string: ''`，`content.includes('')` 恒为真，`replace_all=true` 时会在每个字符之间插入 `new_string` | 本分支 `it.fails()` 锁定；**修复已拆至基于 `master` 的 PR 分支 `fix/desk-harness-edit-history`**（新增早返回拦截及中英文 `runtime.tool.editEmptyOldString` 文案） |
+| `DEFECT-H09` | **P2** | `harness/worker/model/build.ts#L70` | Node 中 `new URL('http://[::1]:11434').hostname` 返回 `"[::1]"`，而 `isLocalBaseUrl` 比对的是 `"::1"`，导致 IPv6 本地服务未自动补 `'not-required'` | 待修复：改为比对 `'[::1]'` 或先剥离首尾方括号 |
+| `DEFECT-H10` | **P3** | `harness/worker/tool/fsRead.ts#L89-L98` | 非空 3 行文件传入 `offset: 100` 时，`slice` 为空导致误报「文件为空」，且返回矛盾元数据 `startLine: 100, endLine: 3` | 待修复：当 `lines.length > 0 && start >= lines.length` 时返回明确越界提示并修正元数据 |
+| `DEFECT-H11` | **P3** | `harness/worker/tool/interaction.ts#L232-L238` | 2 题 `ask_user` 中第 1 题被拒绝（`declined`）时，`parts.push(...)` 在 `break` 之前执行，导致 `details.answered` 返回 `1` 而非 `0` | 待修复：独立计数实际 `answered / autonomous` 题数后再写入 `details.answered` |
+
+---
+
+## 五、Phase 2 扩展路线图
+
+1. **`harness` 异步编排与状态机层（高价值）**
+   - `worker/loop/index.ts`：用 Fake Pi Agent 流 + Fake Timers 测连续失败 5 次重试、`length` 截断清零、用户中止、首轮多模态/知识库不重复注入（关联已知 `TODO-02`）。
+   - `main/loop/turn.ts`：用 `createFakeHarnessDeps()` 测 `retrieveTurnKnowledge` 预检索、`rag` 事件写入、草稿 3s 节流落库、`finally` 写 `aborted` 终态。
+   - `main/session/summary.ts` & `main/memory/trigger.ts`：测超短会话/退场噪音/游标推进边界（关联已知 `TODO-07`、`TODO-11`）。
+   - `main/runtime/host.ts`：模拟 `utilityProcess` 异常退出，验证运行中轮次是否统一结算为 `interrupted`。
+2. **`chat` 模块（跑通 L2 内存 SQLite 夹具）**
+   - 搭建 `tests/helpers/sqlite.ts`，覆盖 `sessionService / eventService / metricsService` 与渲染层纯函数 `turnSteps / stepView / messageMapping`。
+3. **`appCenter/apps/bot`、`plugin/knowledge`、`schedule`**
+   - 分别覆盖任务状态机与巡检并发去重、文档分片/余弦相似度/磁盘 DB 一致性（关联 `TODO-08`）、Cron 槽位幂等与无人值守触发。
+
+---
+
+## 附：已知工具链提示
+
+- 运行 `vitest` 时出现一条非阻塞提示：`vitest.config.ts` 在 CommonJS `package.json` 下使用 ESM `import` 语法（Vite 未来大版本计划默认启用 native config loader），不影响当前测试运行与 `electron-vite` 构建，后续可按需改名为 `vitest.config.mts`。

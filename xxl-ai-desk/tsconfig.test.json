@@ -1,0 +1,25 @@
+{
+  /* 单元测试专属 TS 类型检查配置：与原 tsconfig.node / tsconfig.web 隔离 */
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "paths": {
+      "@main/*": ["./src/main/*"],
+      "@preload/*": ["./src/preload/*"],
+      "@modules/*": ["./src/modules/*"]
+    }
+  },
+  "include": [
+    "tests/**/*",
+    "vitest.config.ts"
+  ]
+}
