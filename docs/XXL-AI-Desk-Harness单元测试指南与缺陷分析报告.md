@@ -3,7 +3,7 @@
 - **分支 / 基线**：`docs/xxl-ai-desk-requirements`（`2.1.1-SNAPSHOT`）
 - **整理日期**：2026-12-23
 - **实施原则**：零侵入生产代码（`xxl-ai-desk/src/` 零改动）+ 精确版本依赖（`vitest@5.1.2`）+ 独立测试根（`xxl-ai-desk/tests/`）+ 已知/新发现缺陷以 `it.fails()` 锁定正确行为
-- **实测结果**：16 个测试文件全部通过 —— **77 passed | 18 expected fail（共 95 用例）**（本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已拆至基于 `master` 的纯净上游 PR 分支 `fix/desk-harness-edit-history`），`type-check:test` 与既有构建链零回归。
+- **实测结果**：**23 个测试文件全部通过 —— 106 passed | 27 expected fail（共 133 用例，耗时 3.73s）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 对应修复已通过 PR `#18` 拆至基于 `master` 的 `fix/desk-harness-turn-history`），`type-check:test` 与既有构建链零回归。
 
 > [!NOTE]
 > 本文档为独立分析沉淀，**未修改**现有 `docs/XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md`。下文 `DEFECT-H01` ~ `DEFECT-H11` 经用户复核后，再决定是否合入主待办清单或单开修复分支。
@@ -140,14 +140,28 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `tests/modules/harness/worker/tool/askUserTool.test.ts` | `harness/worker/tool/interaction.ts` | 1~10 题、2~20 去重选项、`1/N` 推进、`declined` 停止、`autonomous` 续推 | 3 | 1 |
 | `tests/modules/harness/worker/skill/skillTool.test.ts` | `harness/worker/skill/tool.ts` | 无技能不装配；`name/id` 忽略大小写匹配；防目录穿越/软链/二进制读取 | 3 | 0 |
 | `tests/modules/harness/worker/mcp/namingAndConvert.test.ts` | `harness/worker/mcp/{naming,convert}.ts` | `mcp_{server}_{tool}` ≤64 字符防冲突；单服务故障隔离；图片 details 压缩 | 5 | 0 |
-| **合计** | **16 个测试套件** | **共 95 个用例** | **77** | **18** |
+| **Phase 1 小计** | **16 个测试套件** | **共 95 个用例** | **77** | **18** |
+
+### 3.2 Phase 2 测试矩阵（异步编排与状态机层）
+
+| 测试文件 | 对应源码 | 核心设计意图与不变量 | 通过 | 预期失败 |
+|---|---|---|---:|---:|
+| `tests/modules/harness/worker/session/runtime.test.ts` | `harness/worker/session/runtime.ts` | 指纹复用/重建；`activeAgents` 与缓存解耦；`abortedSessions` 覆盖冷启动竞态 | 4 | 1 |
+| `tests/modules/harness/worker/loop/loopAndMessage.test.ts` | `harness/worker/loop/{index,message}.ts` | 5 次连续重试；`length` 清零计数续写；终止标记优先级；图片仅随首轮发送 | 7 | 2 |
+| `tests/modules/harness/worker/session/summaryAndMemoryWorker.test.ts` | `worker/session/summary.ts` + `worker/memory/generate.ts` | 6 维摘要与 4 维记忆提示词；低温度 `0.2`；严格截断 2000 字符 | 2 | 0 |
+| `tests/modules/harness/worker/mcp/runtimeAndMainBridge.test.ts` | `worker/mcp/runtime.ts` + `main/{skill,mcp}/index.ts` | 2000ms 装配预算不阻塞首字（`late` Promise）；技能过滤保序；MCP 桥接超时与语言 | 4 | 0 |
+| `tests/modules/harness/main/runtime/host.test.ts` | `harness/main/runtime/host.ts` | 懒启动/重拉；单轮互斥与延后 `evict`；异常退出结算；`disposeRuntime` 优雅关闭 | 4 | 2 |
+| `tests/modules/harness/main/session/summaryAndMemoryMain.test.ts` | `main/session/summary.ts` + `main/memory/trigger.ts` | 压缩三阈值与并发去重；5 分钟保鲜期与多会话转录过滤；失败保留旧值 | 3 | 1 |
+| `tests/modules/harness/main/loop/turn.test.ts` | `harness/main/loop/turn.ts` | RAG 预检索附着 `stepNo=1`；3s 草稿落库；多模态附件与指纹；丢弃清理 | 5 | 3 |
+| **Phase 2 小计** | **7 个测试套件** | **共 38 个用例** | **29** | **9** |
+| **总计（Phase 1 + 2）** | **23 个测试套件** | **共 133 个用例** | **106** | **27** |
 
 ---
 
-## 四、实证发现的缺陷台账（`DEFECT-H01` ~ `DEFECT-H11`，共 18 个锁定用例）
+## 四、实证发现的缺陷台账（`DEFECT-H01` ~ `DEFECT-H18`，共 27 个锁定用例）
 
 > [!WARNING]
-> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR 分支 `fix/desk-harness-edit-history`；其余 13 项待评审排期修复。
+> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）；其余 20 项待评审排期修复。
 
 | 编号 | 严重度 | 源码位置 | 缺陷摘要与最小复现 | 状态 / 建议修复方向 |
 |---|---|---|---|---|
@@ -168,20 +182,30 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `DEFECT-H09` | **P2** | `harness/worker/model/build.ts#L70` | Node 中 `new URL('http://[::1]:11434').hostname` 返回 `"[::1]"`，而 `isLocalBaseUrl` 比对的是 `"::1"`，导致 IPv6 本地服务未自动补 `'not-required'` | 待修复：改为比对 `'[::1]'` 或先剥离首尾方括号 |
 | `DEFECT-H10` | **P3** | `harness/worker/tool/fsRead.ts#L89-L98` | 非空 3 行文件传入 `offset: 100` 时，`slice` 为空导致误报「文件为空」，且返回矛盾元数据 `startLine: 100, endLine: 3` | 待修复：当 `lines.length > 0 && start >= lines.length` 时返回明确越界提示并修正元数据 |
 | `DEFECT-H11` | **P3** | `harness/worker/tool/interaction.ts#L232-L238` | 2 题 `ask_user` 中第 1 题被拒绝（`declined`）时，`parts.push(...)` 在 `break` 之前执行，导致 `details.answered` 返回 `1` 而非 `0` | 待修复：独立计数实际 `answered / autonomous` 题数后再写入 `details.answered` |
+| `DEFECT-H12` | **P1** | `harness/worker/session/runtime.ts#L25-L37` | `acquireAgent` 把 `create()` 返回的 Promise 直接缓存且未挂失败清理；首次构建 reject 后，相同 `sessionId + fingerprint` 永久命中失败 Promise | 待修复：在 `runtime.catch(() => { if (runtimes.get(sessionId)?.runtime === runtime) runtimes.delete(sessionId) })` 自动驱逐 |
+| `DEFECT-H13a` | **P1** | `harness/worker/loop/index.ts#L387-L389` | 首轮带 `knowledgeContext` 提问已入上下文（文本为 `${knowledgeContext}\n\n${text}`）后抛错，`hasUserText(agent, text)` 严格比对原 `text` 返回 `false`，导致重试复位 `first=true` 重复注入 RAG 与图片 | 待修复：按首轮实际已发送文本或布尔标记判断用户提问是否已入上下文 |
+| `DEFECT-H13b` | **P1** | `harness/worker/loop/index.ts#L326-L333` | `lastAssistant(agent)` 从末尾扫描未限定 `>= start`；若上下文已有上一轮 `assistant(stop)` 且本轮 `prompt` 静默返回未产新消息，会误判为本轮 `done` | 待修复：`lastAssistant` 增加 `start` 下界或直接读取 `slice(start)` 范围 |
+| `DEFECT-H14` | **P0** | `harness/main/loop/turn.ts#L486-L488` | 使用 `Math.max(summary.lastMessageId, turnId)` 作为 `afterId` 传给 `listHistoryMessagesAfter`（底层 SQL 为 `WHERE id > afterId`）；因 `turnId` 是本轮刚插入的新用户消息 ID，大于此前所有消息，**导致多轮会话全部历史上下文被清空** | 本分支 `it.fails()` 锁定；**修复已拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）** |
+| `DEFECT-H15` | **P1** | `harness/main/loop/turn.ts#L370, L381` | `fail()` 先调用一次 `describeError`，随后 `emitEvent({ type: 'error', message: tip })` 在 `contextReady=true` 时再次调用 `describeError`，导致渲染层收到的错误文案双层嵌套重复 | 本分支 `it.fails()` 锁定；**修复已拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）** |
+| `DEFECT-H16` | **P1** | `harness/main/loop/turn.ts#L567-L576` | 运行中调用 `abortTurn(sessionId)` 后若 worker 返回 `{ ok: true, messages }`，`runTurn` 在 `finally` 改为 `aborted` 之前仍会先写 `completed` 并触发 `maybeCompressSession` / `maybeGenerateMemory` | 本分支 `it.fails()` 锁定；**修复已拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）** |
+| `DEFECT-H17a` | **P2** | `harness/main/runtime/host.ts#L115, L216` | `runTurnRuntime` 的 busy 提示与非退出态进程异常退出提示硬编码中文，未走 `t('runtime.sessionBusy')` / `t('runtime.error.runtimeProcessExited')` | 待修复：统一改为 `t(...)` 取词 |
+| `DEFECT-H17b` | **P2** | `harness/main/runtime/host.ts#L137-L145` | `browser-action` 未校验 `sessionActiveResolver` 且缺少 `.catch()`；已删会话仍驱动渲染层动作，且 `requestBrowserAction` reject 会引发 Unhandled Rejection 与 worker 工具悬挂 | 待修复：先校验 `sessionActiveResolver`，并给 `.then(...)` 补 `.catch()` 回传 `{ ok: false, error }` |
+| `DEFECT-H18` | **P2** | `harness/main/memory/trigger.ts#L183` | `maybeGenerateMemory` 异步等待模型返回后未复核 `data.getProject(project.id)`；生成期间若项目被删除仍会写入孤儿记忆 | 待修复：落库前复核项目仍存在 |
 
 ---
 
-## 五、Phase 2 扩展路线图
+## 五、Phase 3 扩展路线图
 
-1. **`harness` 异步编排与状态机层（高价值）**
-   - `worker/loop/index.ts`：用 Fake Pi Agent 流 + Fake Timers 测连续失败 5 次重试、`length` 截断清零、用户中止、首轮多模态/知识库不重复注入（关联已知 `TODO-02`）。
-   - `main/loop/turn.ts`：用 `createFakeHarnessDeps()` 测 `retrieveTurnKnowledge` 预检索、`rag` 事件写入、草稿 3s 节流落库、`finally` 写 `aborted` 终态。
-   - `main/session/summary.ts` & `main/memory/trigger.ts`：测超短会话/退场噪音/游标推进边界（关联已知 `TODO-07`、`TODO-11`）。
-   - `main/runtime/host.ts`：模拟 `utilityProcess` 异常退出，验证运行中轮次是否统一结算为 `interrupted`。
-2. **`chat` 模块（跑通 L2 内存 SQLite 夹具）**
-   - 搭建 `tests/helpers/sqlite.ts`，覆盖 `sessionService / eventService / metricsService` 与渲染层纯函数 `turnSteps / stepView / messageMapping`。
-3. **`appCenter/apps/bot`、`plugin/knowledge`、`schedule`**
-   - 分别覆盖任务状态机与巡检并发去重、文档分片/余弦相似度/磁盘 DB 一致性（关联 `TODO-08`）、Cron 槽位幂等与无人值守触发。
+> `harness` 全 9 组件（Phase 1 + Phase 2，23 个测试套件 / 133 用例）已打透，下一步推进到真实内存 SQLite/Drizzle 夹具与业务域：
+
+1. **`chat` 模块（跑通 L2 内存 SQLite 夹具）**
+   - 搭建 `tests/helpers/sqlite.ts`（基于 Node 24 原生加载的 `better-sqlite3` `:memory:` + 各模块 `ddl.ts`）。
+   - 覆盖 `sessionService`（重点回归 `DEFECT-H14` 涉及的 `listHistoryMessagesAfter` 语义）、`eventService`（`llm_data.request` 开发者模式清理）、`metricsService`（投影与水位重建）。
+   - 覆盖渲染层纯函数 `turnSteps.ts`、`stepView.ts`、`messageMapping.ts`。
+2. **`appCenter/apps/bot`、`plugin/knowledge`、`schedule`**
+   - Bot：任务状态机、巡检并发去重、项目会话复用、`session_read` 截断与历史隔离。
+   - 知识库：分片重叠边界、余弦相似度排序与降级、文档 DB 与磁盘一致性（关联 `TODO-08`）。
+   - 调度：Croner 表达式归一化、`(task_id, slot_at)` 幂等、阻塞策略与无人值守触发。
 
 ---
 
