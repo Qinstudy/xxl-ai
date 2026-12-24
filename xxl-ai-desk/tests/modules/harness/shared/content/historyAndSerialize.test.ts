@@ -4,9 +4,9 @@
  *     1. 历史回放剔除 thinking、requestTrace 与悬空 toolCall（防止供应商协议报错）；
  *     2. 无摘要时最多保留 50 条与 120_000 字符（忽略图片 base64 体积），并对齐真实用户轮次；
  *     3. 有摘要时（keepAll=true）保留摘要后的全部增量；
- *   - 已锁定缺陷（本分支零侵入 src/，修复已拆至基于 master 的 PR 分支 fix/desk-harness-edit-history）：
- *     - DEFECT-H06a：buildHistory 遇到损坏 JSON / system 行时，null 传入 stripThinking 抛 TypeError；
- *     - DEFECT-H06b：条数或字符裁剪切断前置 assistant(toolCall) 后残留孤立 toolResult。
+ *   - 已在 practice/desk-study 分支修复转绿（上游 PR 分支 fix/desk-harness-edit-history）：
+ *     - DEFECT-H06a：trimHistory 入口先过滤 null 并收窄类型，避免损坏 JSON / system 行抛 TypeError；
+ *     - DEFECT-H06b：裁剪后统一清理因前置 assistant(toolCall) 被截断而失去配对的孤立 toolResult。
  * @author xxl-ai-desk 2026-12-23
  */
 
@@ -266,12 +266,11 @@ describe('harness/shared/content/history', () => {
   })
 
   /*
-   * DEFECT-H06a：src/modules/harness/shared/content/history.ts#L122-L127
-   * 实际缺陷：historyEntriesOf 在损坏 JSON / system / 非数组 content 行时返回 { message: null, source }，
-   * 但 trimHistory 在 filter(null) 之前就把 null 传给了 stripThinking，访问 message.role 直接抛 TypeError。
-   * （修复已拆分至基于 master 的 PR 分支 fix/desk-harness-edit-history）
+   * DEFECT-H06a（已在 practice/desk-study 修复转绿）：src/modules/harness/shared/content/history.ts
+   * 原缺陷：historyEntriesOf 在损坏 JSON / system / 非数组 content 行时返回 { message: null, source }，
+   * trimHistory 曾在 filter(null) 之前就把 null 传给了 stripThinking，访问 message.role 直接抛 TypeError。
    */
-  it.fails('buildHistory 遇到损坏 JSON 行、system 行或非法 content 行时应安全跳过（DEFECT-H06a）', () => {
+  it('buildHistory 遇到损坏 JSON 行、system 行或非法 content 行时应安全跳过（DEFECT-H06a）', () => {
     const rows: HistoryMessage[] = [
       historyRow(1, JSON.stringify({ role: 'user', content: [{ type: 'text', text: 'first' }] }), 'user'),
       historyRow(2, '{invalid json'),
@@ -287,11 +286,10 @@ describe('harness/shared/content/history', () => {
   })
 
   /*
-   * DEFECT-H06b：src/modules/harness/shared/content/history.ts#L130-L134
-   * 实际缺陷：超 50 条单轮工具调用裁剪后首条消息可能成为孤立 toolResult。
-   * （修复已拆分至基于 master 的 PR 分支 fix/desk-harness-edit-history）
+   * DEFECT-H06b（已在 practice/desk-study 修复转绿）：src/modules/harness/shared/content/history.ts
+   * 原缺陷：超 50 条单轮工具调用裁剪后首条消息可能成为孤立 toolResult。
    */
-  it.fails('超长单轮工具调用裁剪后应清除孤立 toolResult 并保留后续配对（DEFECT-H06b）', () => {
+  it('超长单轮工具调用裁剪后应清除孤立 toolResult 并保留后续配对（DEFECT-H06b）', () => {
     const entries: HistoryEntry[] = [userEntry('start')]
     for (let i = 0; i < 30; i += 1) {
       const id = `tc-${i}`
@@ -318,7 +316,7 @@ describe('harness/shared/content/history', () => {
     expect(trimmed.some((item) => item.toolCallId === 'tc-5')).toBe(false)
   })
 
-  it.fails('字符超限裁剪丢弃前置 assistant(toolCall) 时应同步清理其孤立 toolResult（DEFECT-H06b）', () => {
+  it('字符超限裁剪丢弃前置 assistant(toolCall) 时应同步清理其孤立 toolResult（DEFECT-H06b）', () => {
     const entries: HistoryEntry[] = [
       userEntry('start'),
       {
