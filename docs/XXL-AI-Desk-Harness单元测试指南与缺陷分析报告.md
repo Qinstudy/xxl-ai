@@ -3,7 +3,7 @@
 - **分支 / 基线**：`docs/xxl-ai-desk-requirements`（`2.1.1-SNAPSHOT`）
 - **整理日期**：2026-12-24
 - **实施原则**：零侵入生产代码（`xxl-ai-desk/src/` 零改动）+ 精确版本依赖（`vitest@5.1.2`）+ 独立测试根（`xxl-ai-desk/tests/`）+ 已知/新发现缺陷以 `it.fails()` 锁定正确行为
-- **实测结果**：**36 个测试文件全部通过 —— 158 passed | 41 expected fail（共 199 用例，耗时 1.90s）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 对应修复已通过 PR `#18` 拆至基于 `master` 的 `fix/desk-harness-turn-history`；`DEFECT-B01` 已提交上游 Issue `#19` 并通过 PR `#20` 拆至基于 `master` 的 `fix/desk-bot-apply-replan`），`type-check:test` 与既有构建链零回归。
+- **实测结果**：**45 个测试文件全部通过 —— 185 passed | 51 expected fail（共 236 用例，耗时 4.02s）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；Phase 5：`27 passed | 10 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，基于 `master` 的 `fix/desk-harness-turn-history`）；`DEFECT-B01` 已提交上游 Issue `#19` 并通过 PR `#20` 拆至基于 `master` 的 `fix/desk-bot-apply-replan`），`type-check:test` 与既有构建链零回归。
 
 > [!NOTE]
 > 本文档为独立分析沉淀，**未修改**现有 `docs/XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md`。下文 `DEFECT-H01` ~ `DEFECT-H11` 经用户复核后，再决定是否合入主待办清单或单开修复分支。
@@ -69,14 +69,25 @@ xxl-ai-desk/
         ├── schedule/
         │   ├── shared/ruleAndValidate.test.ts
         │   └── main/scheduleRuntime.test.ts
-        ├── plugin/knowledge/main/
-        │   ├── chunkAndEmbedding.test.ts
-        │   └── knowledgeServices.test.ts
-        └── appCenter/apps/bot/
-            ├── shared/contractsAndPrompt.test.ts
-            └── main/
-                ├── botServicesAndTasks.test.ts
-                └── botTurnAndSupervisor.test.ts
+        ├── plugin/
+        │   ├── agent/main/agentService.test.ts
+        │   ├── project/main/projectAndMemory.test.ts
+        │   ├── mcp/main/mcpServiceAndClient.test.ts
+        │   ├── skill/main/skillImportAndInstall.test.ts
+        │   └── knowledge/main/
+        │       ├── chunkAndEmbedding.test.ts
+        │       └── knowledgeServices.test.ts
+        ├── settings/provider/main/providerAndSettings.test.ts
+        ├── appCenter/apps/
+        │   ├── bot/
+        │   │   ├── shared/contractsAndPrompt.test.ts
+        │   │   └── main/
+        │   │       ├── botServicesAndTasks.test.ts
+        │   │       └── botTurnAndSupervisor.test.ts
+        │   ├── translate/main/appCenterAndTranslate.test.ts
+        │   └── note/main/noteService.test.ts
+        ├── toolPanel/file/main/fileGitObsAndBrowser.test.ts
+        └── platform/main/platformServices.test.ts
 ```
 
 ### 1.2 核心设计决策
@@ -210,14 +221,29 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `tests/modules/appCenter/apps/bot/main/botServicesAndTasks.test.ts` | `bot/main/{botService,messageService,projectSession,taskService}.ts` | 单行懒创建、历史隔离、会话复用与 12k 截断、任务全生命周期与命令 | 4 | 3 |
 | `tests/modules/appCenter/apps/bot/main/botTurnAndSupervisor.test.ts` | `bot/main/{decision,turn,supervisor}.ts` + `bot/worker/loop/chat.ts` | JSON 决策、5 轮工具循环、`inspectTask` 状态机、阻塞单次提示、流式与 `abortChat` | 4 | 2 |
 | **Phase 4 小计** | **7 个测试套件** | **共 35 个用例** | **28** | **7** |
-| **总计（Phase 1 + 2 + 3 + 4）** | **36 个测试套件** | **共 199 个用例** | **158** | **41** |
+
+### 3.5 Phase 5 测试矩阵（插件 / 设置 / 应用 / 工具面板 / 平台全覆盖）
+
+| 测试文件 | 对应源码 | 核心设计意图与不变量 | 通过 | 预期失败 |
+|---|---|---|---:|---:|
+| `tests/modules/plugin/agent/main/agentService.test.ts` | `plugin/agent/main/{agentService,seed}.ts` | 3 个预设种子幂等、名称/长度/唯一校验、更新回落与过滤已删 `kbIds`、引用计数与内置保护 | 3 | 0 |
+| `tests/modules/plugin/project/main/projectAndMemory.test.ts` | `plugin/{project,memory}/main/{project,memory}Service.ts` | 项目 1:1 绑定、`defaultWorkspace` 识别、记忆 8k 截断/空删/游标保留/实时项目名与孤儿清理 | 2 | 1 |
+| `tests/modules/plugin/mcp/main/mcpServiceAndClient.test.ts` | `plugin/mcp/{main/service,worker/client}.ts` | 密钥加密落库、`health` 随配置重置、指纹缓存/并发 `inflight` 去重/5m 冷却/stderr 压缩/`testMcpServer` | 2 | 1 |
+| `tests/modules/plugin/skill/main/skillImportAndInstall.test.ts` | `plugin/skill/main/{import,service,install,github/*}.ts` | YAML 解析、目录/Zip 安全校验（Zip Slip/盘符/软链）、UTF-8 分页、双向对账、30m 归档缓存与安装上限 | 4 | 2 |
+| `tests/modules/settings/provider/main/providerAndSettings.test.ts` | `settings/{provider,settings}/main/*` + `common/{shared,main/utils}/*` | 密钥 base64、种子与目标解析、远程拉模型双格式/超时、备份恢复、设置钳位与快捷键、多模态附件内联 | 4 | 1 |
+| `tests/modules/appCenter/apps/translate/main/appCenterAndTranslate.test.ts` | `appCenter/appCenter/main/appService.ts` + `apps/translate/{main,worker}/*` | 应用安装启用/卸载保配置/订阅、翻译设置与提示词、流式开关、`done` 尾段补齐/自动重试/中止 | 3 | 1 |
+| `tests/modules/appCenter/apps/note/main/noteService.test.ts` | `appCenter/apps/note/main/{notePath,noteService}.ts` | 自定义可写目录、增删改移复制、隐藏点文件与 `resource`、图片落盘与校验 | 2 | 2 |
+| `tests/modules/toolPanel/file/main/fileGitObsAndBrowser.test.ts` | `toolPanel/{file,git,observation,browser}/*` | 文件沙箱/二进制/上传去重、真实 Git 仓库全操作与重命名配对/监听引用计数、观测摘要、URL 归一 | 4 | 1 |
+| `tests/modules/platform/main/platformServices.test.ts` | `platform/main/*` + `common/main/utils/localFileRoots.ts` | 特权协议 `400/403/200/206/416`、另存为沙箱、Atom Feed 解析/跳过云版与 Pre-release/域名白名单 | 3 | 1 |
+| **Phase 5 小计** | **9 个测试套件** | **共 37 个用例** | **27** | **10** |
+| **总计（Phase 1–5）** | **45 个测试套件** | **共 236 个用例** | **185** | **51** |
 
 ---
 
-## 四、实证发现的缺陷台账（`DEFECT-H01` ~ `H18`、`DEFECT-C01` ~ `C06`、`DEFECT-S01`、`DEFECT-K01`、`DEFECT-B01` ~ `B05`，共 41 个锁定用例）
+## 四、实证发现的缺陷台账（共 51 个锁定用例）
 
 > [!WARNING]
-> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）；`DEFECT-B01`（P0）已提交上游 Issue `#19`，对应生产修复已独立拆至基于 `master` 的纯净上游 PR `#20`（`fix/desk-bot-apply-replan`）；其余 32 项待评审排期修复。
+> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，`fix/desk-harness-turn-history`）；`DEFECT-B01`（P0）已提交上游 Issue `#19`（关联 PR `#20`，`fix/desk-bot-apply-replan`）；其余 42 项待评审排期修复（Phase 5 新增 10 项，其中 `DEFECT-P02`、`DEFECT-N02` 为 P1，**无新增 P0 缺陷**）。
 
 | 编号 | 严重度 | 源码位置 | 缺陷摘要与最小复现 | 状态 / 建议修复方向 |
 |---|---|---|---|---|
@@ -260,15 +286,25 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `DEFECT-B03` | **P1** | `appCenter/apps/bot/main/supervisor.ts#L261-L271` | 任务超过 `timeoutMinutes` 超时失败时，`inspectTask` 仅调用 `failTask(task.id, null, ...)`，既未调用 `abortTurn(sessionId)` 中止运行中子会话，也未标失败当前步骤 | 待修复：超时时先对运行中步骤子会话调用 `abortTurn`，并将当前步骤传给 `failTask` |
 | `DEFECT-B04` | **P1** | `appCenter/apps/bot/main/supervisor.ts#L273-L289` | `await planTask(task)` 异步返回后未重新检查任务状态；若等待期间用户取消了任务，`initPlan` 会将 `cancelled` 直接覆写回 `running`，导致已取消任务复活 | 待修复：`initPlan` 前重新读取任务状态，非 `pending` / `running` 则放弃落库 |
 | `DEFECT-B05` | **P2** | `appCenter/apps/bot/main/taskService.ts#L480-L497` | `taskCommand('retry')` 对运行中任务重置进度后始终返回 `0`，导致调用方不会中止旧的子会话 | 待修复：当旧状态为 `running` 且存在运行中步骤 `sessionId` 时返回该 ID 供调用方中止 |
+| `DEFECT-P01` | **P2** | `plugin/project/main/projectService.ts#L60-L64` | `createProject` 直接使用 `eq(projectTable.path, path)` 原始字符串查重，未复用同文件 `normalizePath`，导致同一目录加尾斜杠或 Windows 大小写变体可重复建项目，破坏 1:1 强绑定约束 | 待修复：改用 `normalizePath` 全表归一对比（或入库前归一） |
+| `DEFECT-P02` | **P1** | `plugin/skill/main/install.ts#L140-L157` | `matchSkillRoots` 先 `.filter(Boolean)` 再 `.map(inlineSlug)`；纯中文 `skillName` 经 `inlineSlug` 归为空串 `''`，使 `targets` 变为 `Set { '' }`，导致误匹配仓库内所有中文技能并按路径错装第一个技能 | 待修复：先 `map(inlineSlug)` 再 `filter(Boolean)`，无法 slug 化时回退精确匹配去首尾空白小写原文 |
+| `DEFECT-P03` | **P2** | `plugin/skill/main/service.ts#L86-L100, L204-L214` | 已登记技能的 `SKILL.md` 被改坏（如缺 `name`）后，`listSkills()` 将其隐藏但未删除 DB 行，而 `listSkillsForRuntime()` 仅判文件存在仍会暴露给 Agent 运行时 | 待修复：在 `listSkillsForRuntime()` 中复用元信息校验，或由 `listSkills()` 同步剔除损坏行 |
+| `DEFECT-P04` | **P2** | `plugin/mcp/main/service.ts#L304-L338` | `buildRuntimeConfig`（未保存草稿测试连接）仅校验远程 `url` 非空，未校验必须为 `http/https` scheme，`ftp://` 等非法协议可穿过配置层 | 待修复：复用 `normalizeInput` 中的 `/^https?:\/\/\S+$/i` 校验 |
+| `DEFECT-M01` | **P3** | `common/shared/providerUrl.ts#L15-L21` | `normalizeBaseUrl` 仅 `if (url.endsWith('/'))` 剥离单个尾斜杠，对 `'http://127.0.0.1:11434//'` 会拼出 `'http://127.0.0.1:11434//v1'` | 待修复：改为 `url = url.replace(/\/+$/, '')` |
+| `DEFECT-T01` | **P2** | `appCenter/apps/translate/main/settingsService.ts#L28-L31` | `readPositiveInteger` 对 `null` / `''` / `false` 求值 `Number(value) === 0`（满足 `>= 0`），当配置存有 `providerId: null` 时会覆盖 `defaultSessionTarget().providerId` 为 `0` | 待修复：先校验 `typeof value === 'number' \|\| (typeof value === 'string' && value.trim() !== '')` |
+| `DEFECT-N01` | **P2** | `appCenter/apps/note/main/noteService.ts#L232-L236` | `createNote(undefined, '.md')` 在 `sanitizeName` 之后才剥离 `.md` 导致 `stem === ''`，写出 `.md` 点文件并立即被 `listNotes` 隐藏 | 待修复：剥离 `.md` 后若 `stem` 为空则回退 `t('runtime.note.untitled')` |
+| `DEFECT-N02` | **P1** | `appCenter/apps/note/main/noteService.ts#L101-L106` | `assertNotResource` 按大小写敏感比对 `first === 'resource'`；在 Windows 大小写不敏感文件系统上，可通过 `Resource/...` 绕过 `resource` 保护区限制 | 待修复：Windows/macOS 大小写不敏感对比（`first.toLowerCase() === 'resource'`） |
+| `DEFECT-G01` | **P2** | `toolPanel/git/main/gitService.ts#L386-L398` | `getGitDiff` 在 `staged=false` 且 `git diff` 返回空 `stdout` 时直接调用 `untrackedDiff`，导致已提交无修改的已跟踪文件误返回伪造 `new file mode 100644` diff | 待修复：调用 `untrackedDiff` 前先确认文件确实处于 `untracked` 状态（如 `git ls-files --error-unmatch` 未命中） |
+| `DEFECT-U01` | **P2** | `platform/main/updateService.ts#L132-L154` | `parseVersion` 直接 `split('-')[0]` 剥离 `-SNAPSHOT` 等预发布后缀，导致当前运行 `2.1.1-SNAPSHOT` 时检测正式版 `v2.1.1` 返回 `hasUpdate: false` | 待修复：主次修订号相同时，若当前版本含预发布后缀而目标为正式版，应判定为有更新 |
 
 ---
 
 ## 五、后续扩展路线图
 
-> `harness` 全 9 组件（Phase 1 + 2）、`common/main/db` + `chat` 全分层（Phase 3）以及 `schedule` / `plugin/knowledge` / `appCenter/apps/bot`（Phase 4，共 **36 个测试套件 / 199 用例**）已全部落地：
+> **Phase 1–5（45 个测试套件 / 236 用例）已全部落地**，覆盖 `harness`、`common`、`chat`、`schedule`、`plugin/{agent,project,memory,mcp,skill,knowledge}`、`settings/{provider,settings}`、`appCenter/{appCenter,apps/{bot,translate,note}}`、`toolPanel/{file,git,observation,browser}` 与 `platform` 全主干模块。后续建议：
 
-1. **优先修复高危缺陷（独立纯净上游 PR）**：`DEFECT-B01`（P0 Bot 重规划串进度/跳过执行），及 `DEFECT-S01`、`DEFECT-B03`、`DEFECT-B04`、`DEFECT-C03`（P1）。
-2. **Phase 5 可选扩展**：`plugin/{agent,mcp,skill,project,memory}`、`settings/provider`、`appCenter/apps/translate` 及 `toolPanel/{file,git,observation}`。
+1. **优先修复剩余 P1 缺陷（按纯净上游分支流水线提 PR）**：`DEFECT-P02`（纯中文技能误安装）、`DEFECT-N02`（笔记 `Resource/` 大小写绕过）、`DEFECT-S01`（定时中止误判成功）、`DEFECT-B03` / `B04`（Bot 超时未中止会话 & 取消后复活）、`DEFECT-C03`（`truncated` 漏计步数）、`DEFECT-H01a/b/c` / `H03` / `H05b`（Windows 沙箱与 Shell 策略）。
+2. **后续可选方向**：按需补齐剩余 Renderer Vue 组件测试（如引入 `happy-dom` + `@vue/test-utils`）及端到端验收回归。
 
 ---
 
