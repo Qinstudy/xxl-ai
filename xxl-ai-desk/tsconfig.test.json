@@ -24,6 +24,7 @@
     "tests/**/*",
     "vitest.config.ts",
     "src/renderer/src/env.d.ts",
+    "src/modules/common/renderer/types/*.d.ts",
     "src/preload/*.d.ts"
   ]
 }

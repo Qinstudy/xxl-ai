@@ -2,8 +2,8 @@
 
 - **分支 / 基线**：`docs/xxl-ai-desk-requirements`（`2.1.1-SNAPSHOT`）
 - **整理日期**：2026-12-24
-- **实施原则**：零侵入生产代码（`xxl-ai-desk/src/` 零改动）+ 精确版本依赖（`vitest@5.1.2`）+ 独立测试根（`xxl-ai-desk/tests/`）+ 已知/新发现缺陷以 `it.fails()` 锁定正确行为
-- **实测结果**：**53 个测试文件全部通过 —— 210 passed | 58 expected fail（共 268 用例）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；Phase 5：`27 passed | 10 expected fail`；Phase 6：`25 passed | 7 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，基于 `master` 的 `fix/desk-harness-turn-history`）；`DEFECT-B01` 已提交上游 Issue `#19` 并通过 PR `#20` 拆至基于 `master` 的 `fix/desk-bot-apply-replan`），`type-check:test` 与既有构建链零回归。
+- **实施原则**：零侵入生产代码（`xxl-ai-desk/src/` 零改动）+ 精确版本依赖（`vitest@5.1.2`、`jsdom@29.1.1`、`@vue/test-utils@2.6.0`）+ 独立测试根（`xxl-ai-desk/tests/`）+ 已知/新发现缺陷以 `it.fails()` 锁定正确行为
+- **实测结果**：**59 个测试文件全部通过 —— 244 passed | 65 expected fail（共 309 用例）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；Phase 5：`27 passed | 10 expected fail`；Phase 6：`25 passed | 7 expected fail`；Phase 7：`34 passed | 7 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，基于 `master` 的 `fix/desk-harness-turn-history`）；`DEFECT-B01` 已提交上游 Issue `#19` 并通过 PR `#20` 拆至基于 `master` 的 `fix/desk-bot-apply-replan`），`type-check:test` 与既有构建链零回归。
 
 > [!NOTE]
 > 本文档为独立分析沉淀，**未修改**现有 `docs/XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md`。下文 `DEFECT-H01` ~ `DEFECT-H11` 经用户复核后，再决定是否合入主待办清单或单开修复分支。
@@ -16,14 +16,15 @@
 
 ```text
 xxl-ai-desk/
-├── vitest.config.ts                # 独立 Vitest 配置（alias 镜像 electron.vite.config.ts，默认 node 环境）
+├── vitest.config.ts                # 独立 Vitest 配置（alias 镜像 electron.vite.config.ts，加载 @vitejs/plugin-vue，默认 node 环境；DOM/Vue 用例按文件启用 // @vitest-environment jsdom）
 ├── tsconfig.test.json              # 独立测试 TS 配置（与原 tsconfig.node / tsconfig.web 隔离）
 └── tests/
     ├── setup.ts                    # 全局钩子：静默 Mock electron-log/main + 注册 harness i18n 词条
     ├── helpers/
     │   ├── tempDir.ts              # 隔离临时目录夹具（createTempDir + cleanup）
     │   ├── harnessFixtures.ts      # ToolContext / ProviderConfig / 严格类型 HarnessDeps 桩
-    │   └── sqlite.ts               # 隔离 DB 目录与 chat DTO / TurnMessageInput 夹具工厂
+    │   ├── sqlite.ts               # 隔离 DB 目录与 chat DTO / TurnMessageInput 夹具工厂
+    │   └── rendererFixtures.ts     # 注册全量渲染层 i18n 词条 + 轻量 Element Plus / 图标桩
     └── modules/
         ├── common/
         │   ├── main/
@@ -31,7 +32,9 @@ xxl-ai-desk/
         │   │   └── utils/
         │   │       ├── pathGuard.test.ts
         │   │       └── watcherCacheAndBranding.test.ts
-        │   └── renderer/commonRendererUtils.test.ts
+        │   └── renderer/
+        │       ├── commonRendererUtils.test.ts
+        │       └── components/markdownAndClipboard.test.ts
         ├── chat/
         │   ├── shared/metricsAndStep.test.ts
         │   ├── main/
@@ -39,7 +42,10 @@ xxl-ai-desk/
         │   │   └── metricsAndEventService.test.ts
         │   └── renderer/
         │       ├── turnStepsAndStepView.test.ts
-        │       └── messageMappingStreamAndQueue.test.ts
+        │       ├── messageMappingStreamAndQueue.test.ts
+        │       └── components/
+        │           ├── interactionAndChatWidgets.test.ts
+        │           └── chatSearchAndUiStore.test.ts
         └── harness/
             ├── shared/
             │   ├── messageStatus.test.ts
@@ -90,17 +96,21 @@ xxl-ai-desk/
         ├── appCenter/apps/
         │   ├── bot/
         │   │   ├── shared/contractsAndPrompt.test.ts
-        │   │   └── main/
-        │   │       ├── botServicesAndTasks.test.ts
-        │   │       ├── botTurnAndSupervisor.test.ts
-        │   │       └── botDelegationMemoryAndStore.test.ts
+        │   │   ├── main/
+        │   │   │   ├── botServicesAndTasks.test.ts
+        │   │   │   ├── botTurnAndSupervisor.test.ts
+        │   │   │   └── botDelegationMemoryAndStore.test.ts
+        │   │   └── renderer/botComponents.test.ts
         │   ├── translate/main/appCenterAndTranslate.test.ts
         │   ├── note/
         │   │   ├── main/noteService.test.ts
         │   │   └── renderer/noteRendererUtils.test.ts
         │   └── toolbox/renderer/toolboxUtils.test.ts
-        ├── toolPanel/file/main/fileGitObsAndBrowser.test.ts
-        └── platform/main/platformServices.test.ts
+        ├── toolPanel/
+        │   ├── file/main/fileGitObsAndBrowser.test.ts
+        │   └── browser/renderer/browserScripts.test.ts
+        ├── platform/main/platformServices.test.ts
+        └── renderer/shell/shellAndCommonComponents.test.ts
 ```
 
 ### 1.2 核心设计决策
@@ -109,7 +119,7 @@ xxl-ai-desk/
 |---|---|---|
 | 测试框架 | 仅引入精确版 `vitest@5.1.2` | 原生兼容当前 `vite@8.4.4` 与 Node 24；安装时使用 `--ignore-scripts` 避免重触发 Electron / 原生依赖重建 |
 | 目录落位 | 独立 `xxl-ai-desk/tests/` 镜像 `src/modules/` | 不破坏 `.agents/skills/xxl-ai-desk/SKILL.md` 的两级模块目录规范，不侵入原 `tsconfig` |
-| DOM 测试包 | 本阶段暂不引入 `happy-dom` / `@vue/test-utils` | Phase 1 聚焦纯逻辑、`main`、`worker`、工具与沙箱，保持最小依赖面 |
+| DOM 测试包 | Phase 7 引入精确版 `jsdom@29.1.1` + `@vue/test-utils@2.6.0`（按文件 `// @vitest-environment jsdom`） | 实测 `happy-dom@21.0.4` 存在 `Node.prototype.nodeName` 返回空串与 `NodeIterator` 跳过提升后子节点两处底层缺陷，导致 `DOMPurify 3.5.1` 消毒失真；改用 `jsdom@29.1.1`（兼容 Node 24、官方支持 DOMPurify、消除 KaTeX quirks-mode 警告），且默认仍维持 `node` 环境不拖慢既有 53 个后端套件 |
 | 缺陷处理 | 零改生产代码 + `it.fails()` 断言正确行为 | 保证 `npm test` 退出码恒为 `0`，同时在后续修复某缺陷时由 Vitest 自动提醒将其转为普通 `it()` 回归用例 |
 
 ### 1.3 常用命令
@@ -263,14 +273,26 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `tests/modules/appCenter/apps/note/renderer/noteRendererUtils.test.ts` | `note/renderer/utils/{outline,tree,path}.ts` | ATX 标题大纲清洗与树构建、笔记树递归过滤、跨平台相对路径 | 2 | 1 |
 | `tests/modules/appCenter/apps/toolbox/renderer/toolboxUtils.test.ts` | `toolbox/renderer/utils/{diff,encoding,json,text,timestamp}.ts` | LCS 行级 diff、4 类编解码、JSON 校验定位与转义、文本 6 操作与统计、时间戳互转 | 4 | 1 |
 | **Phase 6 小计** | **8 个测试套件** | **共 32 个用例** | **25** | **7** |
-| **总计（Phase 1–6）** | **53 个测试套件** | **共 268 个用例** | **210** | **58** |
+
+### 3.7 Phase 7 测试矩阵（UI DOM 与 Vue SFC 组件层）
+
+| 测试文件 | 对应源码 | 核心设计意图与不变量 | 通过 | 预期失败 |
+|---|---|---|---:|---:|
+| `tests/modules/common/renderer/components/markdownAndClipboard.test.ts` | `MarkdownBlock/{sanitize,useMarkdown,useCodeBlock,useMermaid,index.vue}` + `useContentLink` + `clipboard` | 安全消毒矩阵、表格/外链/折叠代码块/媒体播放器/文件卡片/LRU 缓存、剪贴板降级、链接委托、Mermaid 缓存与异常清理 | 8 | 4 |
+| `tests/modules/toolPanel/browser/renderer/browserScripts.test.ts` | `toolPanel/browser/renderer/utils/browserScripts.ts` | 注入脚本在真实 DOM 执行：Shadow DOM 读取/探针、稳定 ref 快照、点击/定位/悬停/拖拽/滚动、表单填写、对话框拦截 | 5 | 2 |
+| `tests/modules/chat/renderer/components/interactionAndChatWidgets.test.ts` | `FileCard` + `interaction/*` + `ContextUsage` + `TokenUsage` + `ThinkingTicker` + `useToolView` | 徽章与下载失败提示、命令/写入审批、单多选与 `__other__` 冲突规避、用量分级、跑马灯截断与资源释放 | 8 | 0 |
+| `tests/modules/chat/renderer/components/chatSearchAndUiStore.test.ts` | `ChatSearchBox.vue` + `chat/renderer/store/ui.ts` + `sessionScopedStorage.ts` | `Ctrl+F` 激活门控、120ms 防抖检索、循环切换与高亮清理；UI 切片防抖合并、附件过滤、滚动钳位与失效清理 | 3 | 0 |
+| `tests/modules/appCenter/apps/bot/renderer/botComponents.test.ts` | `BotTaskDock.vue` + `BotTaskCard.vue` + `BotMessageItem.vue` | 多任务排序与 5s 闪退/5600ms 兜底/重跑取消退场/卸载清理、规划/推进/汇总/失败态、消息角色过滤与操作事件 | 4 | 0 |
+| `tests/renderer/shell/shellAndCommonComponents.test.ts` | `shell/config/nav.ts` + `layout.ts` + `persistedWidth.ts` + `useQuickAction.ts` + `DeskEmpty` + `PageHeading` | 板块归属与 `apps` 子应用防误高亮、侧栏宽度防抖与折叠、8 项快捷动作、公共组件插槽与属性 | 6 | 0 |
+| **Phase 7 小计** | **6 个测试套件** | **共 41 个用例** | **34** | **7** |
+| **总计（Phase 1–7）** | **59 个测试套件** | **共 309 个用例** | **244** | **65** |
 
 ---
 
-## 四、实证发现的缺陷台账（共 58 个锁定用例）
+## 四、实证发现的缺陷台账（共 65 个锁定用例）
 
 > [!WARNING]
-> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，`fix/desk-harness-turn-history`）；`DEFECT-B01`（P0）已提交上游 Issue `#19`（关联 PR `#20`，`fix/desk-bot-apply-replan`）；其余 49 项待评审排期修复（Phase 6 新增 7 项，其中 `DEFECT-R03` 为 Windows **P1**，**无新增 P0 缺陷**）。
+> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，`fix/desk-harness-turn-history`）；`DEFECT-B01`（P0）已提交上游 Issue `#19`（关联 PR `#20`，`fix/desk-bot-apply-replan`）；其余 56 项待评审排期修复（Phase 7 新增 7 项，含 **2 个 P1：`DEFECT-R06`、`DEFECT-R07`**，**无新增 P0 缺陷**）。
 
 | 编号 | 严重度 | 源码位置 | 缺陷摘要与最小复现 | 状态 / 建议修复方向 |
 |---|---|---|---|---|
@@ -330,15 +352,22 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `DEFECT-R02` | **P2** | `appCenter/apps/note/renderer/utils/outline.ts#L60-L69` | `parseOutline` 关闭代码围栏仅检查首字符相同，未要求闭合长度 `>=` 开启长度且无 info string，4 反引号围栏内嵌 3 反引号会提前退出围栏误解析 `#` 注释为标题 | 待修复：记录开启围栏长度，闭合行仅匹配同字符且长度 `>=` 开启长度、后跟可选空白 |
 | `DEFECT-R03` | **P1** | `common/renderer/utils/localFileUrl.ts#L20-L29` | `fromLocalFileUrl(toLocalFileUrl('E:\\repo\\report.pdf'))` 返回带前导斜杠的 `'/E:/repo/report.pdf'`，Windows 上交给 `path.resolve` 会错拼为非法路径 `E:\E:\repo\report.pdf`，导致 Markdown 本地链接打开与文件卡片预览/下载失败 | 待修复：解码后若命中 `/^\/[a-zA-Z]:/` 则去掉前导 `/` |
 | `DEFECT-R04` | **P3** | `appCenter/apps/toolbox/renderer/utils/json.ts#L103-L115` | `unescapeJson('\\user')` 命中 `case 'u'` 后因 `sequence.slice(1)` 为空导致 `String.fromCharCode(NaN)` 产出 NUL 字节 `'\u0000ser'` | 待修复：仅在 `sequence.length === 5`（4 位合法十六进制）时按 `\uXXXX` 解码，否则保留原样 |
+| `DEFECT-R05` | **P2** | `common/renderer/components/MarkdownBlock/useCodeBlock.ts#L150` | 使用 `target instanceof HTMLElement` 过滤点击目标，点击复制按钮内嵌 `<svg>` / `<path>`（属于 `SVGElement`）时直接返回 `false` 静默放弃复制，且 CSS 未给 `.code-copy svg` 设 `pointer-events: none` | 待修复：改为 `target instanceof Element`（或 CSS 对按钮内 SVG 设 `pointer-events: none`） |
+| `DEFECT-R06` | **P1** | `common/renderer/components/MarkdownBlock/sanitize.ts#L67, L95` | `UNSAFE_STYLE` 正则未剥离 CSS 注释，`<span class="katex" style="/*x*/position:fixed">spoof</span>`（后续无明文危险属性时）可绕过拦截并在伪造 `.katex` 白名单下保留 `position:fixed` | 待修复：检测前先剥离 CSS 注释（`/\/\*[\s\S]*?\*\//g`）或改为解析后的 CSS 声明名白名单 |
+| `DEFECT-R07` | **P1** | `common/renderer/components/MarkdownBlock/useMarkdown.ts#L365` + `sanitize.ts#L70` | 原始 HTML `<img src="E:/report/chart.png">` 先经 `sanitizeMarkdown` 消毒，`ALLOWED_URI_REGEXP` 将 Windows 盘符 `E:` 误判为非法协议剥离 `src`，导致随后的 `normalizeWorkspaceHtml` 无地址可归一 | 待修复：先执行 `normalizeWorkspaceHtml` 将本地路径转为 `desk-file://`，再交由 `sanitizeMarkdown` 消毒（或放行安全的盘符前导形态） |
+| `DEFECT-R08` | **P2** | `toolPanel/browser/renderer/utils/browserScripts.ts#L319, L439, L469` | `buildClearScript` / `buildTypeScript` / `buildPressScript` 无条件使用 `\|\| __activeEl()` 回落；显式传入不存在的选择器时未返回 `{ ok: false, error: 'missing' }`，反而清空或改写了当前聚焦输入框 | 待修复：与 `buildTargetScript` 保持一致，仅在 `ref` 与 `selector` 均省略时才回退 `__activeEl()` |
+| `DEFECT-R09` | **P3** | `toolPanel/browser/renderer/utils/browserScripts.ts#L504, L517` | `buildDialogScript('accept')` 未传 `promptText` 时序列化为 `""`，导致 `window.prompt('Name?', 'Alice')` 的 `policy.promptText ?? defaultValue` 永远返回 `""` 而非默认值 `'Alice'` | 待修复：未传 `promptText` 时序列化为 `undefined` / `null` |
+| `DEFECT-R10` | **P2** | `common/renderer/components/MarkdownBlock/useMermaid.ts#L25-L44, L70` | `mermaidLoader` 仅在首次加载时按当时 `isDark()` 初始化一次；运行期切换 `html.dark` 后虽 `cacheKey` 切换为 `dark\n...`，但未重新调用 `mermaid.initialize({ theme: 'dark' })`，新图仍按初始主题渲染 | 待修复：记录上次初始化主题，渲染前若 `isDark()` 变化则重新调用 `mermaid.initialize` |
+| `DEFECT-R11` | **P2** | `common/renderer/components/MarkdownBlock/useCodeBlock.ts#L38-L55` | 流式重渲染重建 DOM 后，`restoreCodeBlockState` 为新按钮挂上第二个 `scheduleRevert` 定时器；到期时旧按钮定时器先执行 `copyFeedback.delete(code)` 并因 `!oldButton.isConnected` 早退，导致新按钮定时器读到 `latest === undefined` 也早退，**新按钮永久卡死在「已复制」态** | 待修复：仅在 `button.isConnected` 或无更新定时器接管时删除登记，或按 `code` 只保留一个 `Map<string, timerId>` 并在重挂前 `clearTimeout` |
 
 ---
 
 ## 五、后续扩展路线图
 
-> **Phase 1–6（53 个测试套件 / 268 用例）已全部落地**，已全面覆盖 `harness` 全部 9 组件（含浏览器三工具与 `bash`）、`common`（main/shared/renderer 纯工具）、`chat` 全分层、`schedule`、`plugin` 全子域（含社区适配器与 tar.gz 安全解压）、`settings`（含品牌资源）、`appCenter`（`bot` / `translate` / `note` / `toolbox`）、`toolPanel` 与 `platform` 全主干模块。后续建议：
+> **Phase 1–7（59 个测试套件 / 309 用例）已全部落地**，已全面覆盖 `harness` 全部 9 组件、`common`（main/shared/renderer 与 Markdown 安全消毒）、`chat` 全分层与交互组件、`schedule`、`plugin` 全子域、`settings`、`appCenter`（`bot` / `translate` / `note` / `toolbox`）、`toolPanel`（含浏览器注入脚本）、`platform` 与 `renderer/shell`。后续建议：
 
-1. **优先修复剩余 P1 缺陷（按纯净上游分支流水线提 PR）**：`DEFECT-R03`（Windows `desk-file://` 盘符前导斜杠）、`DEFECT-P02`（纯中文技能误安装）、`DEFECT-N02`（笔记 `Resource/` 大小写绕过）、`DEFECT-S01`（定时中止误判成功）、`DEFECT-B03` / `B04`（Bot 超时未中止会话 & 取消后复活）、`DEFECT-C03`（`truncated` 漏计步数）、`DEFECT-H01a/b/c` / `H03` / `H05b`（Windows 沙箱与 Shell 策略）。
-2. **后续可选方向**：引入 `happy-dom` + `@vue/test-utils` 补齐 DOM 渲染（如 `MarkdownBlock/sanitize.ts` 与核心 Vue SFC），并结合 Playwright CDP 开展真实 Electron 三进程端到端验收。
+1. **优先修复剩余 P1 缺陷（按纯净上游分支流水线提 PR）**：`DEFECT-R06`（KaTeX CSS 注释绕过）、`DEFECT-R07`（原始 HTML Windows 图片路径被提前剥离）、`DEFECT-R03`（Windows `desk-file://` 盘符前导斜杠）、`DEFECT-P02`（纯中文技能误安装）、`DEFECT-N02`（笔记 `Resource/` 大小写绕过）、`DEFECT-S01`（定时中止误判成功）、`DEFECT-B03` / `B04`（Bot 超时未中止会话 & 取消后复活）、`DEFECT-C03`（`truncated` 漏计步数）、`DEFECT-H01a/b/c` / `H03` / `H05b`（Windows 沙箱与 Shell 策略）。
+2. **后续可选方向**：结合 Playwright CDP 开展真实 Electron 三进程端到端验收。
 
 ---
 

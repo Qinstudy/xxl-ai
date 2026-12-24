@@ -1,14 +1,17 @@
 /*
- * Vitest 单元测试配置：独立于 electron-vite 构建配置，仅运行 tests/ 下的 Node 单测。
+ * Vitest 单元测试配置：独立于 electron-vite 构建配置，运行 tests/ 下的单测。
  *   - alias 镜像 electron.vite.config.ts，确保 @modules/* 等路径解析一致；
- *   - 默认 node 环境，避免提前引入 happy-dom / @vue/test-utils。
+ *   - 加载 @vitejs/plugin-vue 以支持 .vue 单文件组件挂载；
+ *   - 默认 node 环境，渲染层 DOM/Vue 单测通过文件顶部 // @vitest-environment jsdom 按需启用。
  * @author xxl-ai-desk 2026-12-23
  */
 
 import { resolve } from 'path'
 import { defineConfig } from 'vitest/config'
+import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
+  plugins: [vue()],
   resolve: {
     alias: {
       '@main': resolve('src/main'),
