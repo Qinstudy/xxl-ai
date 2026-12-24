@@ -169,13 +169,13 @@ describe('toolPanel（file / git / observation / browser）', () => {
       path: 'moved/a.txt'
     })
 
-    /* 监听引用计数：两次 watch、两次 unwatch；等待异步 repoRootOf 完成再释放，防 Windows 锁目录 */
+    /* 监听引用计数：两次 watch、两次 unwatch；等待异步 repoRootOf 完成再释放，防高并发下 Windows 锁目录 */
     watchGitProject(1)
     watchGitProject(1)
-    await new Promise((r) => setTimeout(r, 400))
+    await new Promise((r) => setTimeout(r, 1200))
     unwatchGitProject(1)
     unwatchGitProject(1)
-  }, 15_000)
+  }, 25_000)
 
   /*
    * DEFECT-G01（P2）：src/modules/toolPanel/git/main/gitService.ts#L386-L398

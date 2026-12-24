@@ -3,7 +3,7 @@
 - **分支 / 基线**：`docs/xxl-ai-desk-requirements`（`2.1.1-SNAPSHOT`）
 - **整理日期**：2026-12-24
 - **实施原则**：零侵入生产代码（`xxl-ai-desk/src/` 零改动）+ 精确版本依赖（`vitest@5.1.2`、`jsdom@29.1.1`、`@vue/test-utils@2.6.0`）+ 独立测试根（`xxl-ai-desk/tests/`）+ 已知/新发现缺陷以 `it.fails()` 锁定正确行为
-- **实测结果**：**59 个测试文件全部通过 —— 244 passed | 65 expected fail（共 309 用例）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；Phase 5：`27 passed | 10 expected fail`；Phase 6：`25 passed | 7 expected fail`；Phase 7：`34 passed | 7 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，基于 `master` 的 `fix/desk-harness-turn-history`）；`DEFECT-B01` 已提交上游 Issue `#19` 并通过 PR `#20` 拆至基于 `master` 的 `fix/desk-bot-apply-replan`），`type-check:test` 与既有构建链零回归。
+- **实测结果**：**65 个测试文件全部通过 —— 269 passed | 71 expected fail（共 340 用例）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；Phase 5：`27 passed | 10 expected fail`；Phase 6：`25 passed | 7 expected fail`；Phase 7：`34 passed | 7 expected fail`；Phase 8：`25 passed | 6 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，基于 `master` 的 `fix/desk-harness-turn-history`）；`DEFECT-B01` 已提交上游 Issue `#19` 并通过 PR `#20` 拆至基于 `master` 的 `fix/desk-bot-apply-replan`），`type-check:test` 与既有构建链零回归。
 
 > [!NOTE]
 > 本文档为独立分析沉淀，**未修改**现有 `docs/XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md`。下文 `DEFECT-H01` ~ `DEFECT-H11` 经用户复核后，再决定是否合入主待办清单或单开修复分支。
@@ -79,7 +79,10 @@ xxl-ai-desk/
                 └── runtimeAndMainBridge.test.ts
         ├── schedule/
         │   ├── shared/ruleAndValidate.test.ts
-        │   └── main/scheduleRuntime.test.ts
+        │   ├── main/
+        │   │   ├── scheduleRuntime.test.ts
+        │   │   └── schedulerAndTaskJob.test.ts
+        │   └── renderer/scheduleUtilsAndShortcutInput.test.ts
         ├── plugin/
         │   ├── agent/main/agentService.test.ts
         │   ├── project/main/projectAndMemory.test.ts
@@ -104,12 +107,18 @@ xxl-ai-desk/
         │   ├── translate/main/appCenterAndTranslate.test.ts
         │   ├── note/
         │   │   ├── main/noteService.test.ts
-        │   │   └── renderer/noteRendererUtils.test.ts
+        │   │   └── renderer/
+        │   │       ├── noteRendererUtils.test.ts
+        │   │       └── markdownCommandsAndCache.test.ts
         │   └── toolbox/renderer/toolboxUtils.test.ts
         ├── toolPanel/
         │   ├── file/main/fileGitObsAndBrowser.test.ts
+        │   ├── terminal/main/terminalService.test.ts
+        │   ├── toolPanel/renderer/toolPanelAndBrowserStores.test.ts
         │   └── browser/renderer/browserScripts.test.ts
-        ├── platform/main/platformServices.test.ts
+        ├── platform/main/
+        │   ├── platformServices.test.ts
+        │   └── envOpenWithAndDiscover.test.ts
         └── renderer/shell/shellAndCommonComponents.test.ts
 ```
 
@@ -285,14 +294,26 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `tests/modules/appCenter/apps/bot/renderer/botComponents.test.ts` | `BotTaskDock.vue` + `BotTaskCard.vue` + `BotMessageItem.vue` | 多任务排序与 5s 闪退/5600ms 兜底/重跑取消退场/卸载清理、规划/推进/汇总/失败态、消息角色过滤与操作事件 | 4 | 0 |
 | `tests/renderer/shell/shellAndCommonComponents.test.ts` | `shell/config/nav.ts` + `layout.ts` + `persistedWidth.ts` + `useQuickAction.ts` + `DeskEmpty` + `PageHeading` | 板块归属与 `apps` 子应用防误高亮、侧栏宽度防抖与折叠、8 项快捷动作、公共组件插槽与属性 | 6 | 0 |
 | **Phase 7 小计** | **6 个测试套件** | **共 41 个用例** | **34** | **7** |
-| **总计（Phase 1–7）** | **59 个测试套件** | **共 309 个用例** | **244** | **65** |
+
+### 3.8 Phase 8 测试矩阵（终端 / 调度器 / 平台环境 / 社区编排 / 笔记命令 / 工具面板与浏览器 Store）
+
+| 测试文件 | 对应源码 | 核心设计意图与不变量 | 通过 | 预期失败 |
+|---|---|---|---:|---:|
+| `tests/modules/toolPanel/terminal/main/terminalService.test.ts` | `toolPanel/terminal/main/terminalService.ts` | PTY 参数校验与回退、单会话 4 / 全局 16 上限、256KB 环形缓冲、`reassignTerminals` 迁移与资源回收 | 3 | 1 |
+| `tests/modules/schedule/main/schedulerAndTaskJob.test.ts` | `schedule/main/{scheduler,taskJob,keepAwake,runState}.ts` | `keepAwake` 幂等、`runState` 一次性消费、`taskJob` 签名复用与错过策略、休眠唤醒与单步异常隔离 | 5 | 0 |
+| `tests/modules/platform/main/envOpenWithAndDiscover.test.ts` | `platform/main/{env,openWith,startupNotice}` + `http` + `{skill,mcp}/main/discover` | 内置 Node shim 与 MCP PATH 排他、超时中断、打开方式/启动弹窗、发现缓存与 `cached: true` 标记 | 5 | 3 |
+| `tests/modules/appCenter/apps/note/renderer/markdownCommandsAndCache.test.ts` | `note/renderer/utils/markdownCommands.ts` + `editorStateCache` + `useHighlight` + `hash` | 行内/标题/列表/块级/10 种 Mermaid 模板与激活态、10 条写入序淘汰、语法高亮与 WebCrypto 摘要 | 4 | 1 |
+| `tests/modules/toolPanel/toolPanel/renderer/toolPanelAndBrowserStores.test.ts` | `toolPanel/{toolPanel,file,terminal,git,browser}/renderer/store` + `browserActionQueue` | 工具面板全动作、`adoptDraft` PTY 迁移与立即落盘、动作队列串行与取消、浏览器重载重映射 `activeId` | 4 | 1 |
+| `tests/modules/schedule/renderer/scheduleUtilsAndShortcutInput.test.ts` | `ruleText` + `time` + `sessionOptions` + `useCommandPalette` + `sessionLabels` + `ShortcutInput.vue` | 规则文案与日期边界跨月、选项与会话状态全覆盖、命令面板单例、快捷键录制交互 | 4 | 0 |
+| **Phase 8 小计** | **6 个测试套件** | **共 31 个用例** | **25** | **6** |
+| **总计（Phase 1–8）** | **65 个测试套件** | **共 340 个用例** | **269** | **71** |
 
 ---
 
-## 四、实证发现的缺陷台账（共 65 个锁定用例）
+## 四、实证发现的缺陷台账（共 71 个锁定用例）
 
 > [!WARNING]
-> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，`fix/desk-harness-turn-history`）；`DEFECT-B01`（P0）已提交上游 Issue `#19`（关联 PR `#20`，`fix/desk-bot-apply-replan`）；其余 56 项待评审排期修复（Phase 7 新增 7 项，含 **2 个 P1：`DEFECT-R06`、`DEFECT-R07`**，**无新增 P0 缺陷**）。
+> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，`fix/desk-harness-turn-history`）；`DEFECT-B01`（P0）已提交上游 Issue `#19`（关联 PR `#20`，`fix/desk-bot-apply-replan`）；其余 62 项待评审排期修复（Phase 8 新增 6 项，含 **1 个 P1：`DEFECT-PF01`**，**无新增 P0 缺陷**）。
 
 | 编号 | 严重度 | 源码位置 | 缺陷摘要与最小复现 | 状态 / 建议修复方向 |
 |---|---|---|---|---|
@@ -359,14 +380,20 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `DEFECT-R09` | **P3** | `toolPanel/browser/renderer/utils/browserScripts.ts#L504, L517` | `buildDialogScript('accept')` 未传 `promptText` 时序列化为 `""`，导致 `window.prompt('Name?', 'Alice')` 的 `policy.promptText ?? defaultValue` 永远返回 `""` 而非默认值 `'Alice'` | 待修复：未传 `promptText` 时序列化为 `undefined` / `null` |
 | `DEFECT-R10` | **P2** | `common/renderer/components/MarkdownBlock/useMermaid.ts#L25-L44, L70` | `mermaidLoader` 仅在首次加载时按当时 `isDark()` 初始化一次；运行期切换 `html.dark` 后虽 `cacheKey` 切换为 `dark\n...`，但未重新调用 `mermaid.initialize({ theme: 'dark' })`，新图仍按初始主题渲染 | 待修复：记录上次初始化主题，渲染前若 `isDark()` 变化则重新调用 `mermaid.initialize` |
 | `DEFECT-R11` | **P2** | `common/renderer/components/MarkdownBlock/useCodeBlock.ts#L38-L55` | 流式重渲染重建 DOM 后，`restoreCodeBlockState` 为新按钮挂上第二个 `scheduleRevert` 定时器；到期时旧按钮定时器先执行 `copyFeedback.delete(code)` 并因 `!oldButton.isConnected` 早退，导致新按钮定时器读到 `latest === undefined` 也早退，**新按钮永久卡死在「已复制」态** | 待修复：仅在 `button.isConnected` 或无更新定时器接管时删除登记，或按 `code` 只保留一个 `Map<string, timerId>` 并在重挂前 `clearTimeout` |
+| `DEFECT-TM01` | **P3** | `toolPanel/terminal/main/terminalService.ts#L240` | `pty.spawn` 抛出空消息错误时回退硬编码中文 `'未知错误'`，英文模式下仍会混出中文 | 待修复：统一走 `t(...)` 并补齐 `zh/en` 词条 |
+| `DEFECT-PF01` | **P1** | `platform/main/envService.ts#L215-L221` | `execVersion` 只要 `stdout + stderr` 非空即 `resolve`，完全忽略 `execFile` 的非空 `error`；传入不存在的可执行路径时，Windows cmd 输出错误文本到 `stderr`，导致 `detectExecutable` 误报 `{ ok: true, version: <错误提示> }` | 待修复：仅在 `!error && output` 时 `resolve`，`error` 非空时直接 `reject(error)` |
+| `DEFECT-PF02` | **P3** | `platform/main/envService.ts#L255` | 英文模式下未检测到系统 Python 时返回硬编码中文 `'未检测到 Python，请手动选择解释器路径'` | 待修复：统一走 `t(...)` 并补齐 `zh/en` 词条 |
+| `DEFECT-P06` | **P2** | `plugin/skill/main/discover.ts#L101-L106` | `parseSourceId` 的 `/^[\w.-]+$/` 允许 `'..'` 路径段，`installDiscoveredSkill('owner/../evil')` 未拦截并直接传递给 `installFromGithub` | 待修复：显式排除 `part === '.' \|\| part === '..'` |
+| `DEFECT-N03` | **P2** | `appCenter/apps/note/renderer/utils/markdownCommands.ts#L75-L103` | `findWrappedRange` 未校验标记奇偶配对，在 `'**one** plain **two**'` 中选中 `'plain'` 加粗时，误将前一个闭合 `**` 与后一个开启 `**` 配对剥离，破坏整行格式为 `'**one plain two**'` | 待修复：匹配外侧包裹前先统计当前行标记出现奇偶性，仅当选区处于未闭合标记对内部时才取消 |
+| `DEFECT-R12` | **P2** | `toolPanel/browser/renderer/store.ts#L142-L149, L196-L198` | `cleanup(['s1'])` 仅清理了 `localStorage` 未删除内存 `sessions.value['deleted']`；随后任意存活会话变更都会触发深层 `watch(sessions)` 遍历全部键，把已删除的 `'desk:browser:deleted'` 重新写回 `localStorage` 复活 | 待修复：在 `cleanup` 中同步删除无效键对应的 `sessions.value` 内存切片（与 `useToolPanelStore.cleanup` 对齐） |
 
 ---
 
 ## 五、后续扩展路线图
 
-> **Phase 1–7（59 个测试套件 / 309 用例）已全部落地**，已全面覆盖 `harness` 全部 9 组件、`common`（main/shared/renderer 与 Markdown 安全消毒）、`chat` 全分层与交互组件、`schedule`、`plugin` 全子域、`settings`、`appCenter`（`bot` / `translate` / `note` / `toolbox`）、`toolPanel`（含浏览器注入脚本）、`platform` 与 `renderer/shell`。后续建议：
+> **Phase 1–8（65 个测试套件 / 340 用例）已全部落地**，已全面覆盖 `harness` 全部 9 组件、`common`（main/shared/renderer 与 Markdown 安全消毒）、`chat` 全分层与交互组件、`schedule`（含调度器与规则文案）、`plugin` 全子域（含发现编排与缓存）、`settings`（含 `ShortcutInput`）、`appCenter`（`bot` / `translate` / `note` / `toolbox`）、`toolPanel`（含终端 PTY / 浏览器脚本 / 全量 Store）、`platform`（含运行环境探测）与 `renderer/shell`。后续建议：
 
-1. **优先修复剩余 P1 缺陷（按纯净上游分支流水线提 PR）**：`DEFECT-R06`（KaTeX CSS 注释绕过）、`DEFECT-R07`（原始 HTML Windows 图片路径被提前剥离）、`DEFECT-R03`（Windows `desk-file://` 盘符前导斜杠）、`DEFECT-P02`（纯中文技能误安装）、`DEFECT-N02`（笔记 `Resource/` 大小写绕过）、`DEFECT-S01`（定时中止误判成功）、`DEFECT-B03` / `B04`（Bot 超时未中止会话 & 取消后复活）、`DEFECT-C03`（`truncated` 漏计步数）、`DEFECT-H01a/b/c` / `H03` / `H05b`（Windows 沙箱与 Shell 策略）。
+1. **优先修复剩余 P1 缺陷（按纯净上游分支流水线提 PR）**：`DEFECT-PF01`（运行环境探测误报成功）、`DEFECT-R06`（KaTeX CSS 注释绕过）、`DEFECT-R07`（原始 HTML Windows 图片路径被提前剥离）、`DEFECT-R03`（Windows `desk-file://` 盘符前导斜杠）、`DEFECT-P02`（纯中文技能误安装）、`DEFECT-N02`（笔记 `Resource/` 大小写绕过）、`DEFECT-S01`（定时中止误判成功）、`DEFECT-B03` / `B04`（Bot 超时未中止会话 & 取消后复活）、`DEFECT-C03`（`truncated` 漏计步数）、`DEFECT-H01a/b/c` / `H03` / `H05b`（Windows 沙箱与 Shell 策略）。
 2. **后续可选方向**：结合 Playwright CDP 开展真实 Electron 三进程端到端验收。
 
 ---

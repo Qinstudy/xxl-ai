@@ -18,7 +18,7 @@ export function createTempDir(prefix = 'desk-ut-'): TempWorkspace {
   return {
     dir,
     cleanup: () => {
-      rmSync(dir, { recursive: true, force: true })
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 })
     }
   }
 }

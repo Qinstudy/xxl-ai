@@ -81,8 +81,9 @@ describe('DirectoryWatcher / TtlCache / brandingService', () => {
 
     writeFileSync(join(watchDir, 'a.txt'), '1', 'utf-8')
     writeFileSync(join(watchDir, 'a.txt'), '2', 'utf-8')
-    await new Promise((r) => setTimeout(r, 150))
-    expect(calls.length).toBeGreaterThanOrEqual(1)
+    await vi.waitFor(() => {
+      expect(calls.length).toBeGreaterThanOrEqual(1)
+    }, { timeout: 2000 })
     expect(calls[0]).toBe(watchDir)
 
     watcher.unwatch(watchDir)
