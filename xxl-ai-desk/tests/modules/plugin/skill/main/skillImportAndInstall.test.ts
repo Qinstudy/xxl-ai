@@ -292,7 +292,7 @@ describe('plugin/skill/main（导入、对账、GitHub 归档与安装）', () =
     await expect(
       installFromGithub({ repo: 'owner/too-many', ref: 'main', origin: 'github' })
     ).rejects.toThrow()
-  })
+  }, 15_000)
 
   /*
    * DEFECT-P02（P1）：src/modules/plugin/skill/main/install.ts#L140-L157

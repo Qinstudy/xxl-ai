@@ -3,7 +3,7 @@
 - **分支 / 基线**：`docs/xxl-ai-desk-requirements`（`2.1.1-SNAPSHOT`）
 - **整理日期**：2026-12-24
 - **实施原则**：零侵入生产代码（`xxl-ai-desk/src/` 零改动）+ 精确版本依赖（`vitest@5.1.2`）+ 独立测试根（`xxl-ai-desk/tests/`）+ 已知/新发现缺陷以 `it.fails()` 锁定正确行为
-- **实测结果**：**45 个测试文件全部通过 —— 185 passed | 51 expected fail（共 236 用例，耗时 4.02s）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；Phase 5：`27 passed | 10 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，基于 `master` 的 `fix/desk-harness-turn-history`）；`DEFECT-B01` 已提交上游 Issue `#19` 并通过 PR `#20` 拆至基于 `master` 的 `fix/desk-bot-apply-replan`），`type-check:test` 与既有构建链零回归。
+- **实测结果**：**53 个测试文件全部通过 —— 210 passed | 58 expected fail（共 268 用例）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；Phase 5：`27 passed | 10 expected fail`；Phase 6：`25 passed | 7 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，基于 `master` 的 `fix/desk-harness-turn-history`）；`DEFECT-B01` 已提交上游 Issue `#19` 并通过 PR `#20` 拆至基于 `master` 的 `fix/desk-bot-apply-replan`），`type-check:test` 与既有构建链零回归。
 
 > [!NOTE]
 > 本文档为独立分析沉淀，**未修改**现有 `docs/XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md`。下文 `DEFECT-H01` ~ `DEFECT-H11` 经用户复核后，再决定是否合入主待办清单或单开修复分支。
@@ -25,9 +25,13 @@ xxl-ai-desk/
     │   ├── harnessFixtures.ts      # ToolContext / ProviderConfig / 严格类型 HarnessDeps 桩
     │   └── sqlite.ts               # 隔离 DB 目录与 chat DTO / TurnMessageInput 夹具工厂
     └── modules/
-        ├── common/main/
-        │   ├── db/db.test.ts       # better-sqlite3 初始化、PRAGMA、不兼容/损坏备份重建
-        │   └── utils/pathGuard.test.ts
+        ├── common/
+        │   ├── main/
+        │   │   ├── db/db.test.ts       # better-sqlite3 初始化、PRAGMA、不兼容/损坏备份重建
+        │   │   └── utils/
+        │   │       ├── pathGuard.test.ts
+        │   │       └── watcherCacheAndBranding.test.ts
+        │   └── renderer/commonRendererUtils.test.ts
         ├── chat/
         │   ├── shared/metricsAndStep.test.ts
         │   ├── main/
@@ -61,7 +65,8 @@ xxl-ai-desk/
                 │   ├── shellPolicy.test.ts
                 │   ├── toolkitAndRegistry.test.ts
                 │   ├── fsTools.test.ts
-                │   └── askUserTool.test.ts
+                │   ├── askUserTool.test.ts
+                │   └── browserToolsAndShell.test.ts
                 ├── skill/skillTool.test.ts
             └── mcp/
                 ├── namingAndConvert.test.ts
@@ -72,7 +77,11 @@ xxl-ai-desk/
         ├── plugin/
         │   ├── agent/main/agentService.test.ts
         │   ├── project/main/projectAndMemory.test.ts
-        │   ├── mcp/main/mcpServiceAndClient.test.ts
+        │   ├── mcp/
+        │   │   ├── main/
+        │   │   │   ├── mcpServiceAndClient.test.ts
+        │   │   │   └── communityAndGithubDownload.test.ts
+        │   │   └── renderer/mcpSnippetAndRuleShape.test.ts
         │   ├── skill/main/skillImportAndInstall.test.ts
         │   └── knowledge/main/
         │       ├── chunkAndEmbedding.test.ts
@@ -83,9 +92,13 @@ xxl-ai-desk/
         │   │   ├── shared/contractsAndPrompt.test.ts
         │   │   └── main/
         │   │       ├── botServicesAndTasks.test.ts
-        │   │       └── botTurnAndSupervisor.test.ts
+        │   │       ├── botTurnAndSupervisor.test.ts
+        │   │       └── botDelegationMemoryAndStore.test.ts
         │   ├── translate/main/appCenterAndTranslate.test.ts
-        │   └── note/main/noteService.test.ts
+        │   ├── note/
+        │   │   ├── main/noteService.test.ts
+        │   │   └── renderer/noteRendererUtils.test.ts
+        │   └── toolbox/renderer/toolboxUtils.test.ts
         ├── toolPanel/file/main/fileGitObsAndBrowser.test.ts
         └── platform/main/platformServices.test.ts
 ```
@@ -236,14 +249,28 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `tests/modules/toolPanel/file/main/fileGitObsAndBrowser.test.ts` | `toolPanel/{file,git,observation,browser}/*` | 文件沙箱/二进制/上传去重、真实 Git 仓库全操作与重命名配对/监听引用计数、观测摘要、URL 归一 | 4 | 1 |
 | `tests/modules/platform/main/platformServices.test.ts` | `platform/main/*` + `common/main/utils/localFileRoots.ts` | 特权协议 `400/403/200/206/416`、另存为沙箱、Atom Feed 解析/跳过云版与 Pre-release/域名白名单 | 3 | 1 |
 | **Phase 5 小计** | **9 个测试套件** | **共 37 个用例** | **27** | **10** |
-| **总计（Phase 1–5）** | **45 个测试套件** | **共 236 个用例** | **185** | **51** |
+
+### 3.6 Phase 6 测试矩阵（浏览器/Shell/Watcher/社区/渲染层纯工具与 Bot Store）
+
+| 测试文件 | 对应源码 | 核心设计意图与不变量 | 通过 | 预期失败 |
+|---|---|---|---:|---:|
+| `tests/modules/harness/worker/tool/browserToolsAndShell.test.ts` | `harness/worker/tool/{browser/*,shell}.ts` + `toolPanel/browser/main/*` | 浏览器三工具全动作、动作桥配对/超时/取消、CDP 上传 attach-detach、`bash` 执行与 HITL 审批拦截 | 3 | 2 |
+| `tests/modules/common/main/utils/watcherCacheAndBranding.test.ts` | `common/main/utils/{directoryWatcher,ttlCache}.ts` + `brandingService.ts` | 目录监听引用计数与 50ms 去抖、TTL 过期/FIFO 淘汰、品牌资源 SVG 差异校验与替换删旧 | 3 | 0 |
+| `tests/modules/plugin/mcp/main/communityAndGithubDownload.test.ts` | `mcpSoAdapter.ts` + `skillsShAdapter.ts` + `githubDownload.ts` | 社区 HTML/JSON 解析与重试、tar.gz `strip:1` 解压、跳过 `.git`/symlink、拦截穿越/404/超限/取消 | 3 | 1 |
+| `tests/modules/appCenter/apps/bot/main/botDelegationMemoryAndStore.test.ts` | `bot/main/{delegation,memoryService}.ts` + `bot/renderer/store.ts` | 委派收尾回调、记忆阈值门控与并发去重、Pinia 队列/后台汇总隔离/`tasksSeq` 乱序丢弃 | 3 | 0 |
+| `tests/modules/common/renderer/commonRendererUtils.test.ts` | `common/renderer/{config/layout,utils/*}.ts` + `toolPanelStorage` | `desk-file` URL 编码、尺寸上限、IPC 错误剥离、快捷键精确匹配、防抖持久化剔除终端标签 | 4 | 1 |
+| `tests/modules/plugin/mcp/renderer/mcpSnippetAndRuleShape.test.ts` | `mcpSnippet.ts` + `ruleShape.ts` + `gitChangeTree.ts` | 安装片段评分与解析、定时频率识别、Git 多级变更树排序/计数/折叠拍平 | 3 | 1 |
+| `tests/modules/appCenter/apps/note/renderer/noteRendererUtils.test.ts` | `note/renderer/utils/{outline,tree,path}.ts` | ATX 标题大纲清洗与树构建、笔记树递归过滤、跨平台相对路径 | 2 | 1 |
+| `tests/modules/appCenter/apps/toolbox/renderer/toolboxUtils.test.ts` | `toolbox/renderer/utils/{diff,encoding,json,text,timestamp}.ts` | LCS 行级 diff、4 类编解码、JSON 校验定位与转义、文本 6 操作与统计、时间戳互转 | 4 | 1 |
+| **Phase 6 小计** | **8 个测试套件** | **共 32 个用例** | **25** | **7** |
+| **总计（Phase 1–6）** | **53 个测试套件** | **共 268 个用例** | **210** | **58** |
 
 ---
 
-## 四、实证发现的缺陷台账（共 51 个锁定用例）
+## 四、实证发现的缺陷台账（共 58 个锁定用例）
 
 > [!WARNING]
-> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，`fix/desk-harness-turn-history`）；`DEFECT-B01`（P0）已提交上游 Issue `#19`（关联 PR `#20`，`fix/desk-bot-apply-replan`）；其余 42 项待评审排期修复（Phase 5 新增 10 项，其中 `DEFECT-P02`、`DEFECT-N02` 为 P1，**无新增 P0 缺陷**）。
+> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，`fix/desk-harness-turn-history`）；`DEFECT-B01`（P0）已提交上游 Issue `#19`（关联 PR `#20`，`fix/desk-bot-apply-replan`）；其余 49 项待评审排期修复（Phase 6 新增 7 项，其中 `DEFECT-R03` 为 Windows **P1**，**无新增 P0 缺陷**）。
 
 | 编号 | 严重度 | 源码位置 | 缺陷摘要与最小复现 | 状态 / 建议修复方向 |
 |---|---|---|---|---|
@@ -296,15 +323,22 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `DEFECT-N02` | **P1** | `appCenter/apps/note/main/noteService.ts#L101-L106` | `assertNotResource` 按大小写敏感比对 `first === 'resource'`；在 Windows 大小写不敏感文件系统上，可通过 `Resource/...` 绕过 `resource` 保护区限制 | 待修复：Windows/macOS 大小写不敏感对比（`first.toLowerCase() === 'resource'`） |
 | `DEFECT-G01` | **P2** | `toolPanel/git/main/gitService.ts#L386-L398` | `getGitDiff` 在 `staged=false` 且 `git diff` 返回空 `stdout` 时直接调用 `untrackedDiff`，导致已提交无修改的已跟踪文件误返回伪造 `new file mode 100644` diff | 待修复：调用 `untrackedDiff` 前先确认文件确实处于 `untracked` 状态（如 `git ls-files --error-unmatch` 未命中） |
 | `DEFECT-U01` | **P2** | `platform/main/updateService.ts#L132-L154` | `parseVersion` 直接 `split('-')[0]` 剥离 `-SNAPSHOT` 等预发布后缀，导致当前运行 `2.1.1-SNAPSHOT` 时检测正式版 `v2.1.1` 返回 `hasUpdate: false` | 待修复：主次修订号相同时，若当前版本含预发布后缀而目标为正式版，应判定为有更新 |
+| `DEFECT-BR01` | **P2** | `harness/worker/tool/browser/tools.ts#L130-L133` | `browser_open(goto)` 用 `/^([a-z][a-z0-9+.-]*):/i` 提取协议，将合法本地地址 `localhost:3000` 误判为不支持协议 `'localhost'` 拒绝 | 待修复：校验协议前先放行 `localhost:\d+` 等无 `//` 端口形态，或改为识别 `scheme://` / `javascript:` / `file:` / `data:` |
+| `DEFECT-BR02` | **P3** | `toolPanel/browser/main/browserBridge.ts#L53, L61, L88` | 窗口未就绪、超时与关闭的错误提示硬编码中文，英文模式下仍返回中文文案 | 待修复：统一改为 `t(...)` 并补齐 `zh/en` 成对词条 |
+| `DEFECT-P05` | **P2** | `plugin/skill/main/community/skillsShAdapter.ts#L131`、`plugin/mcp/main/community/mcpSoAdapter.ts#L220` | `detailSkillSh('owner/../admin')` 与 `detailMcpSo('..')` 白名单正则允许 `.` 但未显式排除 `..` 段，导致可绕过校验发起越界 URL 请求 | 待修复：增加 `!id.split('/').includes('..')` / `!slug.includes('..')` 校验 |
+| `DEFECT-R01` | **P2** | `plugin/mcp/renderer/utils/mcpSnippet.ts#L67-L88, L149` | `parseCommandSnippet` 取 `tokens[addIndex - 1]` 导致 `claude mcp add my-server -- npx` 错把 `'mcp'` 当服务名；`parseJsonSnippet` 未回填 `mcpServers` 的键名 | 待修复：CLI 取 `addIndex + 1`（跳过 flags），JSON 外层取 `entry[0]` 回填缺省 `name` |
+| `DEFECT-R02` | **P2** | `appCenter/apps/note/renderer/utils/outline.ts#L60-L69` | `parseOutline` 关闭代码围栏仅检查首字符相同，未要求闭合长度 `>=` 开启长度且无 info string，4 反引号围栏内嵌 3 反引号会提前退出围栏误解析 `#` 注释为标题 | 待修复：记录开启围栏长度，闭合行仅匹配同字符且长度 `>=` 开启长度、后跟可选空白 |
+| `DEFECT-R03` | **P1** | `common/renderer/utils/localFileUrl.ts#L20-L29` | `fromLocalFileUrl(toLocalFileUrl('E:\\repo\\report.pdf'))` 返回带前导斜杠的 `'/E:/repo/report.pdf'`，Windows 上交给 `path.resolve` 会错拼为非法路径 `E:\E:\repo\report.pdf`，导致 Markdown 本地链接打开与文件卡片预览/下载失败 | 待修复：解码后若命中 `/^\/[a-zA-Z]:/` 则去掉前导 `/` |
+| `DEFECT-R04` | **P3** | `appCenter/apps/toolbox/renderer/utils/json.ts#L103-L115` | `unescapeJson('\\user')` 命中 `case 'u'` 后因 `sequence.slice(1)` 为空导致 `String.fromCharCode(NaN)` 产出 NUL 字节 `'\u0000ser'` | 待修复：仅在 `sequence.length === 5`（4 位合法十六进制）时按 `\uXXXX` 解码，否则保留原样 |
 
 ---
 
 ## 五、后续扩展路线图
 
-> **Phase 1–5（45 个测试套件 / 236 用例）已全部落地**，覆盖 `harness`、`common`、`chat`、`schedule`、`plugin/{agent,project,memory,mcp,skill,knowledge}`、`settings/{provider,settings}`、`appCenter/{appCenter,apps/{bot,translate,note}}`、`toolPanel/{file,git,observation,browser}` 与 `platform` 全主干模块。后续建议：
+> **Phase 1–6（53 个测试套件 / 268 用例）已全部落地**，已全面覆盖 `harness` 全部 9 组件（含浏览器三工具与 `bash`）、`common`（main/shared/renderer 纯工具）、`chat` 全分层、`schedule`、`plugin` 全子域（含社区适配器与 tar.gz 安全解压）、`settings`（含品牌资源）、`appCenter`（`bot` / `translate` / `note` / `toolbox`）、`toolPanel` 与 `platform` 全主干模块。后续建议：
 
-1. **优先修复剩余 P1 缺陷（按纯净上游分支流水线提 PR）**：`DEFECT-P02`（纯中文技能误安装）、`DEFECT-N02`（笔记 `Resource/` 大小写绕过）、`DEFECT-S01`（定时中止误判成功）、`DEFECT-B03` / `B04`（Bot 超时未中止会话 & 取消后复活）、`DEFECT-C03`（`truncated` 漏计步数）、`DEFECT-H01a/b/c` / `H03` / `H05b`（Windows 沙箱与 Shell 策略）。
-2. **后续可选方向**：按需补齐剩余 Renderer Vue 组件测试（如引入 `happy-dom` + `@vue/test-utils`）及端到端验收回归。
+1. **优先修复剩余 P1 缺陷（按纯净上游分支流水线提 PR）**：`DEFECT-R03`（Windows `desk-file://` 盘符前导斜杠）、`DEFECT-P02`（纯中文技能误安装）、`DEFECT-N02`（笔记 `Resource/` 大小写绕过）、`DEFECT-S01`（定时中止误判成功）、`DEFECT-B03` / `B04`（Bot 超时未中止会话 & 取消后复活）、`DEFECT-C03`（`truncated` 漏计步数）、`DEFECT-H01a/b/c` / `H03` / `H05b`（Windows 沙箱与 Shell 策略）。
+2. **后续可选方向**：引入 `happy-dom` + `@vue/test-utils` 补齐 DOM 渲染（如 `MarkdownBlock/sanitize.ts` 与核心 Vue SFC），并结合 Playwright CDP 开展真实 Electron 三进程端到端验收。
 
 ---
 

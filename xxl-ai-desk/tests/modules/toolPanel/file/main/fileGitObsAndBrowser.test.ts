@@ -172,7 +172,7 @@ describe('toolPanel（file / git / observation / browser）', () => {
     /* 监听引用计数：两次 watch、两次 unwatch；等待异步 repoRootOf 完成再释放，防 Windows 锁目录 */
     watchGitProject(1)
     watchGitProject(1)
-    await new Promise((r) => setTimeout(r, 120))
+    await new Promise((r) => setTimeout(r, 400))
     unwatchGitProject(1)
     unwatchGitProject(1)
   }, 15_000)
