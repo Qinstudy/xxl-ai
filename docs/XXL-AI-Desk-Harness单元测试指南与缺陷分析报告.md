@@ -3,7 +3,7 @@
 - **分支 / 基线**：`docs/xxl-ai-desk-requirements`（`2.1.1-SNAPSHOT`）
 - **整理日期**：2026-12-24
 - **实施原则**：零侵入生产代码（`xxl-ai-desk/src/` 零改动）+ 精确版本依赖（`vitest@5.1.2`）+ 独立测试根（`xxl-ai-desk/tests/`）+ 已知/新发现缺陷以 `it.fails()` 锁定正确行为
-- **实测结果**：**36 个测试文件全部通过 —— 158 passed | 41 expected fail（共 199 用例，耗时 1.90s）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 对应修复已通过 PR `#18` 拆至基于 `master` 的 `fix/desk-harness-turn-history`），`type-check:test` 与既有构建链零回归。
+- **实测结果**：**36 个测试文件全部通过 —— 158 passed | 41 expected fail（共 199 用例，耗时 1.90s）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 对应修复已通过 PR `#18` 拆至基于 `master` 的 `fix/desk-harness-turn-history`；`DEFECT-B01` 已提交上游 Issue `#19` 并通过 PR `#20` 拆至基于 `master` 的 `fix/desk-bot-apply-replan`），`type-check:test` 与既有构建链零回归。
 
 > [!NOTE]
 > 本文档为独立分析沉淀，**未修改**现有 `docs/XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md`。下文 `DEFECT-H01` ~ `DEFECT-H11` 经用户复核后，再决定是否合入主待办清单或单开修复分支。
@@ -217,7 +217,7 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 ## 四、实证发现的缺陷台账（`DEFECT-H01` ~ `H18`、`DEFECT-C01` ~ `C06`、`DEFECT-S01`、`DEFECT-K01`、`DEFECT-B01` ~ `B05`，共 41 个锁定用例）
 
 > [!WARNING]
-> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）；其余 33 项待评审排期修复（Phase 4 新发现 **`DEFECT-B01` 为 P0 级缺陷**，建议优先处理）。
+> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）；`DEFECT-B01`（P0）已提交上游 Issue `#19`，对应生产修复已独立拆至基于 `master` 的纯净上游 PR `#20`（`fix/desk-bot-apply-replan`）；其余 32 项待评审排期修复。
 
 | 编号 | 严重度 | 源码位置 | 缺陷摘要与最小复现 | 状态 / 建议修复方向 |
 |---|---|---|---|---|
@@ -255,7 +255,7 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `DEFECT-C06` | **P2** | `chat/renderer/store/messageMapping.ts#L180` | 只要 `record.content` 非空就无条件跳过 `lastAnswerId`，导致失败轮次（`record.content` 已被覆写为错误提示）丢失此前步骤的尝试正文 | 待修复：仅在最后事件正文与 `record.content` 同源（相等或包含）时跳过，否则保留为 `processOnly` |
 | `DEFECT-S01` | **P1** | `schedule/main/runner.ts#L97-L110` | `executeRun` 只监听 `payload.type === 'error'`，忽略 `payload.type === 'aborted'`；超时中止或人工停止会话时，运行日志与 `handleLastStatus` 会被误结算为 `'success'` | 待修复：在 observer 中记录 `aborted` 事件并按失败结算 |
 | `DEFECT-K01` | **P2** | `plugin/knowledge/main/embedding.ts#L104-L115` | `embedBatch` 直接执行 `item.embedding.map((value) => Number(value))`，未校验有限数值，服务端返回 `null` / 非数字字符串时会静默写入 `NaN` 污染向量库 | 待修复：校验 `typeof value === 'number' && Number.isFinite(value)`，非法即抛可读错误 |
-| `DEFECT-B01` | **P0** | `appCenter/apps/bot/main/taskService.ts#L285-L295` | `applyReplan` 重构 `mergedProgress` 时使用 `progress.find(item => item.status === 'success' && keptPlan.some(...))`，未按步骤号 `no` 一一关联；保留 ≥2 个成功步骤时会把 Step 2 进度与 `sessionId` 串写为 Step 1，且追加与已成功步骤同 `(projectId, title)` 的新步骤时会被直接标成 `'success'` 而跳过执行 | **最高优先级待修复**：直接按索引对应 `keptPlan` 的原步骤进度（`index < keptPlan.length ? keptProgress[index] : pending`） |
+| `DEFECT-B01` | **P0** | `appCenter/apps/bot/main/taskService.ts#L285-L295` | `applyReplan` 重构 `mergedProgress` 时使用 `progress.find(item => item.status === 'success' && keptPlan.some(...))`，未按步骤号 `no` 一一关联；保留 ≥2 个成功步骤时会把 Step 2 进度与 `sessionId` 串写为 Step 1，且追加与已成功步骤同 `(projectId, title)` 的新步骤时会被直接标成 `'success'` 而跳过执行 | 本分支 `it.fails()` 锁定；**已提上游 Issue `#19`，修复已拆至基于 `master` 的纯净上游 PR `#20`（`fix/desk-bot-apply-replan`）** |
 | `DEFECT-B02` | **P2** | `appCenter/apps/bot/main/botService.ts#L204-L215` | `saveBot` 仅检查 `provider.models.some(id === modelId)`，未复用 `isSessionModel` 拒绝 `embedding` 类型模型，导致可保存非法对话模型并在运行时报错 | 待修复：复用 `resolveSessionModelTarget` 或校验 `isSessionModel(model)` |
 | `DEFECT-B03` | **P1** | `appCenter/apps/bot/main/supervisor.ts#L261-L271` | 任务超过 `timeoutMinutes` 超时失败时，`inspectTask` 仅调用 `failTask(task.id, null, ...)`，既未调用 `abortTurn(sessionId)` 中止运行中子会话，也未标失败当前步骤 | 待修复：超时时先对运行中步骤子会话调用 `abortTurn`，并将当前步骤传给 `failTask` |
 | `DEFECT-B04` | **P1** | `appCenter/apps/bot/main/supervisor.ts#L273-L289` | `await planTask(task)` 异步返回后未重新检查任务状态；若等待期间用户取消了任务，`initPlan` 会将 `cancelled` 直接覆写回 `running`，导致已取消任务复活 | 待修复：`initPlan` 前重新读取任务状态，非 `pending` / `running` 则放弃落库 |
