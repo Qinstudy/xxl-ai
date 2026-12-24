@@ -1,9 +1,9 @@
-# XXL-AI-Desk Harness / Chat 单元测试指南与缺陷分析报告
+# XXL-AI-Desk 全模块单元测试指南与缺陷分析报告
 
 - **分支 / 基线**：`docs/xxl-ai-desk-requirements`（`2.1.1-SNAPSHOT`）
-- **整理日期**：2026-12-23
+- **整理日期**：2026-12-24
 - **实施原则**：零侵入生产代码（`xxl-ai-desk/src/` 零改动）+ 精确版本依赖（`vitest@5.1.2`）+ 独立测试根（`xxl-ai-desk/tests/`）+ 已知/新发现缺陷以 `it.fails()` 锁定正确行为
-- **实测结果**：**29 个测试文件全部通过 —— 130 passed | 34 expected fail（共 164 用例，耗时 1.39s）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`，其中含 `DEFECT-H14` 真实 SQLite 端到端回归锁定；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 对应修复已通过 PR `#18` 拆至基于 `master` 的 `fix/desk-harness-turn-history`），`type-check:test` 与既有构建链零回归。
+- **实测结果**：**36 个测试文件全部通过 —— 158 passed | 41 expected fail（共 199 用例，耗时 1.90s）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 对应修复已通过 PR `#18` 拆至基于 `master` 的 `fix/desk-harness-turn-history`），`type-check:test` 与既有构建链零回归。
 
 > [!NOTE]
 > 本文档为独立分析沉淀，**未修改**现有 `docs/XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md`。下文 `DEFECT-H01` ~ `DEFECT-H11` 经用户复核后，再决定是否合入主待办清单或单开修复分支。
@@ -63,9 +63,20 @@ xxl-ai-desk/
                 │   ├── fsTools.test.ts
                 │   └── askUserTool.test.ts
                 ├── skill/skillTool.test.ts
-                └── mcp/
-                    ├── namingAndConvert.test.ts
-                    └── runtimeAndMainBridge.test.ts
+            └── mcp/
+                ├── namingAndConvert.test.ts
+                └── runtimeAndMainBridge.test.ts
+        ├── schedule/
+        │   ├── shared/ruleAndValidate.test.ts
+        │   └── main/scheduleRuntime.test.ts
+        ├── plugin/knowledge/main/
+        │   ├── chunkAndEmbedding.test.ts
+        │   └── knowledgeServices.test.ts
+        └── appCenter/apps/bot/
+            ├── shared/contractsAndPrompt.test.ts
+            └── main/
+                ├── botServicesAndTasks.test.ts
+                └── botTurnAndSupervisor.test.ts
 ```
 
 ### 1.2 核心设计决策
@@ -186,14 +197,27 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `tests/modules/chat/renderer/turnStepsAndStepView.test.ts` | `chat/renderer/{utils/turnSteps,config/stepView,utils/format}.ts` | `buildMessageSteps` 聚合、过滤脱敏思考、稳定排序、兜底步骤；`STEP_VIEWS` 全覆盖与摘要截断 | 4 | 1 |
 | `tests/modules/chat/renderer/messageMappingStreamAndQueue.test.ts` | `chat/renderer/{store/{messageMapping,stream,queue},composables/useRecentSessions}.ts` | 按需加载、`retry` 不合并、80ms 流式节流与多会话隔离、FIFO 队列删空键、最近会话 LRU 上限 10 | 3 | 2 |
 | **Phase 3 小计** | **6 个测试套件** | **共 31 个用例** | **24** | **7** |
-| **总计（Phase 1 + 2 + 3）** | **29 个测试套件** | **共 164 个用例** | **130** | **34** |
+
+### 3.4 Phase 4 测试矩阵（业务域：`schedule` / `plugin/knowledge` / `appCenter/apps/bot`）
+
+| 测试文件 | 对应源码 | 核心设计意图与不变量 | 通过 | 预期失败 |
+|---|---|---|---:|---:|
+| `tests/modules/schedule/shared/ruleAndValidate.test.ts` | `schedule/shared/{rule,validate}.ts` | Quartz 7 段表达式解析/归一/`L` 末尾；`croner` 日周交集；最小 60s 间隔与字段校验 | 4 | 0 |
+| `tests/modules/schedule/main/scheduleRuntime.test.ts` | `schedule/main/{scheduledTaskService,runLog,runner,inspection}.ts` | 自然排序、部分唯一索引幂等、并发与阻塞策略（`skip`/`force`）、单链巡检超时先 `abort` 后强制结算 | 4 | 1 |
+| `tests/modules/plugin/knowledge/main/chunkAndEmbedding.test.ts` | `plugin/knowledge/main/{chunk,embedding,documentParse}.ts` | 段落优先分片与 overlap；16 条分批/乱序重排/异常；Float32 与余弦边界；txt/md 清洗 | 5 | 1 |
+| `tests/modules/plugin/knowledge/main/knowledgeServices.test.ts` | `plugin/knowledge/main/{knowledgeBaseService,knowledgeDocService,retrievalService}.ts` | 参数变化清旧向量、`topK` 保留向量；上传故障隔离与磁盘级联；多库缓存复用与降级 | 3 | 0 |
+| `tests/modules/appCenter/apps/bot/shared/contractsAndPrompt.test.ts` | `bot/shared/contracts.ts` + `bot/main/prompt.ts` | 事件过滤/上限 50；仅查绑定项目会话（上限 20）；`toChatMessages` 隔离同步消息 | 4 | 0 |
+| `tests/modules/appCenter/apps/bot/main/botServicesAndTasks.test.ts` | `bot/main/{botService,messageService,projectSession,taskService}.ts` | 单行懒创建、历史隔离、会话复用与 12k 截断、任务全生命周期与命令 | 4 | 3 |
+| `tests/modules/appCenter/apps/bot/main/botTurnAndSupervisor.test.ts` | `bot/main/{decision,turn,supervisor}.ts` + `bot/worker/loop/chat.ts` | JSON 决策、5 轮工具循环、`inspectTask` 状态机、阻塞单次提示、流式与 `abortChat` | 4 | 2 |
+| **Phase 4 小计** | **7 个测试套件** | **共 35 个用例** | **28** | **7** |
+| **总计（Phase 1 + 2 + 3 + 4）** | **36 个测试套件** | **共 199 个用例** | **158** | **41** |
 
 ---
 
-## 四、实证发现的缺陷台账（`DEFECT-H01` ~ `DEFECT-H18`、`DEFECT-C01` ~ `DEFECT-C06`，共 34 个锁定用例）
+## 四、实证发现的缺陷台账（`DEFECT-H01` ~ `H18`、`DEFECT-C01` ~ `C06`、`DEFECT-S01`、`DEFECT-K01`、`DEFECT-B01` ~ `B05`，共 41 个锁定用例）
 
 > [!WARNING]
-> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）；其余 26 项待评审排期修复。
+> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）；其余 33 项待评审排期修复（Phase 4 新发现 **`DEFECT-B01` 为 P0 级缺陷**，建议优先处理）。
 
 | 编号 | 严重度 | 源码位置 | 缺陷摘要与最小复现 | 状态 / 建议修复方向 |
 |---|---|---|---|---|
@@ -229,19 +253,22 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `DEFECT-C04` | **P2** | `chat/renderer/utils/turnSteps.ts#L140` | `ensureStep(rawNo)` 在 `rawNo <= 0` 时取 `max(keys, 0) + 1`；首轮模型响应前连续触发两次 `stepNo=0` 的 `retry` 事件时，第 1 次占 Step 1，第 2 次会被误拆为幽灵 Step 2 | 待修复：缺失/0 步骤号且尚未存在真实模型步骤时统一附着到 Step 1 |
 | `DEFECT-C05` | **P2** | `chat/renderer/store/messageMapping.ts#L135-L147` | `appendFinalContent` 在调用 `markFailedPart` / `appendPart(abortNote)` 之前执行 `refreshContent(message)`，导致 `aborted` 与无 `error` 失败轮次兜底提示未同步写入 `message.content` | 待修复：在追加兜底片段后再执行 `refreshContent(message)` |
 | `DEFECT-C06` | **P2** | `chat/renderer/store/messageMapping.ts#L180` | 只要 `record.content` 非空就无条件跳过 `lastAnswerId`，导致失败轮次（`record.content` 已被覆写为错误提示）丢失此前步骤的尝试正文 | 待修复：仅在最后事件正文与 `record.content` 同源（相等或包含）时跳过，否则保留为 `processOnly` |
+| `DEFECT-S01` | **P1** | `schedule/main/runner.ts#L97-L110` | `executeRun` 只监听 `payload.type === 'error'`，忽略 `payload.type === 'aborted'`；超时中止或人工停止会话时，运行日志与 `handleLastStatus` 会被误结算为 `'success'` | 待修复：在 observer 中记录 `aborted` 事件并按失败结算 |
+| `DEFECT-K01` | **P2** | `plugin/knowledge/main/embedding.ts#L104-L115` | `embedBatch` 直接执行 `item.embedding.map((value) => Number(value))`，未校验有限数值，服务端返回 `null` / 非数字字符串时会静默写入 `NaN` 污染向量库 | 待修复：校验 `typeof value === 'number' && Number.isFinite(value)`，非法即抛可读错误 |
+| `DEFECT-B01` | **P0** | `appCenter/apps/bot/main/taskService.ts#L285-L295` | `applyReplan` 重构 `mergedProgress` 时使用 `progress.find(item => item.status === 'success' && keptPlan.some(...))`，未按步骤号 `no` 一一关联；保留 ≥2 个成功步骤时会把 Step 2 进度与 `sessionId` 串写为 Step 1，且追加与已成功步骤同 `(projectId, title)` 的新步骤时会被直接标成 `'success'` 而跳过执行 | **最高优先级待修复**：直接按索引对应 `keptPlan` 的原步骤进度（`index < keptPlan.length ? keptProgress[index] : pending`） |
+| `DEFECT-B02` | **P2** | `appCenter/apps/bot/main/botService.ts#L204-L215` | `saveBot` 仅检查 `provider.models.some(id === modelId)`，未复用 `isSessionModel` 拒绝 `embedding` 类型模型，导致可保存非法对话模型并在运行时报错 | 待修复：复用 `resolveSessionModelTarget` 或校验 `isSessionModel(model)` |
+| `DEFECT-B03` | **P1** | `appCenter/apps/bot/main/supervisor.ts#L261-L271` | 任务超过 `timeoutMinutes` 超时失败时，`inspectTask` 仅调用 `failTask(task.id, null, ...)`，既未调用 `abortTurn(sessionId)` 中止运行中子会话，也未标失败当前步骤 | 待修复：超时时先对运行中步骤子会话调用 `abortTurn`，并将当前步骤传给 `failTask` |
+| `DEFECT-B04` | **P1** | `appCenter/apps/bot/main/supervisor.ts#L273-L289` | `await planTask(task)` 异步返回后未重新检查任务状态；若等待期间用户取消了任务，`initPlan` 会将 `cancelled` 直接覆写回 `running`，导致已取消任务复活 | 待修复：`initPlan` 前重新读取任务状态，非 `pending` / `running` 则放弃落库 |
+| `DEFECT-B05` | **P2** | `appCenter/apps/bot/main/taskService.ts#L480-L497` | `taskCommand('retry')` 对运行中任务重置进度后始终返回 `0`，导致调用方不会中止旧的子会话 | 待修复：当旧状态为 `running` 且存在运行中步骤 `sessionId` 时返回该 ID 供调用方中止 |
 
 ---
 
-## 五、Phase 4 扩展路线图
+## 五、后续扩展路线图
 
-> `harness` 全 9 组件（Phase 1 + Phase 2，23 个测试套件 / 133 用例）与 `common/main/db` + `chat` 全分层（Phase 3，6 个测试套件 / 31 用例）已落地，下一步推进到业务域模块：
+> `harness` 全 9 组件（Phase 1 + 2）、`common/main/db` + `chat` 全分层（Phase 3）以及 `schedule` / `plugin/knowledge` / `appCenter/apps/bot`（Phase 4，共 **36 个测试套件 / 199 用例**）已全部落地：
 
-1. **`appCenter/apps/bot`**
-   - 任务状态机、巡检并发去重、项目会话复用、`session_read` 截断与历史隔离。
-2. **`plugin/knowledge`**
-   - 分片重叠边界、余弦相似度排序与降级、文档 DB 与磁盘一致性（关联 `TODO-08`）。
-3. **`schedule`**
-   - Croner 表达式归一化、`(task_id, slot_at)` 幂等、阻塞策略与无人值守触发。
+1. **优先修复高危缺陷（独立纯净上游 PR）**：`DEFECT-B01`（P0 Bot 重规划串进度/跳过执行），及 `DEFECT-S01`、`DEFECT-B03`、`DEFECT-B04`、`DEFECT-C03`（P1）。
+2. **Phase 5 可选扩展**：`plugin/{agent,mcp,skill,project,memory}`、`settings/provider`、`appCenter/apps/translate` 及 `toolPanel/{file,git,observation}`。
 
 ---
 
