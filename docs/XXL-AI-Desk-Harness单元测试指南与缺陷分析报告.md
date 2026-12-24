@@ -1,9 +1,9 @@
-# XXL-AI-Desk Harness Phase 1 单元测试指南与缺陷分析报告
+# XXL-AI-Desk Harness / Chat 单元测试指南与缺陷分析报告
 
 - **分支 / 基线**：`docs/xxl-ai-desk-requirements`（`2.1.1-SNAPSHOT`）
 - **整理日期**：2026-12-23
 - **实施原则**：零侵入生产代码（`xxl-ai-desk/src/` 零改动）+ 精确版本依赖（`vitest@5.1.2`）+ 独立测试根（`xxl-ai-desk/tests/`）+ 已知/新发现缺陷以 `it.fails()` 锁定正确行为
-- **实测结果**：**23 个测试文件全部通过 —— 106 passed | 27 expected fail（共 133 用例，耗时 3.73s）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 对应修复已通过 PR `#18` 拆至基于 `master` 的 `fix/desk-harness-turn-history`），`type-check:test` 与既有构建链零回归。
+- **实测结果**：**29 个测试文件全部通过 —— 130 passed | 34 expected fail（共 164 用例，耗时 1.39s）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`，其中含 `DEFECT-H14` 真实 SQLite 端到端回归锁定；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 对应修复已通过 PR `#18` 拆至基于 `master` 的 `fix/desk-harness-turn-history`），`type-check:test` 与既有构建链零回归。
 
 > [!NOTE]
 > 本文档为独立分析沉淀，**未修改**现有 `docs/XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md`。下文 `DEFECT-H01` ~ `DEFECT-H11` 经用户复核后，再决定是否合入主待办清单或单开修复分支。
@@ -22,10 +22,20 @@ xxl-ai-desk/
     ├── setup.ts                    # 全局钩子：静默 Mock electron-log/main + 注册 harness i18n 词条
     ├── helpers/
     │   ├── tempDir.ts              # 隔离临时目录夹具（createTempDir + cleanup）
-    │   └── harnessFixtures.ts      # ToolContext / ProviderConfig / 严格类型 HarnessDeps 桩
+    │   ├── harnessFixtures.ts      # ToolContext / ProviderConfig / 严格类型 HarnessDeps 桩
+    │   └── sqlite.ts               # 隔离 DB 目录与 chat DTO / TurnMessageInput 夹具工厂
     └── modules/
-        ├── common/main/utils/
-        │   └── pathGuard.test.ts
+        ├── common/main/
+        │   ├── db/db.test.ts       # better-sqlite3 初始化、PRAGMA、不兼容/损坏备份重建
+        │   └── utils/pathGuard.test.ts
+        ├── chat/
+        │   ├── shared/metricsAndStep.test.ts
+        │   ├── main/
+        │   │   ├── sessionService.test.ts
+        │   │   └── metricsAndEventService.test.ts
+        │   └── renderer/
+        │       ├── turnStepsAndStepView.test.ts
+        │       └── messageMappingStreamAndQueue.test.ts
         └── harness/
             ├── shared/
             │   ├── messageStatus.test.ts
@@ -33,19 +43,29 @@ xxl-ai-desk/
             │   └── content/historyAndSerialize.test.ts
             ├── main/
             │   ├── content/prompt.test.ts
+            │   ├── loop/turn.test.ts
             │   ├── model/target.test.ts
-            │   └── session/statusAndInteraction.test.ts
+            │   ├── runtime/host.test.ts
+            │   └── session/
+            │       ├── statusAndInteraction.test.ts
+            │       └── summaryAndMemoryMain.test.ts
             └── worker/
                 ├── content/token.test.ts
+                ├── loop/loopAndMessage.test.ts
                 ├── model/buildAndInvoke.test.ts
                 ├── runtime/sandbox.test.ts
+                ├── session/
+                │   ├── runtime.test.ts
+                │   └── summaryAndMemoryWorker.test.ts
                 ├── tool/
                 │   ├── shellPolicy.test.ts
                 │   ├── toolkitAndRegistry.test.ts
                 │   ├── fsTools.test.ts
                 │   └── askUserTool.test.ts
                 ├── skill/skillTool.test.ts
-                └── mcp/namingAndConvert.test.ts
+                └── mcp/
+                    ├── namingAndConvert.test.ts
+                    └── runtimeAndMainBridge.test.ts
 ```
 
 ### 1.2 核心设计决策
@@ -154,14 +174,26 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `tests/modules/harness/main/session/summaryAndMemoryMain.test.ts` | `main/session/summary.ts` + `main/memory/trigger.ts` | 压缩三阈值与并发去重；5 分钟保鲜期与多会话转录过滤；失败保留旧值 | 3 | 1 |
 | `tests/modules/harness/main/loop/turn.test.ts` | `harness/main/loop/turn.ts` | RAG 预检索附着 `stepNo=1`；3s 草稿落库；多模态附件与指纹；丢弃清理 | 5 | 3 |
 | **Phase 2 小计** | **7 个测试套件** | **共 38 个用例** | **29** | **9** |
-| **总计（Phase 1 + 2）** | **23 个测试套件** | **共 133 个用例** | **106** | **27** |
+
+### 3.3 Phase 3 测试矩阵（`common/main/db` + `chat` 全分层 + 真实内存 SQLite）
+
+| 测试文件 | 对应源码 | 核心设计意图与不变量 | 通过 | 预期失败 |
+|---|---|---|---:|---:|
+| `tests/modules/common/main/db/db.test.ts` | `common/main/db/index.ts` | `INCREMENTAL` / `WAL` 初始化与种子；缺列/旧必填列/损坏库自动备份重建；扩展列兼容不重建 | 4 | 0 |
+| `tests/modules/chat/shared/metricsAndStep.test.ts` | `chat/shared/{metrics,step}.ts` | 指标与上下文 JSON 往返归一/非法归零；`resolveToolStepKind` 全工具与浏览器三工具映射 | 6 | 0 |
+| `tests/modules/chat/main/sessionService.test.ts` | `chat/main/sessionService.ts` | 真实 SQLite CRUD、轮次快照生命周期、分页钳位、多模态历史重建、级联删除与附件校验、联调 `runTurn` | 5 | 3 |
+| `tests/modules/chat/main/metricsAndEventService.test.ts` | `chat/main/{metricsService,eventService}.ts` | 增量指标投影与 sink 推送；水位/轮次失配自动重建；仅清理 `llm_data.request` 保留响应与工具结果 | 2 | 1 |
+| `tests/modules/chat/renderer/turnStepsAndStepView.test.ts` | `chat/renderer/{utils/turnSteps,config/stepView,utils/format}.ts` | `buildMessageSteps` 聚合、过滤脱敏思考、稳定排序、兜底步骤；`STEP_VIEWS` 全覆盖与摘要截断 | 4 | 1 |
+| `tests/modules/chat/renderer/messageMappingStreamAndQueue.test.ts` | `chat/renderer/{store/{messageMapping,stream,queue},composables/useRecentSessions}.ts` | 按需加载、`retry` 不合并、80ms 流式节流与多会话隔离、FIFO 队列删空键、最近会话 LRU 上限 10 | 3 | 2 |
+| **Phase 3 小计** | **6 个测试套件** | **共 31 个用例** | **24** | **7** |
+| **总计（Phase 1 + 2 + 3）** | **29 个测试套件** | **共 164 个用例** | **130** | **34** |
 
 ---
 
-## 四、实证发现的缺陷台账（`DEFECT-H01` ~ `DEFECT-H18`，共 27 个锁定用例）
+## 四、实证发现的缺陷台账（`DEFECT-H01` ~ `DEFECT-H18`、`DEFECT-C01` ~ `DEFECT-C06`，共 34 个锁定用例）
 
 > [!WARNING]
-> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）；其余 20 项待评审排期修复。
+> 以下所有缺陷均已通过真实 `vitest` 用例在本分支上以 `it.fails()` 零侵入锁定。其中 `DEFECT-H06a/b`、`DEFECT-H08a/b` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#17`（`fix/desk-harness-edit-history`）；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 的生产修复已独立拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）；其余 26 项待评审排期修复。
 
 | 编号 | 严重度 | 源码位置 | 缺陷摘要与最小复现 | 状态 / 建议修复方向 |
 |---|---|---|---|---|
@@ -185,27 +217,31 @@ it.fails('期望的正确行为描述（DEFECT-Hxx）', () => {
 | `DEFECT-H12` | **P1** | `harness/worker/session/runtime.ts#L25-L37` | `acquireAgent` 把 `create()` 返回的 Promise 直接缓存且未挂失败清理；首次构建 reject 后，相同 `sessionId + fingerprint` 永久命中失败 Promise | 待修复：在 `runtime.catch(() => { if (runtimes.get(sessionId)?.runtime === runtime) runtimes.delete(sessionId) })` 自动驱逐 |
 | `DEFECT-H13a` | **P1** | `harness/worker/loop/index.ts#L387-L389` | 首轮带 `knowledgeContext` 提问已入上下文（文本为 `${knowledgeContext}\n\n${text}`）后抛错，`hasUserText(agent, text)` 严格比对原 `text` 返回 `false`，导致重试复位 `first=true` 重复注入 RAG 与图片 | 待修复：按首轮实际已发送文本或布尔标记判断用户提问是否已入上下文 |
 | `DEFECT-H13b` | **P1** | `harness/worker/loop/index.ts#L326-L333` | `lastAssistant(agent)` 从末尾扫描未限定 `>= start`；若上下文已有上一轮 `assistant(stop)` 且本轮 `prompt` 静默返回未产新消息，会误判为本轮 `done` | 待修复：`lastAssistant` 增加 `start` 下界或直接读取 `slice(start)` 范围 |
-| `DEFECT-H14` | **P0** | `harness/main/loop/turn.ts#L486-L488` | 使用 `Math.max(summary.lastMessageId, turnId)` 作为 `afterId` 传给 `listHistoryMessagesAfter`（底层 SQL 为 `WHERE id > afterId`）；因 `turnId` 是本轮刚插入的新用户消息 ID，大于此前所有消息，**导致多轮会话全部历史上下文被清空** | 本分支 `it.fails()` 锁定；**修复已拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）** |
+| `DEFECT-H14` | **P0** | `harness/main/loop/turn.ts#L486-L488` | 使用 `Math.max(summary.lastMessageId, turnId)` 作为 `afterId` 传给 `listHistoryMessagesAfter`（底层 SQL 为 `WHERE id > afterId`）；因 `turnId` 是本轮刚插入的新用户消息 ID，大于此前所有消息，**导致多轮会话全部历史上下文被清空** | 本分支 `it.fails()` 锁定（含 `chat/main/sessionService.test.ts` 真实 SQLite 端到端回归锁定）；**修复已拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）** |
 | `DEFECT-H15` | **P1** | `harness/main/loop/turn.ts#L370, L381` | `fail()` 先调用一次 `describeError`，随后 `emitEvent({ type: 'error', message: tip })` 在 `contextReady=true` 时再次调用 `describeError`，导致渲染层收到的错误文案双层嵌套重复 | 本分支 `it.fails()` 锁定；**修复已拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）** |
 | `DEFECT-H16` | **P1** | `harness/main/loop/turn.ts#L567-L576` | 运行中调用 `abortTurn(sessionId)` 后若 worker 返回 `{ ok: true, messages }`，`runTurn` 在 `finally` 改为 `aborted` 之前仍会先写 `completed` 并触发 `maybeCompressSession` / `maybeGenerateMemory` | 本分支 `it.fails()` 锁定；**修复已拆至基于 `master` 的纯净上游 PR `#18`（`fix/desk-harness-turn-history`）** |
 | `DEFECT-H17a` | **P2** | `harness/main/runtime/host.ts#L115, L216` | `runTurnRuntime` 的 busy 提示与非退出态进程异常退出提示硬编码中文，未走 `t('runtime.sessionBusy')` / `t('runtime.error.runtimeProcessExited')` | 待修复：统一改为 `t(...)` 取词 |
 | `DEFECT-H17b` | **P2** | `harness/main/runtime/host.ts#L137-L145` | `browser-action` 未校验 `sessionActiveResolver` 且缺少 `.catch()`；已删会话仍驱动渲染层动作，且 `requestBrowserAction` reject 会引发 Unhandled Rejection 与 worker 工具悬挂 | 待修复：先校验 `sessionActiveResolver`，并给 `.then(...)` 补 `.catch()` 回传 `{ ok: false, error }` |
 | `DEFECT-H18` | **P2** | `harness/main/memory/trigger.ts#L183` | `maybeGenerateMemory` 异步等待模型返回后未复核 `data.getProject(project.id)`；生成期间若项目被删除仍会写入孤儿记忆 | 待修复：落库前复核项目仍存在 |
+| `DEFECT-C01` | **P2** | `chat/main/metricsService.ts#L316, L328-L333` | `rebuildSessionMetrics` 在会话已无任何成功模型事件时，`latestContextOf` 回退保留旧 `row.contextJson`；删除全部消息后 `context.used` 仍不为 0 | 待修复：无成功模型事件且会话消息清空时重置为 `EMPTY_SESSION_CONTEXT` |
+| `DEFECT-C02` | **P2** | `chat/main/sessionService.ts#L270` | `updateSession` 仅对 `existing.triggerType === 'schedule'` 锁定 `autonomous`；更新 `triggerType='bot'` 会话传入 `collaborationMode: 'ask-user'` 时，数据库原始列会被写脏（DTO 读取层虽兜底掩盖） | 待修复：复用 `resolveSessionCollaborationMode` 统一归一后再落库 |
+| `DEFECT-C03` | **P1** | `chat/main/sessionService.ts#L819-L826` | `eventStatusOf` 仅将 `success` / `aborted` 原样映射，其余状态（含 `stopReason='length'` 正常截断续写对应的 `'truncated'`）一律落为 `'error'`，导致 `metrics.steps` 漏计且观测页误标红 | 待修复：区分正常截断续写（`truncated`）与真实模型错误，计入成功步数或单独状态 |
+| `DEFECT-C04` | **P2** | `chat/renderer/utils/turnSteps.ts#L140` | `ensureStep(rawNo)` 在 `rawNo <= 0` 时取 `max(keys, 0) + 1`；首轮模型响应前连续触发两次 `stepNo=0` 的 `retry` 事件时，第 1 次占 Step 1，第 2 次会被误拆为幽灵 Step 2 | 待修复：缺失/0 步骤号且尚未存在真实模型步骤时统一附着到 Step 1 |
+| `DEFECT-C05` | **P2** | `chat/renderer/store/messageMapping.ts#L135-L147` | `appendFinalContent` 在调用 `markFailedPart` / `appendPart(abortNote)` 之前执行 `refreshContent(message)`，导致 `aborted` 与无 `error` 失败轮次兜底提示未同步写入 `message.content` | 待修复：在追加兜底片段后再执行 `refreshContent(message)` |
+| `DEFECT-C06` | **P2** | `chat/renderer/store/messageMapping.ts#L180` | 只要 `record.content` 非空就无条件跳过 `lastAnswerId`，导致失败轮次（`record.content` 已被覆写为错误提示）丢失此前步骤的尝试正文 | 待修复：仅在最后事件正文与 `record.content` 同源（相等或包含）时跳过，否则保留为 `processOnly` |
 
 ---
 
-## 五、Phase 3 扩展路线图
+## 五、Phase 4 扩展路线图
 
-> `harness` 全 9 组件（Phase 1 + Phase 2，23 个测试套件 / 133 用例）已打透，下一步推进到真实内存 SQLite/Drizzle 夹具与业务域：
+> `harness` 全 9 组件（Phase 1 + Phase 2，23 个测试套件 / 133 用例）与 `common/main/db` + `chat` 全分层（Phase 3，6 个测试套件 / 31 用例）已落地，下一步推进到业务域模块：
 
-1. **`chat` 模块（跑通 L2 内存 SQLite 夹具）**
-   - 搭建 `tests/helpers/sqlite.ts`（基于 Node 24 原生加载的 `better-sqlite3` `:memory:` + 各模块 `ddl.ts`）。
-   - 覆盖 `sessionService`（重点回归 `DEFECT-H14` 涉及的 `listHistoryMessagesAfter` 语义）、`eventService`（`llm_data.request` 开发者模式清理）、`metricsService`（投影与水位重建）。
-   - 覆盖渲染层纯函数 `turnSteps.ts`、`stepView.ts`、`messageMapping.ts`。
-2. **`appCenter/apps/bot`、`plugin/knowledge`、`schedule`**
-   - Bot：任务状态机、巡检并发去重、项目会话复用、`session_read` 截断与历史隔离。
-   - 知识库：分片重叠边界、余弦相似度排序与降级、文档 DB 与磁盘一致性（关联 `TODO-08`）。
-   - 调度：Croner 表达式归一化、`(task_id, slot_at)` 幂等、阻塞策略与无人值守触发。
+1. **`appCenter/apps/bot`**
+   - 任务状态机、巡检并发去重、项目会话复用、`session_read` 截断与历史隔离。
+2. **`plugin/knowledge`**
+   - 分片重叠边界、余弦相似度排序与降级、文档 DB 与磁盘一致性（关联 `TODO-08`）。
+3. **`schedule`**
+   - Croner 表达式归一化、`(task_id, slot_at)` 幂等、阻塞策略与无人值守触发。
 
 ---
 
