@@ -29,6 +29,7 @@ import com.xxl.tool.response.Response;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -290,6 +291,101 @@ class ChatToolTest {
                 eq(null), eq(SessionMessageStatusEnum.SUCCESS.getCode()), any(Date.class));
         verify(sessionTool).finishSession(1L, SessionStatusEnum.COMPLETED);
         verify(chatTaskQueueTool).ackTask(RecordId.of("10-0"));
+    }
+
+    /* U2-W01 / ARCH-C07：RagTraceAdvisor 先于 ModelRequestAdvisor 打开 Step 1 导致 step=1 冻结空 requestTrace */
+    @Test
+    @ExpectedDefect(value = "ARCH-C07",
+            reason = "RagTraceAdvisor 先于 ModelRequestAdvisor 触发 onToolCall 打开 Step 1，冻结了空 requestTrace；随后 ModelRequestAdvisor 写入的 Req1 延迟落到 Step 2，导致 step=1 缺失 llm_data.request 且后续步骤错位")
+    void u2_w01_step1ShouldCaptureModelRequestTraceWhenRagOpensStepFirst() throws Exception {
+        prepareLlmDependencies(2L, 6L, 1L);
+        when(chatSseMessageQueueTool.sessionData(1L)).thenReturn("{\"sessionId\":1,\"status\":\"completed\"}");
+        when(llmChatTool.chat(any(), any())).thenAnswer(inv -> {
+            LlmChatTool.ChatCallbacks cb = inv.getArgument(1);
+            ToolCallEvent ragStart = new ToolCallEvent("rag-1", "KnowledgeRetrieval",
+                    ToolCallEvent.STATUS_RUNNING, ToolCallEvent.SOURCE_RAG, "KB", "{}", null, null, 0L);
+            ToolCallEvent ragEnd = new ToolCallEvent("rag-1", "KnowledgeRetrieval",
+                    ToolCallEvent.STATUS_SUCCESS, ToolCallEvent.SOURCE_RAG, "KB", "{}", "hit", "[]", 20L);
+            // 真实洋葱链顺序：RagTraceAdvisor#before 先触发 onToolCall 开启 Step 1，随后 ModelRequestAdvisor 才回调 onModelRequest
+            cb.onToolCall().onToolCall(ragStart);
+            cb.onToolCall().onToolCall(ragEnd);
+            cb.onModelStep().onModelRequest(List.of(
+                    new com.xxl.ai.api.business.harness.model.ModelStepListener.ModelRequestMessage("user", "req1")));
+            cb.onContent().accept("ok");
+            cb.onModelStep().onStepEnd(new com.xxl.ai.api.business.harness.model.ModelStepListener.ModelStep(
+                    "", "ok", List.of(), "COMPLETED", "{}", 50L));
+            return new LlmChatTool.ChatText("ok", "", false, "{}", 1);
+        });
+
+        MapRecord<String, Object, Object> task = StreamRecords
+                .mapBacked(Map.<Object, Object>of("msgId", "2", "agentId", "6", "sessionId", "1", "content", "hi"))
+                .withStreamKey("xxl:ai:chat:tasks")
+                .withId(RecordId.of("11-0"));
+        TestReflectSupport.invoke(chatTool, "handleTask", task);
+
+        ArgumentCaptor<String> llmDataCaptor = ArgumentCaptor.forClass(String.class);
+        verify(sessionTool).finishModelEvent(eq(10L), llmDataCaptor.capture(), any(), anyLong(), anyString());
+        assertTrue(llmDataCaptor.getValue().contains("\"request\""),
+                "step=1 的 llm_data 必须包含 request 快照，实际=" + llmDataCaptor.getValue());
+    }
+
+    /* U2-W02：truncated 收敛（0 次重试、写 notice、消息置 TRUNCATED、会话置 COMPLETED） */
+    @Test
+    void u2_w02_handleTaskSavesTruncatedMessageWithoutRetry() throws Exception {
+        prepareLlmDependencies(2L, 6L, 1L);
+        when(chatSseMessageQueueTool.sessionData(1L)).thenReturn("{\"sessionId\":1,\"status\":\"completed\"}");
+        when(sessionTool.appendNoticeEvent(eq(1L), eq(2L), anyInt(), anyString())).thenReturn(77L);
+        when(llmChatTool.chat(any(), any())).thenAnswer(inv -> {
+            LlmChatTool.ChatCallbacks cb = inv.getArgument(1);
+            cb.onModelStep().onStepStart();
+            cb.onContent().accept("半截输出");
+            cb.onModelStep().onStepEnd(new com.xxl.ai.api.business.harness.model.ModelStepListener.ModelStep(
+                    "", "半截输出", List.of(), null, null, 30L));
+            return new LlmChatTool.ChatText("半截输出", "", true, null, 1);
+        });
+
+        MapRecord<String, Object, Object> task = StreamRecords
+                .mapBacked(Map.<Object, Object>of("msgId", "2", "agentId", "6", "sessionId", "1", "content", "hi"))
+                .withStreamKey("xxl:ai:chat:tasks")
+                .withId(RecordId.of("12-0"));
+        try (MockedStatic<I18nUtil> ignored = I18nTestSupport.mockEcho()) {
+            TestReflectSupport.invoke(chatTool, "handleTask", task);
+        }
+
+        verify(llmChatTool, org.mockito.Mockito.times(1)).chat(any(), any());
+        verify(sessionTool).appendNoticeEvent(eq(1L), eq(2L), eq(1), eq("chat_truncated_notice"));
+        verify(sessionTool).saveMessage(eq(2L), eq("半截输出"), eq("chat_truncated_notice"),
+                eq(SessionMessageStatusEnum.TRUNCATED.getCode()), any(Date.class));
+        verify(sessionTool).finishSession(1L, SessionStatusEnum.COMPLETED);
+    }
+
+    /* U2-W02：连续失败 5 次写 4 次 retry 事件 + 1 次 error 事件，消息置 ERROR、会话置 FAILED */
+    @Test
+    void u2_w02_handleTaskRetriesFiveTimesThenFails() throws Exception {
+        prepareLlmDependencies(2L, 6L, 1L);
+        when(chatSseMessageQueueTool.sessionData(1L)).thenReturn("{\"sessionId\":1,\"status\":\"failed\"}");
+        when(sessionTool.appendRetryEvent(eq(1L), eq(2L), anyInt(), anyString())).thenReturn(50L);
+        when(sessionTool.appendErrorEvent(eq(1L), eq(2L), anyInt(), anyString())).thenReturn(60L);
+        when(llmChatTool.chat(any(), any())).thenThrow(new IllegalStateException("502 Bad Gateway"));
+
+        MapRecord<String, Object, Object> task = StreamRecords
+                .mapBacked(Map.<Object, Object>of("msgId", "2", "agentId", "6", "sessionId", "1", "content", "hi"))
+                .withStreamKey("xxl:ai:chat:tasks")
+                .withId(RecordId.of("13-0"));
+        try (MockedStatic<I18nUtil> ignored = I18nTestSupport.mockEcho()) {
+            TestReflectSupport.invoke(chatTool, "handleTask", task);
+        }
+
+        verify(llmChatTool, org.mockito.Mockito.times(5)).chat(any(), any());
+        verify(sessionTool, org.mockito.Mockito.times(4)).appendRetryEvent(eq(1L), eq(2L), anyInt(), anyString());
+        ArgumentCaptor<String> errCap = ArgumentCaptor.forClass(String.class);
+        verify(sessionTool).appendErrorEvent(eq(1L), eq(2L), anyInt(), errCap.capture());
+        assertTrue(errCap.getValue().startsWith("final[5]:") && errCap.getValue().contains("502 Bad Gateway"),
+                "实际错误文案=" + errCap.getValue());
+        verify(sessionTool).saveMessage(eq(2L), eq(""), eq(errCap.getValue()),
+                eq(SessionMessageStatusEnum.ERROR.getCode()), any(Date.class));
+        verify(sessionTool).finishSession(1L, SessionStatusEnum.FAILED);
+        verify(chatTaskQueueTool).ackTask(RecordId.of("13-0"));
     }
 
     /* estimateTokens 与 describeFailure 纯计算分支校验 */
