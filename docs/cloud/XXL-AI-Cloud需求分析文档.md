@@ -2,13 +2,14 @@
 
 > **文档定位**：深度研读 / 开源拆解型需求分析报告（聚焦云端产品定位、核心功能抽象、分布式架构亮点、许雪里的设计取舍与演进洞察；轻化逐字段建表细节与像素级 UI 拆解）。
 > **分析基准**：以当前工作区最新 `master`（同步上游 [`xuxueli/xxl-ai`](https://github.com/xuxueli/xxl-ai) **v2.1.1-SNAPSHOT**，云端基准提交 `71aa7ab8`）源码及[官方文档](https://www.xuxueli.com/xxl-ai/)完整形态为准。*（注：本文全部安全/稳定性问题锚点均源自既有云端 E2E 实测，仅作事实挂接，不含源码修改。）*
-> **关联文档**：架构总纲见 [XXL-AI-Cloud架构设计文档.md](./XXL-AI-Cloud架构设计文档.md)；已落地详设见 [详设-01-统一会话模型与分布式流式运行时.md](./detail-cloud/详设-01-统一会话模型与分布式流式运行时.md)、[详设-02-Harness十组件运行时与沙箱安全.md](./detail-cloud/详设-02-Harness十组件运行时与沙箱安全.md)；实测证据见 [XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端串联验收报告.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端串联验收报告.md)、[XXL-AI-Cloud-2.1.1-SNAPSHOT-待办清单.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-待办清单.md)；桌面端对标见 [XXL-AI-Desk需求分析文档.md](./XXL-AI-Desk需求分析文档.md)。
+> **关联文档**：架构总纲见 [XXL-AI-Cloud架构设计文档.md](./XXL-AI-Cloud架构设计文档.md)；已落地详设见 [详设-01-统一会话模型与分布式流式运行时.md](./detail/详设-01-统一会话模型与分布式流式运行时.md)、[详设-02-Harness十组件运行时与沙箱安全.md](./detail/详设-02-Harness十组件运行时与沙箱安全.md)；实测证据见 [XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端串联验收报告.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端串联验收报告.md)、[XXL-AI-Cloud-2.1.1-SNAPSHOT-待办清单.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-待办清单.md)；桌面端对标见 [XXL-AI-Desk需求分析文档.md](../desk/XXL-AI-Desk需求分析文档.md)。
 
 ### 文档变更履历
 
 | 版本 | 日期时间 | 变更类型 | 变更摘要 | 文档提交 | 源码基准 |
 |---|---|---|---|---|---|
 | `v1.0` | `2026-12-25 14:15` | 新增 | 初版落地：对标 Desk 需求分析文档体系，完成 XXL-AI 云端（Cloud）v2.1.1-SNAPSHOT 全景需求拆解、七大功能域矩阵、18 表领域 ER 概念图、十大云端设计取舍与基于 E2E 实测的独立批判优化建议 | 本次新增 | `v2.1.1-SNAPSHOT (71aa7ab8)` |
+| `v1.1` | `2026-12-25 15:55` | 迁位 | 镜像归拢至 `docs/cloud/` 目录（详设迁入 `docs/cloud/detail/`），同步修正跨目录相对链接 | 本次同步 | `v2.1.1-SNAPSHOT (71aa7ab8)` |
 
 ---
 

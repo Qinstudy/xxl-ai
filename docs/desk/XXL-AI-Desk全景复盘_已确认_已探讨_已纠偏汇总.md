@@ -1,16 +1,16 @@
 # XXL-AI-Desk 全景复盘汇总：已确认、已探讨与人机双向纠偏全景透视
 
 > **复盘背景与跨对话索引**：
-> 本文参照云版复盘文档 [XXL-AI全景复盘_已确认_已探讨_已纠偏汇总.md](./XXL-AI全景复盘_已确认_已探讨_已纠偏汇总.md) 的三维度结构，深度穿透并系统整合了 `xxl-ai-desk`（`v1.2 / v1.5 → v1.8.1 / v1.9.1 → v2.0.1 → v2.1.1-SNAPSHOT`，基准提交 `14a870dd`）全周期 **12 段核心实战对话** 与已沉淀文档：
+> 本文参照云版复盘文档 [XXL-AI全景复盘_已确认_已探讨_已纠偏汇总.md](../ref/XXL-AI全景复盘_已确认_已探讨_已纠偏汇总.md) 的三维度结构，深度穿透并系统整合了 `xxl-ai-desk`（`v1.2 / v1.5 → v1.8.1 / v1.9.1 → v2.0.1 → v2.1.1-SNAPSHOT`，基准提交 `14a870dd`）全周期 **12 段核心实战对话** 与已沉淀文档：
 > - **架构初探与竞品/端云对比**：[桌面端初探与四代架构对比](conversation://fe40ca05-f2af-45ea-8812-5c7394e7537f) · [插件体系设计与实操](conversation://e57ff46b-20b2-465d-8526-54de61c70ab2) · [Desk vs Pi 对比与演进大纲](conversation://9f2a8155-2000-41d9-b9f6-b05aef67b6e4)
 > - **双端显微对比、Harness 9 组件与排错**：[v1.8.1 需求梳理与测试大纲](conversation://b99a170d-2114-404a-82ba-aff6b42c6bae) · [Harness 9/9 深挖与 v2.0.1 迭代](conversation://f3e271be-3236-4750-bcd2-14835e341b9e) · [`npm run dev` 编译排障](conversation://349aee41-c9db-49c3-ae8c-9c4b9a509e01)
 > - **长期记忆排障与上游 PR #15**：[Memory 故障初查修复](conversation://78a98252-3896-42f7-add2-4dc53dd7926c) · [`master` 沙箱复现与 PR #15 提交](conversation://ed4cc7fa-118e-4b0b-bee0-a7c69cb79425)
 > - **v2.1.1 升级、CDP 双期验收与文档定稿**：[升级与双期 E2E 验收](conversation://860c1862-9856-4234-8819-2f0db9412a8d) · [无 Computer Use 原理](conversation://99e2dbdc-fb6a-4134-b706-7795fa8eb3d3) · [Bot vs 多 Agent](conversation://36715443-45c5-4021-984a-257e0d661dc6) · [Skill/RAG 位置与 `master` 对照](conversation://a0105910-d7a4-4a48-b836-7de1156c01a3) · [需求与架构文档定稿](conversation://f45fa6b9-5f62-49c8-840e-dd1f3ed55599)
 >
 > **关联已落盘核心资产**：
-> - [XXL-AI-Desk需求分析文档.md](../XXL-AI-Desk需求分析文档.md) · [XXL-AI-Desk架构设计文档.md](../XXL-AI-Desk架构设计文档.md)
-> - [XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md](../XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md) · [XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md](../XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md)
-> - [XXL-AI-Desk对比差异学习与实践手册-v2.0.md](./XXL-AI-Desk对比差异学习与实践手册-v2.0.md) · [XXL-AI-Desk桌面端近期需求与实现梳理文档-v1.8.1.md](./XXL-AI-Desk桌面端近期需求与实现梳理文档-v1.8.1.md)
+> - [XXL-AI-Desk需求分析文档.md](./XXL-AI-Desk需求分析文档.md) · [XXL-AI-Desk架构设计文档.md](./XXL-AI-Desk架构设计文档.md)
+> - [XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md](./XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md) · [XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md](./XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md)
+> - [XXL-AI-Desk对比差异学习与实践手册-v2.0.md](../ref/XXL-AI-Desk对比差异学习与实践手册-v2.0.md) · [XXL-AI-Desk桌面端近期需求与实现梳理文档-v1.8.1.md](../ref/XXL-AI-Desk桌面端近期需求与实现梳理文档-v1.8.1.md)
 >
 > 全文按照 **【已确认的】**、**【已探讨的】** 与 **【已纠偏的（AI 纠偏用户 vs 用户反向纠偏 AI）】** 三大维度进行全景式结构化归纳。
 
@@ -67,7 +67,7 @@
 * **确立事实**：在 `2.1.1-SNAPSHOT` 完成三轮零污染自动化验收 —— 一期 Run #1（22/22）、Run #2 干净复测（22/22 一次全通）、二期深度验收（18/18 全通，Console 0 error/0 warning），并将整套五步 SOP 与避坑清单沉淀为全局技能 `electron-desk-e2e-acceptance`。
 
 ### 12. 需求/架构文档基线定稿与分支协作规约
-* **确立事实**：采用 `git rebase --onto master` 将历史文档分支平移至 `v2.1.1-SNAPSHOT`，保持 `master` 为 `upstream/master` 纯净镜像；定稿 [需求分析文档](../XXL-AI-Desk需求分析文档.md) 与 [架构设计文档](../XXL-AI-Desk架构设计文档.md)（确立十大架构不变式与 6 篇模块级详设拆分规划）。
+* **确立事实**：采用 `git rebase --onto master` 将历史文档分支平移至 `v2.1.1-SNAPSHOT`，保持 `master` 为 `upstream/master` 纯净镜像；定稿 [需求分析文档](./XXL-AI-Desk需求分析文档.md) 与 [架构设计文档](./XXL-AI-Desk架构设计文档.md)（确立十大架构不变式与 6 篇模块级详设拆分规划）。
 
 ---
 
@@ -94,7 +94,7 @@
 * **探讨结论**：逐项核验云版 ↔ Desk 10 条借鉴点，明确 4 条可直接复用（如 `RagTextSplitter` 纯函数算法 + 阈值、增量摘要反哺云版等），否决直接照搬云版全盘 CRC32 扫描到万级文件桌面工程（应改用 `git write-tree` / `afterToolCall`）；探讨了在不引入 Desk 登录页前提下，未来通过「云端生成 PAT 凭据 → Desk 单向拉取供应商/模板配置」实现可选元数据同步。
 
 ### 7. 架构文档收敛的 5 项源码偏差（`ARCH-01` ~ `ARCH-05`）
-已挂接至后续 6 篇模块级详设中承接修正（详见 [架构设计文档 §5.2](../XXL-AI-Desk架构设计文档.md#L621-L632)）：
+已挂接至后续 6 篇模块级详设中承接修正（详见 [架构设计文档 §5.2](./XXL-AI-Desk架构设计文档.md#L621-L632)）：
 * `ARCH-01`：连续失败 5 次达上限时 Worker 发 `run-done`，主进程误将 `desk_session.status` 落成 `completed`（消息行已为 `error`）；
 * `ARCH-02`：中止时主进程可能先瞬态写一次 `completed` 再于 `finally` 覆盖为 `aborted`；
 * `ARCH-03`：SQLite 增量回收未覆盖删知识库/清请求体，且一次回收全部 `freelist` 缺分批限额；
@@ -102,7 +102,7 @@
 * `ARCH-05`：`autonomous` 仅事后在主进程拦截，未在装配层剔除 `ask_user` 并在提示词明示无人值守，导致可能空转 1 步。
 
 ### 8. `v2.1.1-SNAPSHOT` 双期 E2E 实测沉淀的 11 项待办（`TODO-01` ~ `TODO-11`）
-详见 [XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md](../XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md)：
+详见 [XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md](./XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md)：
 * **P1（4 项）**：输入框同名模型不显示供应商名易误选（`TODO-01`）；缺 API Key / 401 等确定性错误仍连续重试 5 次（`TODO-02`）；绑库后每轮无条件 RAG 预检索（`TODO-03`）；右侧浏览器未预挂载时首次 `browser_open` 报「WebView 未就绪」白耗 1 步（`TODO-04`）。
 * **P2（7 项）**：Ollama 标签与右侧 5 Tab 轻微裁切（`TODO-05`）；停止按钮缺 `title / aria-label`（`TODO-06`）；Windows 活跃 PTY 关窗耗时 ~23s 且伴 `AttachConsole` 与摘要尾部报错噪音（`TODO-07`）；知识库 UI 编辑仅改 DB 未回写磁盘原文件（`TODO-08`）；`xxl-ai-sample` `calculator` 不清洗空格（`TODO-09`）；Windows `bash` 走 `cmd.exe` 执行 Unix 命令 stderr 中文乱码（`TODO-10`）；超短会话摘要失败、`readConfig()` 遇 UTF-8 BOM 静默回退、`fs:write` 仅支持绝对路径覆盖（`TODO-11`）。
 

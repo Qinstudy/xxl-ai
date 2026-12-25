@@ -9,7 +9,7 @@
 >
 > **关联已落盘核心资产**：
 > - [07-XXL-AI设计原则_架构思想与可迁移工程规范手册.md](./07-XXL-AI设计原则_架构思想与可迁移工程规范手册.md) · [XXL-AI-Desk对比差异学习与实践手册-v2.0.md](./XXL-AI-Desk对比差异学习与实践手册-v2.0.md)
-> - [XXL-AI-Desk全景复盘_已确认_已探讨_已纠偏汇总.md](../XXL-AI-Desk全景复盘_已确认_已探讨_已纠偏汇总.md)
+> - [XXL-AI-Desk全景复盘_已确认_已探讨_已纠偏汇总.md](../desk/XXL-AI-Desk全景复盘_已确认_已探讨_已纠偏汇总.md)
 > - 第一梯队待发 PR 草稿（本地隔离目录 `docs/pr-drafts/tier1/`）：[01-fix-mcp-windows-stdio.md](../pr-drafts/tier1/01-fix-mcp-windows-stdio.md) · [02-feat-rag-text-splitter.md](../pr-drafts/tier1/02-feat-rag-text-splitter.md) · [03-fix-security-skill-sandbox.md](../pr-drafts/tier1/03-fix-security-skill-sandbox.md) · [04-fix-security-visitor-hmac.md](../pr-drafts/tier1/04-fix-security-visitor-hmac.md) · [05-feat-agent-model-options.md](../pr-drafts/tier1/05-feat-agent-model-options.md)
 >
 > 全文按照 **【已确认的】**、**【已探讨的】** 与 **【已纠偏的（AI 纠偏用户 vs 用户反向纠偏 AI）】** 三大维度进行全景式结构化归纳。

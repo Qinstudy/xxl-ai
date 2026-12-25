@@ -1,14 +1,15 @@
 # XXL-AI 云端（XXL-AI-Cloud）系统架构设计文档
 
-> **文档定位**：承接后续详细设计的**系统架构总纲（架构 + 关键契约骨架版）**——聚焦部署拓扑、分层边界、核心动态运行流、Redis 键空间与接口骨架、表级归属及架构不变式。**本文不含逐字段 DDL、逐个接口全参数与具体函数/组件实现**（均留待 `docs/detail-cloud/` 下各篇详设展开）。
+> **文档定位**：承接后续详细设计的**系统架构总纲（架构 + 关键契约骨架版）**——聚焦部署拓扑、分层边界、核心动态运行流、Redis 键空间与接口骨架、表级归属及架构不变式。**本文不含逐字段 DDL、逐个接口全参数与具体函数/组件实现**（均留待 `docs/cloud/detail/` 下各篇详设展开）。
 > **分析基准**：以当前工作区最新 `master`（同步上游 [`xuxueli/xxl-ai`](https://github.com/xuxueli/xxl-ai) **v2.1.1-SNAPSHOT**，云端基准提交 `71aa7ab8`）源码为准；严格 **100% 纯现状源码逆向**，不含目标态改造方案。
-> **关联文档**：上位需求见 [XXL-AI-Cloud需求分析文档.md](./XXL-AI-Cloud需求分析文档.md)；详设进度见本文 `§5.3`；E2E 实测与缺陷台账见 [XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端串联验收报告.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端串联验收报告.md)、[XXL-AI-Cloud-2.1.1-SNAPSHOT-待办清单.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-待办清单.md)；桌面端架构对标见 [XXL-AI-Desk架构设计文档.md](./XXL-AI-Desk架构设计文档.md)。
+> **关联文档**：上位需求见 [XXL-AI-Cloud需求分析文档.md](./XXL-AI-Cloud需求分析文档.md)；详设进度见本文 `§5.3`；E2E 实测与缺陷台账见 [XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端串联验收报告.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端串联验收报告.md)、[XXL-AI-Cloud-2.1.1-SNAPSHOT-待办清单.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-待办清单.md)；桌面端架构对标见 [XXL-AI-Desk架构设计文档.md](../desk/XXL-AI-Desk架构设计文档.md)。
 
 ### 文档变更履历
 
 | 版本 | 日期时间 | 变更类型 | 变更摘要 | 文档提交 | 源码基准 |
 |---|---|---|---|---|---|
 | `v1.0` | `2026-12-25 14:15` | 新增 | 初版落地：云端系统架构总纲（5 张静态架构图 + 6 张端到端动态流 + Redis/SSE/接口/18 表契约骨架 + 10 条架构不变式 + 7 项实锤偏差锚点 `ARCH-C01..C07` + 5 篇详设拆分规划） | 本次新增 | `v2.1.1-SNAPSHOT (71aa7ab8)` |
+| `v1.1` | `2026-12-25 15:55` | 迁位 | 镜像归拢至 `docs/cloud/` 目录（详设迁入 `docs/cloud/detail/`），同步修正路径说明与跨目录相对链接 | 本次同步 | `v2.1.1-SNAPSHOT (71aa7ab8)` |
 
 ---
 
@@ -452,12 +453,12 @@ flowchart LR
 
 ### 5.3 后续详细设计文档拆分规划
 
-云端详细设计统一落位 `docs/detail-cloud/`，按以下 **5 篇**依次展开（均为纯现状源码逆向详设，基准 `v2.1.1-SNAPSHOT / 71aa7ab8`）：
+云端详细设计统一落位 `docs/cloud/detail/`，按以下 **5 篇**依次展开（均为纯现状源码逆向详设，基准 `v2.1.1-SNAPSHOT / 71aa7ab8`）：
 
 | 序号 | 详设文档 | 承接范围 | 挂接的偏差锚点 | 状态 | 最近更新 |
 |---|---|---|---|---|---|
-| 1 | [详设-01-统一会话模型与分布式流式运行时.md](./detail-cloud/详设-01-统一会话模型与分布式流式运行时.md) | `xxl_ai_session / message / event` 全字段 DDL、Redis 键空间与 SSE 契约、续传/心跳/取消/回收、指标投影、`Step[]` 聚合与 3 个实操推演 | `ARCH-C04` · `ARCH-C05` · `ARCH-C07` | ✅ 已落地 | `2026-12-25 14:15 (v1.0)` |
-| 2 | [详设-02-Harness十组件运行时与沙箱安全.md](./detail-cloud/详设-02-Harness十组件运行时与沙箱安全.md) | 38 文件十组件地图、`ChatClient` 与三段超时、Advisor 链、5 次重试与 `truncated`、`FileTerminalTools` 工作区沙箱、`/chat/file/**` 托管与 4 个实操推演 | `ARCH-C01..C03` · `ARCH-C06` · `ARCH-C07` | ✅ 已落地 | `2026-12-25 14:15 (v1.0)` |
+| 1 | [详设-01-统一会话模型与分布式流式运行时.md](./detail/详设-01-统一会话模型与分布式流式运行时.md) | `xxl_ai_session / message / event` 全字段 DDL、Redis 键空间与 SSE 契约、续传/心跳/取消/回收、指标投影、`Step[]` 聚合与 3 个实操推演 | `ARCH-C04` · `ARCH-C05` · `ARCH-C07` | ✅ 已落地 | `2026-12-25 14:15 (v1.0)` |
+| 2 | [详设-02-Harness十组件运行时与沙箱安全.md](./detail/详设-02-Harness十组件运行时与沙箱安全.md) | 38 文件十组件地图、`ChatClient` 与三段超时、Advisor 链、5 次重试与 `truncated`、`FileTerminalTools` 工作区沙箱、`/chat/file/**` 托管与 4 个实操推演 | `ARCH-C01..C03` · `ARCH-C06` · `ARCH-C07` | ✅ 已落地 | `2026-12-25 14:15 (v1.0)` |
 | 3 | `详设-03-多租户空间与公开端安全体系.md` | `XXL-SSO` 流程、`XxlRoleEnum` 菜单树、空间切换与授权矩阵、`apiKey` 治理、公开端访客鉴权加固设计对照 | `ARCH-C01` · `ARCH-C02` · `ARCH-C03` · `ARCH-C05` | ⏳ 待拆解 | — |
 | 4 | `详设-04-扩展能力(MCP-SKILL-RAG-记忆).md` | `McpClientTool` 与 `xxl-ai-sample`、`SkillArchiveParser` 多根解析与 300s 物化、`RedisRagTool / MilvusRagTool` 细节、`MemoryArchiveTool` 抢锁归档 | `ARCH-C06` | ⏳ 待拆解 | — |
 | 5 | `详设-05-前端工作区-管理端与单包容器部署.md` | `xxl-ai-ui` 分层、`WorkspaceFilePanel` 3s 刷新与 Range 预览、`SessionTrace` 展开态恢复、`sync:dist` 单包内嵌与 Docker Compose 部署编排 | — | ⏳ 待拆解 | — |

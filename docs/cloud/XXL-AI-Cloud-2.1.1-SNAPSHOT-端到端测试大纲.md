@@ -3,9 +3,9 @@
 - **适用版本**：`XXL-AI Cloud 2.1.1-SNAPSHOT`（Spring Boot `4.2.1` + Spring AI `2.1.1` + XXL-SSO `2.5.0` + Vue3 / Element Plus / Vite Hash 路由 + MySQL `8.4` + Redis `8.2` + `xxl-ai-sample`）
 - **制定日期**：2026-12-25
 - **参考基线**：
-  - 桌面端验收报告：[XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md](./XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md)
-  - 数据库初始化脚本：[tables_xxl_ai.sql](../doc/db/tables_xxl_ai.sql)
-  - 工程规范与云端开发手册：[AGENTS.md](../AGENTS.md)、[SKILL.md](../.agents/skills/xxl-ai/SKILL.md)
+  - 桌面端验收报告：[XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md](../desk/XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md)
+  - 数据库初始化脚本：[tables_xxl_ai.sql](../../doc/db/tables_xxl_ai.sql)
+  - 工程规范与云端开发手册：[AGENTS.md](../../AGENTS.md)、[SKILL.md](../../.agents/skills/xxl-ai/SKILL.md)
 - **方法论继承**：沿用桌面端验证成熟的五步闭环标准——「**场景串联主干 + 零污染沙箱隔离 + 6 要素深度验收（前置条件 / 输入 / 执行过程与真实主键 / 预期输出 / 实际输出 / 判定与偏差） + 双轮复测对比（Run #1 摸底 + Run #2 干净复测） + 敏感信息零泄露门禁**」。
 
 > [!NOTE]
@@ -58,7 +58,7 @@
 
 1. **MySQL 隔离**：
    - 新建独立测试库 `xxl_ai_e2e`（禁止复用默认 `xxl_ai`）。
-   - 执行 [tables_xxl_ai.sql](../doc/db/tables_xxl_ai.sql) 时必须显式指定 utf8mb4 连接字符集，避免中文 `COMMENT` 与种子数据乱码：
+   - 执行 [tables_xxl_ai.sql](../../doc/db/tables_xxl_ai.sql) 时必须显式指定 utf8mb4 连接字符集，避免中文 `COMMENT` 与种子数据乱码：
      ```bash
      # Docker 容器内示例（密码来自 docker/.env，禁止硬编码写入报告）
      docker exec -i xxl-ai-mysql mysql --default-character-set=utf8mb4 -uroot -p"$MYSQL_ROOT_PASSWORD" -e "CREATE DATABASE IF NOT EXISTS xxl_ai_e2e DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"

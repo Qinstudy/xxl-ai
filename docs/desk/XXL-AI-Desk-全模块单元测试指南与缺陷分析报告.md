@@ -1,12 +1,27 @@
 # XXL-AI-Desk 全模块单元测试指南与缺陷分析报告
 
 - **分支 / 基线**：`docs/xxl-ai-desk-requirements`（`2.1.1-SNAPSHOT`）
-- **整理日期**：2026-12-24
+- **整理 / 更新日期**：2026-12-24（最近更新：`2026-12-25 14:40`）
+- **关联测试大纲**：[XXL-AI-Desk-2.1.1-SNAPSHOT-全场景测试大纲.md](./XXL-AI-Desk-2.1.1-SNAPSHOT-全场景测试大纲.md)
 - **实施原则**：零侵入生产代码（`xxl-ai-desk/src/` 零改动）+ 精确版本依赖（`vitest@5.1.2`、`jsdom@29.1.1`、`@vue/test-utils@2.6.0`）+ 独立测试根（`xxl-ai-desk/tests/`）+ 已知/新发现缺陷以 `it.fails()` 锁定正确行为
 - **实测结果**：**65 个测试文件全部通过 —— 269 passed | 71 expected fail（共 340 用例）**（Phase 1：`77 passed | 18 expected fail`；Phase 2：`29 passed | 9 expected fail`；Phase 3：`24 passed | 7 expected fail`；Phase 4：`28 passed | 7 expected fail`；Phase 5：`27 passed | 10 expected fail`；Phase 6：`25 passed | 7 expected fail`；Phase 7：`34 passed | 7 expected fail`；Phase 8：`25 passed | 6 expected fail`；本分支保持 `xxl-ai-desk/src/` 零改动；`DEFECT-H06a/b`、`DEFECT-H08a/b` 对应修复已通过 PR `#17` 拆至基于 `master` 的 `fix/desk-harness-edit-history`；`DEFECT-H14`、`DEFECT-H15`、`DEFECT-H16` 已提交上游 Issue `#21`（关联 PR `#18`，基于 `master` 的 `fix/desk-harness-turn-history`）；`DEFECT-B01` 已提交上游 Issue `#19` 并通过 PR `#20` 拆至基于 `master` 的 `fix/desk-bot-apply-replan`），`type-check:test` 与既有构建链零回归。
 
 > [!NOTE]
 > 本文档为独立分析沉淀，**未修改**现有 `docs/XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md`。下文 `DEFECT-H01` ~ `DEFECT-H11` 经用户复核后，再决定是否合入主待办清单或单开修复分支。
+
+## 文档变更履历
+
+| 版本 | 日期时间 | 变更类型 | 变更摘要 | 基准/提交 |
+|---|---|---|---|---|
+| `v1.0` | `2026-12-23 14:05` | 新增 | Phase 1 落地：搭建 `vitest@5.1.2` 基础设施与 Harness 16 个单测套件（`77 passed \| 18 expected fail`），建立缺陷台账 | `6cf3f0f2` |
+| `v1.1` | `2026-12-23 16:33` | 增补 | Phase 2：补齐 Harness 7 个异步编排套件（`+29 passed \| +9 expected fail`）并同步上游 PR `#18` 缺陷台账 | `369f56e0` |
+| `v1.2` | `2026-12-24 09:06` | 增补 | Phase 3：补齐 `common/main/db` 与 `chat` 全分层 6 个套件（真实 `:memory:` SQLite，`+24 passed \| +7 expected fail`） | `d1972e86` |
+| `v1.3` | `2026-12-24 10:25` | 增补 | Phase 4：补齐 `schedule` / `knowledge` / `bot` 7 个套件（`+28 passed \| +7 expected fail`）；`10:36` 同步 `DEFECT-B01` 上游 Issue `#19` / PR `#20` 状态 | `cfa813ec` · `7fb810cb` |
+| `v1.4` | `2026-12-24 11:22` | 增补 | Phase 5：补齐 `plugin/*` / `settings` / `appCenter/*` / `toolPanel/*` / `platform` 9 个套件（`+27 passed \| +10 expected fail`） | `d1702865` |
+| `v1.5` | `2026-12-24 13:34` | 增补 | Phase 6：补齐浏览器工具、Shell、社区下载与渲染层纯工具 8 个套件（`+25 passed \| +7 expected fail`） | `99710266` |
+| `v1.6` | `2026-12-24 14:12` | 增补 | Phase 7：引入 `jsdom@29.1.1` + `@vue/test-utils@2.6.0`，补齐 UI DOM 与 Vue SFC 6 个套件（`+34 passed \| +7 expected fail`） | `314f6fd4` |
+| `v1.7` | `2026-12-24 14:27` | 增补 | Phase 8：补齐终端、调度器、运行环境、笔记命令与工具面板 Store 6 个套件（累计 65 文件 / 340 用例：`269 passed \| 71 expected fail`） | `bf31537f` |
+| `v1.8` | `2026-12-25 14:40` | 重命名与同步 | 文件名由 `XXL-AI-Desk-Harness单元测试指南与缺陷分析报告.md` 规范重命名为 `XXL-AI-Desk-全模块单元测试指南与缺陷分析报告.md`，补齐文档变更履历并关联全场景测试大纲 | 本次修订（基准 `v2.1.1-SNAPSHOT`） |
 
 ---
 

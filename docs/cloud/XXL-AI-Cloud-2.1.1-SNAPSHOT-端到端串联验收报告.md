@@ -5,7 +5,7 @@
 - **关联文档**：
   - 测试大纲：[XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端测试大纲.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端测试大纲.md)
   - 问题与安全待办清单：[XXL-AI-Cloud-2.1.1-SNAPSHOT-待办清单.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-待办清单.md)
-  - 桌面端对标报告：[XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md](./XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md)
+  - 桌面端对标报告：[XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md](../desk/XXL-AI-Desk-2.1.1-SNAPSHOT-端到端串联验收报告.md)
 - **沙箱留档根目录**：`E:\code\spring-ai-project\juejin-gitee\xxl-ai-cloud-e2e-20261225\`（独立 MySQL 库 `xxl_ai_e2e` + 独立 `runtime/`、`upload/`、`screenshots/`、`evidence_dump.json`、`redis_snapshot.json`）
 - **数据来源与真实性声明**：本报告全部表行数、主键 ID、状态、Token、耗时与 Redis 快照均直接提取自 `evidence_dump.json`、`redis_snapshot.json` 与 `results.json`，**无虚构数值，敏感凭证均已脱敏**。
 - **环境隔离与收尾门禁证明**：
