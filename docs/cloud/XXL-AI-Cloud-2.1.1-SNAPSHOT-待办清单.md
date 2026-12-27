@@ -88,3 +88,32 @@
 
 ### 10. 【基础设施清理】本地 Redis 存在历史遗留消费组 `xxl-ai-chat-workers`（`S6-03`）
 - **现象**：`XINFO GROUPS xxl:ai:chat:tasks` 中除当前版本 `default-group`（`pending=0, lag=0`）外，还存在历史旧组 `xxl-ai-chat-workers`（`lag=99`）。仅影响本地复用环境，不影响新部署。
+
+---
+
+## 补充索引：Phase 1–6 全模块单元测试新增待办（2026-12-25）
+
+> **说明**：离线单元测试（61 个测试类/文件、295 用例）共锁定 **40 个唯一缺陷编号**（覆盖上方全部 8 项代码缺陷并新增 32 项前后端缺陷）。完整根因剖析、双端 RAG/MCP 架构对比与修复方案统一维护于 [XXL-AI-Cloud-全模块单元测试指南与缺陷分析报告.md](./XXL-AI-Cloud-全模块单元测试指南与缺陷分析报告.md)（见第 9.3、9.4、10、11 节），本处仅保留轻量索引避免重复维护。
+
+### 1. 优先推进 · 核心主链路功能第一档（11 项，Batch 1）
+| 编号 | 级别 | 功能域 | 摘要 |
+|---|---|---|---|
+| `DEFECT-C12` | P1 | MCP 工具调用 | `tools/list` 瞬时失败写入无 TTL `toolsCache` 永久空列表（详见报告 10.2 对齐桌面端 5min 冷却） |
+| `DEFECT-C17` | P1 | MCP 配置保存 | `config` 非空缺 `url` 时未回填 `dto.url`，运行期报配置不完整 |
+| `DEFECT-C13` | P1 | 知识库文档维护 | 仅改文档名未拷回原 `status`/`chunkCount`，向量化状态清零 |
+| `ARCH-C06` | P1 | Agent + RAG + 工具循环 | 工具循环重复检索 `K+1` 次（同上方 #6；推荐对齐桌面端轮前显式检索一次根治，见报告 10.1） |
+| `ARCH-C07` | P1 | RAG 对话观测 | `step=1` 丢失 `llm_data.request` 且后续错位（同上方 #7；推荐对齐桌面端一次根治，见报告 10.1） |
+| `DEFECT-C04` | P2 | 供应商对接 | `baseUrl` 尾 `/` 拼出 `//models` 致严格网关 404 |
+| `DEFECT-C29` | P1 | 后台全站分页 | `Pagination/index.vue` 越界公式 off-by-one + 重置首页仍派发旧页码 |
+| `DEFECT-C24` | P1 | 代码块复制按钮 | `<svg>` 图标点击被过滤 + 流式重渲染旧定时器抢删 `copyFeedback` |
+| `DEFECT-C19` | P1 | C 端 SSE 流解析 | 派发具名事件后未复位 `eventName='message'`，后续无名帧错路由 |
+| `DEFECT-C28` | P2 | 多步思考/提示时间线 | 显式新 `stepNo=2` 误挂入 Step 1 |
+| `DEFECT-C15` | P1 | 示例 MCP（`xxl-ai-sample`） | `calculator` 带空格表达式报错 + 除零抛未捕获 `ArithmeticException` |
+
+### 2. 暂留安全加固批 · 单测补充/扩面的 P0 与安全项（Batch 2）
+- **扩面**：上方 #1（`ARCH-C01`）由 7 项扩至**全仓 9 组**（新增 `SupplierModel` 6 接口、`KnowledgeBase/Doc` 删库删文档与文档分页、`Memory` 删除、`McpToolFactory` 运行时漏检 `spaceId`）；上方 #2（`ARCH-C02`）补充 `FileController#upload` 缺失 `@XxlSso` 与 `.html/.htm` 上传风险。
+- **新增 P0 / 安全**：`DEFECT-C06`（`UserServiceImpl#update` 信任客户端 `dto.username` 绕过自改保护）、`DEFECT-C11`（`McpClientTool` 畸形 `headers`/`env` 互递归 `StackOverflowError`，偏低频），以及 3 项 P1/P2 安全项 `DEFECT-C02`、`DEFECT-C07`、`DEFECT-C27`。
+
+### 3. 后续完善 · 第二档（9 项）与第三档边缘项（10 项）（Batch 3）
+- **第二档（9 项，详见报告 9.4）**：`DEFECT-C01`（同上方 #8）、`DEFECT-C05`、`DEFECT-C14`、`DEFECT-C16`、`DEFECT-C21`、`DEFECT-C30`、`DEFECT-C31`、`DEFECT-C32`、`DEFECT-C10`。
+- **第三档边缘项（10 项，详见报告 9.4）**：`DEFECT-C03`、`DEFECT-C08`、`DEFECT-C09`、`DEFECT-C18`、`DEFECT-C20`、`DEFECT-C22`、`DEFECT-C23`、`DEFECT-C25`、`DEFECT-C26`、`DEFECT-C33`。

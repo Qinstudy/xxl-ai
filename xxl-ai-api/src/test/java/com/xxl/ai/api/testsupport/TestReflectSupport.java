@@ -35,4 +35,9 @@ public final class TestReflectSupport {
         return (T) ReflectionTestUtils.getField(targetClass, name);
     }
 
+    /* 写入类静态字段 */
+    public static void setStaticField(Class<?> targetClass, String name, Object value) {
+        ReflectionTestUtils.setField(targetClass, name, value);
+    }
+
 }
