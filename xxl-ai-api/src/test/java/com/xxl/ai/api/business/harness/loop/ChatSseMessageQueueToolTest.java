@@ -1,7 +1,6 @@
 package com.xxl.ai.api.business.harness.loop;
 
 import com.xxl.ai.api.business.harness.session.SessionTool;
-import com.xxl.ai.api.business.session.constant.SessionEventStatusEnum;
 import com.xxl.ai.api.business.session.constant.SessionMessageStatusEnum;
 import com.xxl.ai.api.business.session.constant.SessionStatusEnum;
 import com.xxl.ai.api.business.session.mapper.SessionMapper;
@@ -9,16 +8,12 @@ import com.xxl.ai.api.business.session.mapper.SessionMessageMapper;
 import com.xxl.ai.api.business.session.model.entity.Session;
 import com.xxl.ai.api.business.session.model.entity.SessionMessage;
 import com.xxl.ai.api.framework.util.I18nUtil;
-import com.xxl.ai.api.testsupport.ExpectedDefect;
-import com.xxl.ai.api.testsupport.I18nTestSupport;
 import com.xxl.ai.api.testsupport.TestReflectSupport;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.Mock;
 import org.mockito.MockedStatic;
-import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.ReadOffset;
 import org.springframework.data.redis.connection.stream.RecordId;
@@ -27,6 +22,7 @@ import org.springframework.data.redis.connection.stream.StreamReadOptions;
 import org.springframework.data.redis.connection.stream.StreamRecords;
 import org.springframework.data.redis.core.StreamOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Duration;
@@ -45,46 +41,113 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * ChatSseMessageQueueTool 结果流、SSE 续传与超时判定单元测试（U1-W02/W03 + ARCH-C04）
+ * ChatSseMessageQueueTool 超时判定委托、结果流续期与 SSE 续传单元测试（ARCH-C04 已于上游 9a9d47e5 修复）
  *
- * @author xxl-ai 2026-12-25
+ * @author xxl-ai 2026-12-27
  */
-@ExtendWith(MockitoExtension.class)
-class ChatSseMessageQueueToolTest {
+public class ChatSseMessageQueueToolTest {
 
-    @Mock
+    private ChatSseMessageQueueTool queueTool;
     private StringRedisTemplate stringRedisTemplate;
-    @Mock
     private StreamOperations<String, Object, Object> streamOperations;
-    @Mock
-    private ChatAliveTool chatAliveTool;
-    @Mock
-    private SessionMapper sessionMapper;
-    @Mock
     private SessionMessageMapper sessionMessageMapper;
-    @Mock
+    private SessionMapper sessionMapper;
+    private ChatAliveTool chatAliveTool;
     private SessionTool sessionTool;
-
-    private ChatSseMessageQueueTool sseQueueTool;
+    private SseEmitter emitter;
+    private AtomicBoolean cancelled;
+    private MockedStatic<I18nUtil> i18n;
 
     @BeforeEach
+    @SuppressWarnings("unchecked")
     void setUp() {
-        sseQueueTool = new ChatSseMessageQueueTool();
-        TestReflectSupport.setField(sseQueueTool, "stringRedisTemplate", stringRedisTemplate);
-        TestReflectSupport.setField(sseQueueTool, "chatAliveTool", chatAliveTool);
-        TestReflectSupport.setField(sseQueueTool, "sessionMapper", sessionMapper);
-        TestReflectSupport.setField(sseQueueTool, "sessionMessageMapper", sessionMessageMapper);
-        TestReflectSupport.setField(sseQueueTool, "sessionTool", sessionTool);
-        TestReflectSupport.setField(sseQueueTool, "streamTimeout", 180_000L);
-        TestReflectSupport.setField(sseQueueTool, "resultTtlSeconds", 600L);
-        TestReflectSupport.setField(sseQueueTool, "sseMax", 64);
+        i18n = mockStatic(I18nUtil.class);
+        i18n.when(() -> I18nUtil.getString(anyString())).thenReturn("notice");
+        queueTool = new ChatSseMessageQueueTool();
+        stringRedisTemplate = mock(StringRedisTemplate.class);
+        streamOperations = mock(StreamOperations.class);
+        sessionMessageMapper = mock(SessionMessageMapper.class);
+        sessionMapper = mock(SessionMapper.class);
+        chatAliveTool = mock(ChatAliveTool.class);
+        sessionTool = mock(SessionTool.class);
+        ReflectionTestUtils.setField(queueTool, "stringRedisTemplate", stringRedisTemplate);
+        ReflectionTestUtils.setField(queueTool, "sessionMessageMapper", sessionMessageMapper);
+        ReflectionTestUtils.setField(queueTool, "sessionMapper", sessionMapper);
+        ReflectionTestUtils.setField(queueTool, "chatAliveTool", chatAliveTool);
+        ReflectionTestUtils.setField(queueTool, "sessionTool", sessionTool);
+        ReflectionTestUtils.setField(queueTool, "streamTimeout", 180_000L);
+        ReflectionTestUtils.setField(queueTool, "resultTtlSeconds", 600L);
+        ReflectionTestUtils.setField(queueTool, "sseMax", 64);
         lenient().when(stringRedisTemplate.opsForStream()).thenReturn(streamOperations);
+        emitter = mock(SseEmitter.class);
+        cancelled = new AtomicBoolean(false);
+    }
+
+    @AfterEach
+    void tearDown() {
+        i18n.close();
+    }
+
+    @Test
+    void aliveLeaseSkipsTimeoutCheck() {
+        SessionMessage msg = runningMessage(1L);
+        when(sessionMessageMapper.load(1L)).thenReturn(msg);
+        when(chatAliveTool.isAlive(1L)).thenReturn(true);
+
+        assertFalse(queueTool.processIfFinished(emitter, 1L, cancelled));
+        verify(sessionTool, never()).isStale(anyLong(), anyLong());
+        verify(sessionTool, never()).timeoutIfStale(eq(msg), anyLong(), anyString());
+    }
+
+    @Test
+    void freshMessageSkipsTimeoutSettlement() {
+        SessionMessage msg = runningMessage(2L);
+        when(sessionMessageMapper.load(2L)).thenReturn(msg);
+        when(chatAliveTool.isAlive(2L)).thenReturn(false);
+        when(sessionTool.isStale(eq(2L), eq(1800L))).thenReturn(false);
+
+        assertFalse(queueTool.processIfFinished(emitter, 2L, cancelled));
+        verify(sessionTool, never()).timeoutIfStale(eq(msg), eq(1800L), anyString());
+    }
+
+    @Test
+    void staleMessageWithoutLeaseTriggersSettlement() {
+        SessionMessage msg = runningMessage(3L);
+        when(sessionMessageMapper.load(3L)).thenReturn(msg);
+        when(chatAliveTool.isAlive(3L)).thenReturn(false);
+        when(sessionTool.isStale(eq(3L), eq(1800L))).thenReturn(true);
+        when(sessionTool.timeoutIfStale(eq(msg), eq(1800L), anyString())).thenReturn(true);
+
+        assertTrue(queueTool.processIfFinished(emitter, 3L, cancelled));
+        verify(sessionTool).timeoutIfStale(eq(msg), eq(1800L), anyString());
+    }
+
+    @Test
+    void settlementLoseRaceKeepsConnectionOpen() {
+        SessionMessage msg = runningMessage(4L);
+        when(sessionMessageMapper.load(4L)).thenReturn(msg);
+        when(chatAliveTool.isAlive(4L)).thenReturn(false);
+        when(sessionTool.isStale(eq(4L), eq(1800L))).thenReturn(true);
+        when(sessionTool.timeoutIfStale(eq(msg), eq(1800L), anyString())).thenReturn(false);
+
+        assertFalse(queueTool.processIfFinished(emitter, 4L, cancelled));
+    }
+
+    @Test
+    void terminalMessageSkipsTimeoutCheck() {
+        SessionMessage msg = runningMessage(5L);
+        msg.setStatus(SessionMessageStatusEnum.SUCCESS.getCode());
+        when(sessionMessageMapper.load(5L)).thenReturn(msg);
+
+        assertTrue(queueTool.processIfFinished(emitter, 5L, cancelled));
+        verify(chatAliveTool, never()).isAlive(5L);
     }
 
     /* 校验详设-01 §6 结果流读取阈值常量 */
@@ -94,18 +157,16 @@ class ChatSseMessageQueueToolTest {
         assertEquals(50L, (Long) TestReflectSupport.staticField(ChatSseMessageQueueTool.class, "READ_BATCH_SIZE"));
     }
 
-    /* 非终态写入按半 TTL(300s) 节流续期并触发心跳；终态(done/error)重设 TTL 并清心跳 */
+    /* 非终态写入按半 TTL(300s) 节流续期；终态(done/error)重设 TTL 并清理本地续期缓存 */
     @Test
     void writeMessageThrottlesExpireOnNonTerminalAndClearsOnTerminal() {
-        sseQueueTool.writeMessage(10L, ChatEventEnum.MESSAGE.getCode(), "hi");
-        sseQueueTool.writeMessage(10L, ChatEventEnum.MESSAGE.getCode(), "!");
+        queueTool.writeMessage(10L, ChatEventEnum.MESSAGE.getCode(), "hi");
+        queueTool.writeMessage(10L, ChatEventEnum.MESSAGE.getCode(), "!");
         verify(stringRedisTemplate, times(1)).expire("xxl:ai:chat:result:10", Duration.ofSeconds(600));
-        verify(chatAliveTool, times(2)).touchAlive(10L);
 
-        sseQueueTool.writeMessage(10L, ChatEventEnum.DONE.getCode(), "");
+        queueTool.writeMessage(10L, ChatEventEnum.DONE.getCode(), "");
         verify(stringRedisTemplate, times(2)).expire("xxl:ai:chat:result:10", Duration.ofSeconds(600));
-        verify(chatAliveTool, times(1)).clearAlive(10L);
-        Map<Long, Long> expireAt = TestReflectSupport.getField(sseQueueTool, "resultExpireAt");
+        Map<Long, Long> expireAt = TestReflectSupport.getField(queueTool, "resultExpireAt");
         assertFalse(expireAt.containsKey(10L));
     }
 
@@ -114,12 +175,12 @@ class ChatSseMessageQueueToolTest {
     void writeMessagePreservesInterruptFlagAndSwallowsInterruptedWriteFailure() {
         try {
             Thread.currentThread().interrupt();
-            sseQueueTool.writeMessage(20L, ChatEventEnum.MESSAGE.getCode(), "ok");
+            queueTool.writeMessage(20L, ChatEventEnum.MESSAGE.getCode(), "ok");
             assertTrue(Thread.currentThread().isInterrupted(), "返回后必须恢复线程中断标志");
             verify(streamOperations, times(1)).add(any(MapRecord.class));
 
             when(streamOperations.add(any(MapRecord.class))).thenThrow(new RuntimeException("interrupted"));
-            assertDoesNotThrow(() -> sseQueueTool.writeMessage(20L, ChatEventEnum.MESSAGE.getCode(), "skip"));
+            assertDoesNotThrow(() -> queueTool.writeMessage(20L, ChatEventEnum.MESSAGE.getCode(), "skip"));
             assertTrue(Thread.currentThread().isInterrupted());
         } finally {
             // 清理当前测试线程中断状态，避免污染后续用例
@@ -131,10 +192,14 @@ class ChatSseMessageQueueToolTest {
     @Test
     @SuppressWarnings("unchecked")
     void monitorMessageResumesFromLastEventIdAndStopsOnDone() {
-        SessionMessage runningMsg = message(2L, 1L, SessionMessageStatusEnum.RUNNING.getCode(), new Date(), new Date());
-        Session session = session(1L, SessionStatusEnum.RUNNING.getCode());
+        SessionMessage runningMsg = runningMessage(2L);
+        runningMsg.setSessionId(1L);
+        Session session = new Session();
+        session.setId(1L);
+        session.setStatus(SessionStatusEnum.RUNNING.getCode());
         when(sessionMessageMapper.load(2L)).thenReturn(runningMsg);
         when(sessionMapper.load(1L)).thenReturn(session);
+        when(chatAliveTool.isAlive(2L)).thenReturn(true);
 
         MapRecord<String, Object, Object> doneRec = StreamRecords
                 .mapBacked(Map.<Object, Object>of("type", "done", "data", ""))
@@ -143,8 +208,7 @@ class ChatSseMessageQueueToolTest {
         when(streamOperations.read(any(StreamReadOptions.class), any(StreamOffset.class)))
                 .thenReturn(List.of(doneRec));
 
-        SseEmitter emitter = mock(SseEmitter.class);
-        TestReflectSupport.invoke(sseQueueTool, "monitorMessage", emitter, 2L, "1735100001000-0");
+        TestReflectSupport.invoke(queueTool, "monitorMessage", emitter, 2L, "1735100001000-0");
 
         ArgumentCaptor<StreamOffset<String>> offsetCaptor = ArgumentCaptor.forClass(StreamOffset.class);
         verify(streamOperations).read(any(StreamReadOptions.class), offsetCaptor.capture());
@@ -152,85 +216,15 @@ class ChatSseMessageQueueToolTest {
         assertEquals(ReadOffset.from("1735100001000-0"), offsetCaptor.getValue().getOffset());
     }
 
-    /* DB 消息已非 running 时直接补发 session + done 并返回 true */
-    @Test
-    void processIfFinishedReturnsTrueWhenMessageAlreadyTerminal() {
-        SessionMessage doneMsg = message(3L, 1L, SessionMessageStatusEnum.SUCCESS.getCode(), new Date(), new Date());
-        when(sessionMessageMapper.load(3L)).thenReturn(doneMsg);
-        when(sessionMapper.load(1L)).thenReturn(session(1L, SessionStatusEnum.COMPLETED.getCode()));
-
-        Boolean finished = TestReflectSupport.invoke(sseQueueTool, "processIfFinished",
-                mock(SseEmitter.class), 3L, new AtomicBoolean(false));
-        assertTrue(finished);
-        verify(sessionTool, never()).appendErrorEvent(anyLong(), anyLong(), eq(0), anyString());
-    }
-
-    /* U1-W03：真失联（超 30min 且无心跳）执行 timeoutProcess 收尾；有心跳长任务不误杀 */
-    @Test
-    void processIfFinishedTimesOutOnlyWhenStaleAndNotAlive() {
-        Date oldTime = new Date(System.currentTimeMillis() - ChatAliveTool.STALE_GENERATION_MILLIS - 5_000L);
-        SessionMessage msg = message(4L, 1L, SessionMessageStatusEnum.RUNNING.getCode(), oldTime, oldTime);
-        when(sessionMessageMapper.load(4L)).thenReturn(msg);
-        when(sessionMapper.load(1L)).thenReturn(session(1L, SessionStatusEnum.RUNNING.getCode()));
-
-        // 有活动心跳：不误杀
-        when(chatAliveTool.isAlive(4L)).thenReturn(true);
-        Boolean aliveFinished = TestReflectSupport.invoke(sseQueueTool, "processIfFinished",
-                mock(SseEmitter.class), 4L, new AtomicBoolean(false));
-        assertFalse(aliveFinished);
-        verify(sessionTool, never()).appendErrorEvent(anyLong(), anyLong(), eq(0), anyString());
-
-        // 无活动心跳：执行超时收尾
-        when(chatAliveTool.isAlive(4L)).thenReturn(false);
-        when(sessionTool.appendErrorEvent(eq(1L), eq(4L), eq(0), anyString())).thenReturn(99L);
-        try (MockedStatic<I18nUtil> ignored = I18nTestSupport.mockEcho()) {
-            Boolean staleFinished = TestReflectSupport.invoke(sseQueueTool, "processIfFinished",
-                    mock(SseEmitter.class), 4L, new AtomicBoolean(false));
-            assertTrue(staleFinished);
-        }
-        verify(sessionTool).finishEventsByMessageIds(List.of(4L), SessionEventStatusEnum.ABORTED.getCode());
-        verify(sessionTool).applySessionWatermark(1L, 99L);
-        verify(sessionTool).saveMessage(eq(4L), eq(""), anyString(), eq(SessionMessageStatusEnum.ERROR.getCode()), any(Date.class));
-        verify(sessionTool).finishSession(1L, SessionStatusEnum.FAILED);
-    }
-
-    /* ARCH-C04：MySQL UTC add_time 比 JVM 早 8h，但 started_at 为当前时刻时不应误判超时 */
-    @Test
-    @ExpectedDefect(value = "ARCH-C04",
-            reason = "ChatSseMessageQueueTool#processIfFinished 使用 JVM 时钟减 MySQL NOW() 写入的 UTC add_time，导致差 8h 瞬间误杀超时")
-    void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
-        long now = System.currentTimeMillis();
-        Date utcAddTime = new Date(now - 8 * 3600 * 1000L);
-        Date freshStartedAt = new Date(now - 2_000L);
-        SessionMessage msg = message(26L, 1L, SessionMessageStatusEnum.RUNNING.getCode(), utcAddTime, freshStartedAt);
-        when(sessionMessageMapper.load(26L)).thenReturn(msg);
-        when(chatAliveTool.isAlive(26L)).thenReturn(false);
-        lenient().when(sessionMapper.load(1L)).thenReturn(session(1L, SessionStatusEnum.RUNNING.getCode()));
-
-        try (MockedStatic<I18nUtil> ignored = I18nTestSupport.mockEcho()) {
-            Boolean finished = TestReflectSupport.invoke(sseQueueTool, "processIfFinished",
-                    mock(SseEmitter.class), 26L, new AtomicBoolean(false));
-            assertFalse(finished, "started_at 仅过去 2s，不应因 UTC add_time 差 8h 而误判超时");
-            verify(sessionTool, never()).appendErrorEvent(anyLong(), eq(26L), eq(0), anyString());
-        }
-    }
-
-    private static SessionMessage message(long id, long sessionId, String status, Date addTime, Date startedAt) {
+    private static SessionMessage runningMessage(long id) {
         SessionMessage msg = new SessionMessage();
         msg.setId(id);
-        msg.setSessionId(sessionId);
-        msg.setStatus(status);
+        msg.setSessionId(100L);
+        msg.setRole("assistant");
+        msg.setStatus(SessionMessageStatusEnum.RUNNING.getCode());
         msg.setContent("");
-        msg.setAddTime(addTime);
-        msg.setStartedAt(startedAt);
+        msg.setAddTime(new Date());
         return msg;
-    }
-
-    private static Session session(long id, String status) {
-        Session s = new Session();
-        s.setId(id);
-        s.setStatus(status);
-        return s;
     }
 
 }
