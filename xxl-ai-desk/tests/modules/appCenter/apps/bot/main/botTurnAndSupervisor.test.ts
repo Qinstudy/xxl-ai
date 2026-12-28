@@ -90,9 +90,13 @@ vi.mock('@modules/harness', () => ({
   }
 }))
 
-vi.mock('@modules/harness/worker', () => ({
-  resolveModel: mocks.resolveModel
-}))
+vi.mock('@modules/harness/worker', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@modules/harness/worker')>()
+  return {
+    ...actual,
+    resolveModel: mocks.resolveModel
+  }
+})
 
 vi.mock('@modules/appCenter/apps/bot/main/appState', () => ({
   isBotEnabled: () => state.botEnabled

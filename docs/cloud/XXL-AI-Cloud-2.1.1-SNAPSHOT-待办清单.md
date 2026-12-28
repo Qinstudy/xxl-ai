@@ -1,6 +1,7 @@
 # XXL-AI-Cloud（2.1.1-SNAPSHOT）E2E 实测问题与安全待办清单
 
 - **来源**：2026-12-25 云端 Run #1 端到端串联验收（详见 [XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端串联验收报告.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-端到端串联验收报告.md)）
+- **上游同步状态（`2026-12-28`）**：已合并上游 `master` 至 `baf77ce3`（`2.1.2-SNAPSHOT`）；P0 `#4`（`ARCH-C04`）已于上游 `9a9d47e5` 修复关闭，`DEFECT-C23` 已随 `baf77ce3` 死代码删除关闭。
 - **原则**：验收阶段严守“只记录不改源码”，以下全部项均附真实实测证据、涉及代码落位与建议修复方案，供后续按优先级开分支修复并在 Run #2（`-run2` 沙箱）复测闭环。
 
 ---
@@ -32,8 +33,8 @@
 - **根因**：`SupplierAdaptor#adapt2dto` 与 `SupplierServiceImpl#load` 未做脱敏处理。
 - **建议修复**：列表与详情接口返回脱敏掩码（如 `sk-****xxxx`），仅在提交 `apiKey` 非空且非掩码占位符时覆盖更新；进一步评估数据库静态加密（AES-GCM）落盘。
 
-### 4. 【稳定性 / 严重】MySQL UTC 时区 vs JVM `Asia/Shanghai` 差 8h，导致新消息被瞬间误杀超时（`S4-02 / S4-03 / S4-04 / S5-02`）
-- **上游状态**：已修复并提交 Issue [#25](https://github.com/xuxueli/xxl-ai/issues/25) 与 PR [#26](https://github.com/xuxueli/xxl-ai/pull/26)（分支 `fix/chat-timeout-timezone-race`，Commit `693ff3ac`；单测 9/9 通过，真实 UTC MySQL + `worker.count=1` 并发排队与 5 次重试全通过，`生成超时收尾 = 0`）。
+### 4. ~~【稳定性 / 严重】MySQL UTC 时区 vs JVM `Asia/Shanghai` 差 8h，导致新消息被瞬间误杀超时（`S4-02 / S4-03 / S4-04 / S5-02`）~~【已修复】
+- **上游状态**：**已修复（合入上游 `master` `9a9d47e5`）**。许雪里已将超时判定改为 **DB 侧 `NOW()` 与 `add_time` 比较 + `SessionTool#timeoutIfStale` 条件更新抢占唯一收尾权 + `ChatAliveTool` owner 任务租约（WATCH/MULTI/EXEC 校验续期/释放）**，彻底消除异源时钟偏差与竞态；本分支已移除 `@ExpectedDefect("ARCH-C04")` 并合入上游超时回归测试（`ChatSseMessageQueueToolTest`、`SessionToolTimeoutTest`）。（此前提交的 Issue [#25](https://github.com/xuxueli/xxl-ai/issues/25) / PR [#26](https://github.com/xuxueli/xxl-ai/pull/26) 方案可关闭对照。）
 - **现象**：实测 `xxl_ai_session_message` 记录：
   - `add_time` = `2026-12-25 01:40:32`（MySQL `NOW()`，容器系统时区 UTC）
   - `started_at` = `2026-12-25 09:40:32`（Java `new Date()`，宿主机 `Asia/Shanghai`）
@@ -93,7 +94,7 @@
 
 ## 补充索引：Phase 1–6 全模块单元测试新增待办（2026-12-25）
 
-> **说明**：离线单元测试（61 个测试类/文件、295 用例）共锁定 **40 个唯一缺陷编号**（覆盖上方全部 8 项代码缺陷并新增 32 项前后端缺陷）。完整根因剖析、双端 RAG/MCP 架构对比与修复方案统一维护于 [XXL-AI-Cloud-全模块单元测试指南与缺陷分析报告.md](./XXL-AI-Cloud-全模块单元测试指南与缺陷分析报告.md)（见第 9.3、9.4、10、11 节），本处仅保留轻量索引避免重复维护。
+> **说明**：离线单元测试（63 个测试类/文件、302 用例：245 passed | 57 expected defect/fail）当前锁定 **38 个唯一未修缺陷编号**（`ARCH-C04` 已于上游 `9a9d47e5` 修复、`DEFECT-C23` 已随 `baf77ce3` 删除死代码关闭）。完整根因剖析、双端 RAG/MCP 架构对比与修复方案统一维护于 [XXL-AI-Cloud-全模块单元测试指南与缺陷分析报告.md](./XXL-AI-Cloud-全模块单元测试指南与缺陷分析报告.md)（见第 9.3、9.4、10、11 节），本处仅保留轻量索引避免重复维护。
 
 ### 1. 优先推进 · 核心主链路功能第一档（11 项，Batch 1）
 | 编号 | 级别 | 功能域 | 摘要 |
@@ -114,6 +115,6 @@
 - **扩面**：上方 #1（`ARCH-C01`）由 7 项扩至**全仓 9 组**（新增 `SupplierModel` 6 接口、`KnowledgeBase/Doc` 删库删文档与文档分页、`Memory` 删除、`McpToolFactory` 运行时漏检 `spaceId`）；上方 #2（`ARCH-C02`）补充 `FileController#upload` 缺失 `@XxlSso` 与 `.html/.htm` 上传风险。
 - **新增 P0 / 安全**：`DEFECT-C06`（`UserServiceImpl#update` 信任客户端 `dto.username` 绕过自改保护）、`DEFECT-C11`（`McpClientTool` 畸形 `headers`/`env` 互递归 `StackOverflowError`，偏低频），以及 3 项 P1/P2 安全项 `DEFECT-C02`、`DEFECT-C07`、`DEFECT-C27`。
 
-### 3. 后续完善 · 第二档（9 项）与第三档边缘项（10 项）（Batch 3）
+### 3. 后续完善 · 第二档（9 项）与第三档边缘项（剩余 9 项）（Batch 3）
 - **第二档（9 项，详见报告 9.4）**：`DEFECT-C01`（同上方 #8）、`DEFECT-C05`、`DEFECT-C14`、`DEFECT-C16`、`DEFECT-C21`、`DEFECT-C30`、`DEFECT-C31`、`DEFECT-C32`、`DEFECT-C10`。
-- **第三档边缘项（10 项，详见报告 9.4）**：`DEFECT-C03`、`DEFECT-C08`、`DEFECT-C09`、`DEFECT-C18`、`DEFECT-C20`、`DEFECT-C22`、`DEFECT-C23`、`DEFECT-C25`、`DEFECT-C26`、`DEFECT-C33`。
+- **第三档边缘项（剩余 9 项，详见报告 9.4）**：`DEFECT-C03`、`DEFECT-C08`、`DEFECT-C09`、`DEFECT-C18`、`DEFECT-C20`、`DEFECT-C22`、`DEFECT-C25`、`DEFECT-C26`、`DEFECT-C33`（~~`DEFECT-C23`~~ 已随上游 `baf77ce3` 删除死代码关闭）。

@@ -2,6 +2,7 @@
 
 - **基线版本**：`master` 分支 `71aa7ab8`（`2.1.1-SNAPSHOT`）
 - **整理日期**：2026-12-22
+- **上游同步状态（`2026-12-28`）**：已合并上游 `master` 至 `baf77ce3`（`2.1.2-SNAPSHOT`）；`TODO-11` 第 1 项已修复（`42adedeb`），其余项仍待处理。
 - **问题来源**：
   - 一期 Run #1 端到端摸底（2026-12-20，6 条核心发现，见 `xxl-ai-desk-e2e-20261220\TEST-REPORT.md`）
   - 一期 Run #2 干净复测验收（2026-12-20，复现确认 + 新增 Windows `bash` 编码问题，见 `xxl-ai-desk-e2e-20261220-run2\ACCEPTANCE-RESULT.md`）
@@ -26,8 +27,8 @@
 | `TODO-07` | P2（低） | 性能与日志 | 活跃 PTY 关窗耗时 ~23s 且伴随 `AttachConsole`；关窗尾部异步摘要报错噪音 | Run #1、Run #2（Phase-2 对照） | `terminalService.ts` / `session/summary.ts` | 待处理 |
 | `TODO-08` | P2（低） | 数据一致性 | 知识库 UI 编辑文档正文仅更新 DB，未回写磁盘原文件 | Run #1、Run #2 | `knowledgeDocService.ts` | 待处理 |
 | `TODO-09` | P2（低） | 示例服务 | `xxl-ai-sample` 的 `calculator` 未清洗表达式空格 | Run #1 | `SampleMcpTool.java` | 待处理 |
-| `TODO-10` | P2（低） | Windows 兼容 | Windows `bash` 工具底层走 `cmd.exe`，执行 Unix 命令 stderr 中文乱码 | Run #2 | `harness/worker/tool/shell.ts` | 待处理 |
-| `TODO-11` | P2（低） | 稳定性 / 易用性 | 超短会话自动摘要失败、`readConfig()` 静默回退、`fs:write` 仅支持覆盖 | Phase-2 | `worker/session/summary.ts` / `paths.ts` / `fsService.ts` | 待处理 |
+| `TODO-10` | P2（低） | Windows 兼容 | Windows `bash` 工具底层走 `cmd.exe`，执行 Unix 命令 stderr 中文乱码 | Run #2 | `harness/worker/tool/shell.ts` | 待处理（上游 `0686dc56` 仅改云端 `RuntimeToolFactory`） |
+| `TODO-11` | P2（低） | 稳定性 / 易用性 | 超短会话自动摘要失败（已修复）、`readConfig()` 静默回退、`fs:write` 仅支持覆盖 | Phase-2 | `worker/session/summary.ts` / `paths.ts` / `fsService.ts` | 部分解决（1/3 已修复） |
 
 ---
 
@@ -112,7 +113,7 @@
 
 - [ ] **`TODO-10`【Windows 兼容】`bash` 工具底层走 `cmd.exe`，Unix 命令 stderr 中文乱码**
   - **来源与复现状态**：Run #2（Bot 子会话 `id=2`）实测发现。
-  - **现象与实测证据**：模型在 Windows 上尝试执行 `ls -la && find . -name "demo.txt"` 时，底层经 `cmd.exe` 返回报错，stderr 中文存在编码乱码。
+  - **现象与实测证据**：模型在 Windows 上尝试执行 `ls -la && find . -name "demo.txt"` 时，底层经 `cmd.exe` 返回报错，stderr 中文存在编码乱码。**（注：上游 `0686dc56` 仅将云端 `xxl-ai-api` 的 `RuntimeToolFactory` 改为优先使用 Git Bash，Desk 端 `shell.ts` 尚未修复。）**
   - **关联源码**：`xxl-ai-desk/src/modules/harness/worker/tool/shell.ts`
   - **建议修复方向**：Windows 下子进程执行时统一解码（如按系统代码页/GBK 转 UTF-8 或注入 UTF-8 代码页 `chcp 65001`），并在工具说明/系统提示中明确 Windows 使用原生命令（如 `dir` / PowerShell）。
   - **修复验收点**：Windows 下 `bash` 触发命令不存在报错时，返回可读中文错误信息无乱码。
@@ -120,7 +121,7 @@
 - [ ] **`TODO-11`【稳定性与易用性】二期补充的 3 项小改进**
   - **来源与复现状态**：Phase-2 实测发现。
   - **现象与实测证据**：
-    1. **超短会话自动摘要失败**：`2026-12-21.log` 记录 `sess=12` 连续两次触发 `[session-summary] 压缩失败 ... 会话摘要生成失败`（而 `sess=6~11` 均成功），疑似极短回复配合推理模型返回空正文；
+    1. **超短会话自动摘要失败（已于上游 `42adedeb` 修复）**：`2026-12-21.log` 记录 `sess=12` 连续两次触发 `[session-summary] 压缩失败 ... 会话摘要生成失败`（而 `sess=6~11` 均成功），疑似极短回复配合推理模型返回空正文；上游 `42adedeb` 已移除默认 `maxTokens` 限制、补齐异常/截断终态处理并兼容推理模型默认思考参数（及失败诊断日志）；
     2. **引导配置静默回退**：`paths.ts#readConfig()` 在 `xxl-ai-desk-config.json` 解析失败（如 PowerShell 5.1 写入带 UTF-8 BOM）时静默回退默认库且无告警日志；
     3. **`desk:fs:write` 仅支持覆盖已存在文件**：`fsService.ts#writeFile` 先调用 `stat(file)` 且传相对路径时直接报错 `仅可访问项目目录内的文件`。
   - **关联源码**：

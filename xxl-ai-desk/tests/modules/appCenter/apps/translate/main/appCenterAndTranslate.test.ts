@@ -33,9 +33,13 @@ vi.mock('@modules/appCenter/apps/translate/main/runtime', () => ({
   abortTranslateRequest: (...args: unknown[]) => state.abortTranslateRequest(...args)
 }))
 
-vi.mock('@modules/harness/worker', () => ({
-  resolveModel: (...args: unknown[]) => state.resolveModel(...args)
-}))
+vi.mock('@modules/harness/worker', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@modules/harness/worker')>()
+  return {
+    ...actual,
+    resolveModel: (...args: unknown[]) => state.resolveModel(...args)
+  }
+})
 
 import zhTranslate from '@modules/appCenter/apps/translate/i18n/zh.json'
 import enTranslate from '@modules/appCenter/apps/translate/i18n/en.json'

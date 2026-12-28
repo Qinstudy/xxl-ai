@@ -53,7 +53,8 @@ describe('harness/worker/session/summary & worker/memory/generate', () => {
     const call = invokeMock.completeText.mock.calls[0][0]
     expect(call.provider.sessionId).toBe(42)
     expect(call.temperature).toBe(0.2)
-    expect(call.maxTokens).toBe(3000)
+    /* 上游 42adedeb 移除默认 maxTokens，避免推理模型思考耗尽输出预算 */
+    expect(call.maxTokens).toBeUndefined()
     expect(call.timeoutMs).toBe(120_000)
     expect(call.systemPrompt).toContain(translate('zh', 'harness.summaryDim.background'))
     expect(call.systemPrompt).toContain(translate('zh', 'harness.summaryDim.todo'))

@@ -104,14 +104,16 @@ class SessionServiceImplTest {
         when(agentMapper.loadByUuid("pub")).thenReturn(pub);
         when(supplierModelMapper.load(99L)).thenReturn(null);
 
-        Response<Session> resp = sessionService.create("pub", "v1", "  ");
-        assertTrue(resp.isSuccess());
-        assertEquals("新对话", resp.getData().getTitle());
-        assertEquals(SessionStatusEnum.IDLE.getCode(), resp.getData().getStatus());
-        assertEquals(SupplierModelConstant.CONTEXT_WINDOW_DEFAULT,
-                SessionContext.parse(resp.getData().getContextJson()).getWindow());
-        verify(visitorService).register("v1");
-        verify(sessionMapper).insert(resp.getData());
+        try (MockedStatic<I18nUtil> ignored = I18nTestSupport.mockEcho()) {
+            Response<Session> resp = sessionService.create("pub", "v1", "  ");
+            assertTrue(resp.isSuccess());
+            assertEquals("session_default_title", resp.getData().getTitle());
+            assertEquals(SessionStatusEnum.IDLE.getCode(), resp.getData().getStatus());
+            assertEquals(SupplierModelConstant.CONTEXT_WINDOW_DEFAULT,
+                    SessionContext.parse(resp.getData().getContextJson()).getWindow());
+            verify(visitorService).register("v1");
+            verify(sessionMapper).insert(resp.getData());
+        }
     }
 
     /* rename 校验空串 / 超 50 字符 / 不存在 */
@@ -152,25 +154,20 @@ class SessionServiceImplTest {
         verify(sessionMapper).updateTitle(1L, "report.pdf");
     }
 
-    /* 管理端批量删除：拦截跨空间，合法时严格按 事件 -> 消息 -> 会话 顺序级联删 */
+    /* 管理端批量删除：拦截跨空间（listIdsBySpaceAndIds 返回空），合法时按批 事件 -> 消息 -> 会话 顺序级联删 */
     @Test
     void deleteBySpaceRejectsCrossSpaceAndCascadesInOrder() {
         assertFalse(sessionService.delete(1L, List.of()).isSuccess());
 
-        Session s1 = session(1L, 6L, "t");
-        Session s2 = session(2L, 7L, "t");
-        when(sessionMapper.load(1L)).thenReturn(s1);
-        when(sessionMapper.load(2L)).thenReturn(s2);
-        when(agentMapper.load(6L)).thenReturn(agent(6L, 1L, 1));
-        when(agentMapper.load(7L)).thenReturn(agent(7L, 2L, 1));
+        when(sessionMapper.listIdsBySpaceAndIds(1L, List.of(2L))).thenReturn(List.of());
+        assertFalse(sessionService.delete(1L, List.of(2L)).isSuccess());
+        verify(sessionEventMapper, never()).deleteBySessionId(anyLong(), eq(1000));
 
-        assertFalse(sessionService.delete(1L, List.of(1L, 2L)).isSuccess());
-        verify(sessionEventMapper, never()).deleteBySessionId(anyLong());
-
+        when(sessionMapper.listIdsBySpaceAndIds(1L, List.of(1L))).thenReturn(List.of(1L));
         assertTrue(sessionService.delete(1L, List.of(1L)).isSuccess());
         InOrder order = inOrder(sessionEventMapper, sessionMessageMapper, sessionMapper);
-        order.verify(sessionEventMapper).deleteBySessionId(1L);
-        order.verify(sessionMessageMapper).deleteBySessionId(1L);
+        order.verify(sessionEventMapper).deleteBySessionId(1L, 1000);
+        order.verify(sessionMessageMapper).deleteBySessionId(1L, 1000);
         order.verify(sessionMapper).delete(1L);
     }
 
@@ -245,10 +242,12 @@ class SessionServiceImplTest {
                 eq(SessionMessageStatusEnum.ERROR.getCode()), any());
         verify(sessionTool).finishSession(1L, SessionStatusEnum.FAILED);
 
+        when(sessionMapper.listIdsByAgentId(6L)).thenReturn(List.of(101L));
         sessionService.purgeByAgentIds(List.of(0L, 6L));
-        verify(sessionEventMapper).deleteByAgentId(6L);
-        verify(sessionMessageMapper).deleteByAgentId(6L);
-        verify(sessionMapper).deleteByAgentId(6L);
+        InOrder purgeOrder = inOrder(sessionEventMapper, sessionMessageMapper, sessionMapper);
+        purgeOrder.verify(sessionEventMapper).deleteBySessionId(101L, 1000);
+        purgeOrder.verify(sessionMessageMapper).deleteBySessionId(101L, 1000);
+        purgeOrder.verify(sessionMapper).delete(101L);
 
         // SessionController 空间校验拦截
         SessionController controller = new SessionController();

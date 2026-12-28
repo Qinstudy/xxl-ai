@@ -32,24 +32,22 @@ describe('i18n', () => {
     setLang('zh')
   })
 
-  /* zh.json 与 en.json 顶层顺序、叶子键集合（606 项）、占位符与非空（豁免 components.upload.suffix）完全对称 */
+  /* zh.json 与 en.json 顶层顺序（12 模块）、叶子键集合（574 项）、占位符与非空完全对称 */
   it('keeps zh and en locale dictionaries strictly symmetric', () => {
     expect(Object.keys(zh)).toEqual(Object.keys(en))
     expect(Object.keys(zh)).toHaveLength(12)
 
     const zhMap = flattenEntries(zh as Record<string, unknown>)
     const enMap = flattenEntries(en as Record<string, unknown>)
-    expect(zhMap.size).toBe(606)
-    expect(enMap.size).toBe(606)
+    expect(zhMap.size).toBe(574)
+    expect(enMap.size).toBe(574)
     expect(Array.from(zhMap.keys())).toEqual(Array.from(enMap.keys()))
 
     for (const [key, zhVal] of zhMap) {
       const enVal = enMap.get(key) ?? ''
       expect(placeholdersOf(enVal), `placeholder mismatch at ${key}`).toEqual(placeholdersOf(zhVal))
-      if (key !== 'components.upload.suffix') {
-        expect(zhVal.trim().length, `empty zh value at ${key}`).toBeGreaterThan(0)
-        expect(enVal.trim().length, `empty en value at ${key}`).toBeGreaterThan(0)
-      }
+      expect(zhVal.trim().length, `empty zh value at ${key}`).toBeGreaterThan(0)
+      expect(enVal.trim().length, `empty en value at ${key}`).toBeGreaterThan(0)
     }
   })
 

@@ -9,7 +9,8 @@
  *   - 已锁定缺陷：
  *     - DEFECT-C02（P2）：updateSession 仅对 schedule 强制 autonomous，bot 会话库列会被写脏为 ask-user；
  *     - DEFECT-C03（P1）：eventStatusOf 将 stopReason='length'（truncated）误标为 error，漏计步数；
- *     - DEFECT-H14（P0）：真实 SQLite 联调 runTurn 锁定多轮历史上下文丢失（修复见 PR #18）。
+ *   - 回归用例（已于上游 4e553bf1 / Issue #21 修复）：
+ *     - DEFECT-H14（P0）：真实 SQLite 联调 runTurn 多轮历史上下文保留。
  * @author xxl-ai-desk 2026-12-23
  */
 
@@ -406,11 +407,9 @@ describe('chat/main/sessionService（内存 SQLite）', () => {
   })
 
   /*
-   * DEFECT-H14（P0）真实 SQLite 端到端回归锁定：
-   * src/modules/harness/main/loop/turn.ts#L486-L488
-   * 当前分支保持 src/ 零改动，因此本用例以 it.fails 锁定；合入 PR #18 后自动提醒转为普通 it()。
+   * DEFECT-H14（P0，已于上游 4e553bf1 / Issue #21 修复，升级为真实 SQLite 永久回归用例）
    */
-  it.fails('真实 SQLite 联调 runTurn 多轮对话应保留历史上下文（DEFECT-H14）', async () => {
+  it('真实 SQLite 联调 runTurn 多轮对话应保留历史上下文（DEFECT-H14）', async () => {
     const session = createSession({
       title: '多轮回归',
       projectId: 1,

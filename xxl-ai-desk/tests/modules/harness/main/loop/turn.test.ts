@@ -5,11 +5,10 @@
  *     2. RAG 预检索附着 stepNo=1 且不进入系统提示词与装配指纹；
  *     3. delta/thinking 3s 节流草稿落库；checkpoint 清草稿并覆盖；usage 写上下文分项；
  *     4. onSessionRuntimeDiscard 阻止回写并清理 abort/evict/permissions；
- *   - 已锁定缺陷：
- *     - DEFECT-H14（P0）：turn.ts#L486 用 Math.max(summary.lastMessageId, turnId) 作为 afterId，
- *       因 turnId 是本轮新用户消息 ID（大于全部历史），WHERE id > afterId 会清空所有多轮历史；
- *     - DEFECT-H15（P1）：fail() 调用一次 describeError 后，emitEvent() 再次包裹 describeError 导致文案嵌套；
- *     - DEFECT-H16（P1）：运行期间 abortTurn 后若 worker 返回 ok:true，仍会先落库 completed 并触发压缩与记忆。
+ *   - 回归用例（原锁定缺陷，已于上游 4e553bf1 / Issue #21 修复）：
+ *     - DEFECT-H14（P0）：多轮会话按开区间 (afterId, beforeId) 加载历史，排除本轮新插入消息；
+ *     - DEFECT-H15（P1）：fail() 下发的 error 事件文案不再被 describeError 嵌套包装两次；
+ *     - DEFECT-H16（P1）：运行期间 abortTurn 后不再落库 completed 或触发压缩与记忆。
  * @author xxl-ai-desk 2026-12-23
  */
 
@@ -248,21 +247,19 @@ describe('harness/main/loop/turn', () => {
   })
 
   /*
-   * DEFECT-H14（P0）：src/modules/harness/main/loop/turn.ts#L486-L488
-   * 实际缺陷：runTurn 使用 `Math.max(summary.lastMessageId, turnId)` 作为 afterId 传给
-   * listHistoryMessagesAfter（底层 SQL 为 `WHERE id > afterId`）；因 turnId 是本轮刚插入的
-   * 用户消息 ID（大于此前所有历史消息），导致多轮会话全部历史上下文被清空！
+   * DEFECT-H14（P0，已于上游 4e553bf1 / Issue #21 修复，升级为永久回归用例）
+   * 同步按上游新增的第 4 参数 beforeId 实现开区间 (afterId, beforeId) 过滤。
    */
-  it.fails('多轮会话应加载 summary.lastMessageId 与本轮 turnId 之间的历史消息（DEFECT-H14）', async () => {
+  it('多轮会话应加载 summary.lastMessageId 与本轮 turnId 之间的历史消息（DEFECT-H14）', async () => {
     vi.mocked(deps.data.getSessionSummary).mockReturnValue({ summary: '旧摘要', lastMessageId: 2 })
     vi.mocked(deps.store.beginTurn).mockReturnValue(10)
-    vi.mocked(deps.store.listHistoryMessagesAfter).mockImplementation((_sid, afterId) => {
+    vi.mocked(deps.store.listHistoryMessagesAfter).mockImplementation((_sid, afterId, _multimodal, beforeId = 0) => {
       const all = [
         { id: 1, sessionId: 1, messageId: 1, role: 'user', source: null, content: 'turn1', data: JSON.stringify({ role: 'user', content: [{ type: 'text', text: 'turn1' }] }), addTime: '' },
         { id: 5, sessionId: 1, messageId: 5, role: 'user', source: null, content: 'turn2', data: JSON.stringify({ role: 'user', content: [{ type: 'text', text: 'turn2' }] }), addTime: '' },
         { id: 10, sessionId: 1, messageId: 10, role: 'user', source: null, content: 'turn3', data: JSON.stringify({ role: 'user', content: [{ type: 'text', text: 'turn3' }] }), addTime: '' }
       ]
-      return all.filter((row) => row.messageId > afterId)
+      return all.filter((row) => row.messageId > afterId && (beforeId <= 0 || row.messageId < beforeId))
     })
 
     await runTurn({ sessionId: 1, text: 'turn3' })
@@ -273,11 +270,9 @@ describe('harness/main/loop/turn', () => {
   })
 
   /*
-   * DEFECT-H15（P1）：src/modules/harness/main/loop/turn.ts#L370 & #L381
-   * 实际缺陷：fail() 先用 describeError 包装一次错误文案，随后 emitEvent({ type: 'error', message: tip })
-   * 在 contextReady=true 时又调用一次 describeError，造成推送给渲染层的错误文案双层嵌套重复。
+   * DEFECT-H15（P1，已于上游 4e553bf1 / Issue #21 修复，升级为永久回归用例）
    */
-  it.fails('fail() 下发的 error 事件文案不应被 describeError 嵌套包装两次（DEFECT-H15）', async () => {
+  it('fail() 下发的 error 事件文案不应被 describeError 嵌套包装两次（DEFECT-H15）', async () => {
     turnMocks.runTurnRuntime.mockResolvedValueOnce({ ok: false, message: 'connection refused' })
     const events: HarnessEventPayload[] = []
 
@@ -290,11 +285,9 @@ describe('harness/main/loop/turn', () => {
   })
 
   /*
-   * DEFECT-H16（P1）：src/modules/harness/main/loop/turn.ts#L567-L576
-   * 实际缺陷：用户运行中调用 abortTurn 后若 worker 以 ok:true 返回，runTurn 在 finally
-   * 改为 aborted 之前仍会先 setStatus('completed') 并异步触发 maybeCompressSession / maybeGenerateMemory。
+   * DEFECT-H16（P1，已于上游 4e553bf1 / Issue #21 修复，升级为永久回归用例）
    */
-  it.fails('用户 abortTurn 后即使 worker 返回 ok:true 也不应落库 completed 或触发摘要/记忆（DEFECT-H16）', async () => {
+  it('用户 abortTurn 后即使 worker 返回 ok:true 也不应落库 completed 或触发摘要/记忆（DEFECT-H16）', async () => {
     let resolveRun!: (value: { ok: true; messages: unknown[] }) => void
     turnMocks.runTurnRuntime.mockImplementationOnce(
       () =>

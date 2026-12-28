@@ -1,54 +1,32 @@
 /*
- * 核心纯工具函数（validate / fileTypes / common / menu）单元测试（含 DEFECT-C21/C22/C23 锁定）
+ * 核心纯工具函数（validate / fileTypes / common / menu）单元测试（含 DEFECT-C21/C22 锁定；
+ * DEFECT-C23 已随上游 baf77ce3 删除死代码 validate.ts#isEmpty 而关闭）
  * @author xxl-ai 2026-12-25
  */
 
 import { describe, expect, it } from 'vitest'
-import {
-  isArray,
-  isEmpty,
-  isExternal,
-  isHttp,
-  isPathMatch,
-  isString,
-  validAlphabets,
-  validEmail,
-  validLowerCase,
-  validUpperCase
-} from '@/utils/validate'
+import { isArray, isExternal, isHttp } from '@/utils/validate'
 import {
   UPLOAD_ACCEPT,
   extensionOf,
   fileKindOf,
   formatFileSize,
-  isAudioName,
   isImageName,
-  isMarkdownName,
   isTextName,
-  isUploadName,
-  isVideoName
+  isUploadName
 } from '@/utils/fileTypes'
 import { blobValidate, getNormalPath, parseTime, tansParams } from '@/utils/common'
 import {
   filterMenuRoutes,
-  findActiveTopMenu,
-  findMenuByPath,
-  flattenChildrenRoutes,
-  isLeafMenu,
-  matchMenuDescendant,
   promoteSingleChildRoutes,
-  resolveMenuPath
+  resolveActiveMenu,
+  resolveMenuPath,
+  resolveMenuSearchItems
 } from '@/utils/menu'
 
 describe('validate.ts', () => {
-  /* 路径通配、外链、大小写、邮箱与基础类型校验 */
-  it('validates path patterns, urls, casing, email and primitive types', () => {
-    expect(isPathMatch('/api/*', '/api/user')).toBe(true)
-    expect(isPathMatch('/api/*', '/api/user/1')).toBe(false)
-    expect(isPathMatch('/api/**', '/api/user/1')).toBe(true)
-    expect(isPathMatch('/a/b?c', '/a/bxc')).toBe(true)
-    expect(isPathMatch('/a.b', '/axb')).toBe(false)
-
+  /* URL 协议、外链与基础类型校验（上游 baf77ce3 已移除未使用函数与 isEmpty/DEFECT-C23） */
+  it('validates urls, external links and primitive types', () => {
     expect(isHttp('http://example.com')).toBe(true)
     expect(isHttp('https://example.com')).toBe(true)
     expect(isHttp('/relative')).toBe(false)
@@ -56,32 +34,8 @@ describe('validate.ts', () => {
     expect(isExternal('tel:123')).toBe(true)
     expect(isExternal('/local')).toBe(false)
 
-    expect(validLowerCase('abc')).toBe(true)
-    expect(validLowerCase('Abc')).toBe(false)
-    expect(validUpperCase('ABC')).toBe(true)
-    expect(validUpperCase('ABc')).toBe(false)
-    expect(validAlphabets('AbC')).toBe(true)
-    expect(validAlphabets('Ab1')).toBe(false)
-    expect(validEmail('test@example.com')).toBe(true)
-    expect(validEmail('bad-email')).toBe(false)
-
-    expect(isString('x')).toBe(true)
-    expect(isString(1)).toBe(false)
     expect(isArray([])).toBe(true)
     expect(isArray({})).toBe(false)
-
-    expect(isEmpty(null)).toBe(true)
-    expect(isEmpty(undefined)).toBe(true)
-    expect(isEmpty('')).toBe(true)
-    expect(isEmpty('undefined')).toBe(true)
-    expect(isEmpty('ok')).toBe(false)
-  })
-
-  /* DEFECT-C23：isEmpty 使用松散相等 value == '' 导致 0/false/[] 误判为空 */
-  it.fails('DEFECT-C23: isEmpty 不应把 0、false、[] 误判为空', () => {
-    expect(isEmpty(0 as unknown as string)).toBe(false)
-    expect(isEmpty(false as unknown as string)).toBe(false)
-    expect(isEmpty([] as unknown as string)).toBe(false)
   })
 })
 
@@ -98,9 +52,6 @@ describe('fileTypes.ts', () => {
     expect(fileKindOf('a.unknown')).toBe('other')
 
     expect(isImageName('pic.webp')).toBe(true)
-    expect(isAudioName('s.wav')).toBe(true)
-    expect(isVideoName('v.webm')).toBe(true)
-    expect(isMarkdownName('doc.markdown')).toBe(true)
     expect(isTextName('doc.md')).toBe(true)
     expect(isTextName('code.java')).toBe(true)
     expect(isUploadName('a.pdf')).toBe(true)
@@ -156,17 +107,17 @@ describe('common.ts', () => {
 })
 
 describe('menu.ts (pure helpers)', () => {
-  /* 菜单过滤、提升、展平、后代匹配与路径解析 */
-  it('filters, promotes, flattens, matches and resolves menu routes', () => {
+  /* 菜单过滤、提升、激活路径解析、搜索项提取与路由路径解析（对齐上游 baf77ce3 重构） */
+  it('filters, promotes, resolves active menu, extracts search items and resolves menu paths', () => {
     const routes = [
-      { path: '/', meta: { title: 'root' } },
+      { path: '/', meta: { title: 'root', icon: 'home' } },
       { path: '/hidden', hidden: true },
       {
         path: '/sys',
-        meta: { title: '系统' },
+        meta: { title: '系统', menuType: 0 },
         children: [
-          { path: '/sys/user', meta: { title: '用户' } },
-          { path: '/sys/log', meta: { title: '日志' } }
+          { path: '/sys/user', meta: { title: '用户', icon: 'user' } },
+          { path: '/sys/log', meta: { title: '日志', icon: 'log' } }
         ]
       },
       {
@@ -175,20 +126,17 @@ describe('menu.ts (pure helpers)', () => {
       }
     ] as Parameters<typeof filterMenuRoutes>[0]
 
-    expect(isLeafMenu({ path: '/x' } as never)).toBe(true)
-    expect(isLeafMenu({ path: '/x', meta: { title: 't' } } as never)).toBe(false)
     expect(filterMenuRoutes(routes)).toHaveLength(3)
 
     const promoted = promoteSingleChildRoutes(routes)
     expect(promoted[3].path).toBe('/dashboard')
 
-    const children = flattenChildrenRoutes(routes)
-    expect(children.some((item) => item.path === '/sys/user')).toBe(true)
+    expect(resolveActiveMenu({ path: '/sys/user' })).toBe('/sys/user')
+    expect(resolveActiveMenu({ path: '/sys/user/detail', meta: { activeMenu: '/sys/user' } })).toBe('/sys/user')
 
-    expect(matchMenuDescendant(routes[2], '/sys/user')).toBe(true)
-    expect(matchMenuDescendant(routes[2], '/sys/user/detail')).toBe(true)
-    expect(findActiveTopMenu(routes, '/sys/log')?.path).toBe('/sys')
-    expect(findMenuByPath(routes, '/sys/user')?.meta?.title).toBe('用户')
+    const searchItems = resolveMenuSearchItems(routes)
+    expect(searchItems.some((item) => item.path === '/sys/user' && item.title.join('/') === '系统/用户')).toBe(true)
+    expect(searchItems.some((item) => item.path === '/sys')).toBe(false)
 
     expect(resolveMenuPath('https://a.com', '/base')).toBe('https://a.com')
     expect(resolveMenuPath('child', 'https://a.com')).toBe('https://a.com')

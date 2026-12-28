@@ -5,8 +5,9 @@
  *     2. messageService 正序/上限、listMessagesAfter 隔离同步消息、appendChatReply 挂载事件；
  *     3. projectSession 按优先级复用会话、readBoundSessionTranscript 校验绑定与 12000 字符截断；
  *     4. taskService 完整生命周期（create/initPlan/startAttempt/settlePass/settleRetry/fail/complete/delete/command）；
+ *   - 回归用例（已于上游 PR #20 / 38515f37 修复）：
+ *     - DEFECT-B01（P0）：taskService#applyReplan 按 item.no 保留各成功步骤进度与会话，新追加同名步骤保持 pending；
  *   - 已锁定缺陷：
- *     - DEFECT-B01（P0）：taskService#applyReplan 未按 item.no 匹配旧进度，会串写 Step 2 进度并误标新追加同名步骤为 success；
  *     - DEFECT-B02（P2）：botService#saveBot 未校验模型类型为 chat，允许保存 embedding 作为对话模型；
  *     - DEFECT-B05（P2）：taskService#taskCommand('retry') 对运行中任务始终返回 0，未返回待中止的子会话 ID。
  * @author xxl-ai-desk 2026-12-24
@@ -275,13 +276,9 @@ describe('appCenter/apps/bot/main（服务与任务状态机）', () => {
   })
 
   /*
-   * DEFECT-B01（P0）：src/modules/appCenter/apps/bot/main/taskService.ts#L285-L295
-   * 实际缺陷：applyReplan 构造 mergedProgress 时使用 `progress.find(item => item.status === 'success' && keptPlan.some(...))`，
-   * 未把 item 与 keptPlan 按步骤号 no 关联。导致：
-   *   1) 保留 ≥2 个已成功步骤时，Step 2 会错误覆盖为 Step 1 的 progress 与 sessionId；
-   *   2) 当重规划追加的新步骤与已成功步骤同 (projectId, title) 时，新步骤会被直接标成 'success' 而跳过执行。
+   * DEFECT-B01（P0，已于上游 PR #20 / 38515f37 修复，升级为永久回归用例）
    */
-  it.fails('applyReplan 应保留各成功步骤自身进度/会话，且新追加同名步骤保持 pending（DEFECT-B01）', () => {
+  it('applyReplan 应保留各成功步骤自身进度/会话，且新追加同名步骤保持 pending（DEFECT-B01）', () => {
     const task = createTask({ title: '重规划P0', goal: 'G', acceptance: 'A' })
     initPlan(task.id, [
       { no: 1, projectId: 1, title: '准备', goal: 'g1', acceptance: '' },

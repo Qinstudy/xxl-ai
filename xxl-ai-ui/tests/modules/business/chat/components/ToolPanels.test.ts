@@ -146,7 +146,7 @@ describe('WorkspaceFileViewer.vue', () => {
   /* 空态、图片带 version、纯文本 truncated 横幅、binary 提示、office 降级 */
   it('renders empty, versioned media, truncated text, binary and unsupported office states', () => {
     const empty = mount(WorkspaceFileViewer, {
-      props: { uuid: 'u', visitorId: 'v', loading: false, error: '' },
+      props: { uuid: 'u', visitorId: 'v', loading: false, error: '', imagePaths: [] },
       global: { stubs: { 'el-icon': ElIconStub, MarkdownView: true, ...ELEMENT_ICON_STUBS } }
     })
     expect(empty.text()).toContain('选择左侧文件')
@@ -158,7 +158,8 @@ describe('WorkspaceFileViewer.vue', () => {
         file: { name: 'a.png', path: 'a.png', isDir: false, size: 10 },
         loading: false,
         error: '',
-        version: 3
+        version: 3,
+        imagePaths: ['a.png']
       },
       global: { stubs: { 'el-icon': ElIconStub, MarkdownView: true, ...ELEMENT_ICON_STUBS } }
     })
@@ -171,7 +172,8 @@ describe('WorkspaceFileViewer.vue', () => {
         file: { name: 'big.txt', path: 'big.txt', isDir: false, size: 12_000_000 },
         content: { name: 'big.txt', path: 'big.txt', size: 12_000_000, content: 'head', truncated: true, binary: false },
         loading: false,
-        error: ''
+        error: '',
+        imagePaths: []
       },
       global: { stubs: { 'el-icon': ElIconStub, MarkdownView: true, ...ELEMENT_ICON_STUBS } }
     })
@@ -184,7 +186,8 @@ describe('WorkspaceFileViewer.vue', () => {
         visitorId: 'v',
         file: { name: 'r.xlsx', path: 'r.xlsx', isDir: false, size: 100 },
         loading: false,
-        error: ''
+        error: '',
+        imagePaths: []
       },
       global: { stubs: { 'el-icon': ElIconStub, MarkdownView: true, ...ELEMENT_ICON_STUBS } }
     })

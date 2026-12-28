@@ -77,7 +77,8 @@ describe('SpaceSelect.vue', () => {
     })
     expect(wrapper.text()).toContain('默认空间')
     const items = wrapper.findAll('.el-dropdown-item-stub')
-    expect(items[0].attributes('disabled')).toBeDefined()
+    // 上游 baf77ce3 将当前空间改为 .is-current 高亮而非 disabled 置灰
+    expect(items[0].classes()).toContain('is-current')
 
     // 点击当前空间不刷新
     await items[0].trigger('click')

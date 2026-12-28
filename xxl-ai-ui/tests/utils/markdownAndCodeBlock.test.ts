@@ -15,7 +15,7 @@ vi.mock('@/utils/modal', () => ({
 }))
 
 import modal from '@/utils/modal'
-import { escapeHtml, normalizeLanguage, renderMarkdown } from '@/utils/markdown'
+import { renderMarkdown } from '@/utils/markdown'
 import { copyText } from '@/utils/clipboard'
 import { onCodeBlockClick, restoreCodeBlockState } from '@/utils/codeBlock'
 
@@ -24,15 +24,40 @@ describe('markdown.ts', () => {
     vi.restoreAllMocks()
   })
 
-  /* escapeHtml 与 normalizeLanguage 别名 */
-  it('escapes html and normalizes language aliases', () => {
-    expect(escapeHtml(`<a href="x">'&</a>`)).toBe('&lt;a href=&quot;x&quot;&gt;&#39;&amp;&lt;/a&gt;')
-    expect(normalizeLanguage('js')).toBe('javascript')
-    expect(normalizeLanguage('tsx')).toBe('typescript')
-    expect(normalizeLanguage('vue')).toBe('xml')
-    expect(normalizeLanguage('sh')).toBe('bash')
-    expect(normalizeLanguage('plaintext')).toBe('')
-    expect(normalizeLanguage('Rust')).toBe('rust')
+  /* 通过公开入口 renderMarkdown 间接验证代码块 HTML 转义与语言别名归一（escapeHtml/normalizeLanguage 已收口为内部函数） */
+  it('escapes html and normalizes language aliases via renderMarkdown', () => {
+    const html = renderMarkdown([
+      '```js',
+      `<a href="x">'&</a>`,
+      '```',
+      '',
+      '```tsx',
+      'const n: number = 1',
+      '```',
+      '',
+      '```vue',
+      '<div />',
+      '```',
+      '',
+      '```sh',
+      'echo hi',
+      '```',
+      '',
+      '```plaintext',
+      '<b>raw</b>',
+      '```',
+      '',
+      '```Rust',
+      'fn main() {}',
+      '```'
+    ].join('\n'))
+    expect(html).toContain('language-javascript')
+    expect(html).toContain('language-typescript')
+    expect(html).toContain('language-xml')
+    expect(html).toContain('language-bash')
+    expect(html).toContain('language-rust')
+    expect(html).toContain('&lt;b&gt;raw&lt;/b&gt;')
+    expect(html).not.toContain('<b>raw</b>')
   })
 
   /* GFM 表格、KaTeX 公式、外链属性与长代码块折叠 */

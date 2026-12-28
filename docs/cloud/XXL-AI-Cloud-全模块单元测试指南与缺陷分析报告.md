@@ -1,15 +1,14 @@
 # XXL-AI-Cloud 全模块单元测试指南与缺陷分析报告
 
-- **分支 / 基线**：`docs/xxl-ai-desk-requirements`（`XXL-AI Cloud v2.1.1-SNAPSHOT`，源码基准 `71aa7ab8`）
-- **整理日期**：`2026-12-25`
+- **分支 / 基线**：`docs/xxl-ai-desk-requirements`（已合并上游 `master` `baf77ce3` / `XXL-AI Cloud v2.1.2-SNAPSHOT`）
+- **整理 / 更新日期**：`2026-12-25`（最近更新：`2026-12-28`）
 - **关联蓝图**：[XXL-AI-Cloud-2.1.1-SNAPSHOT-单元测试大纲.md](./XXL-AI-Cloud-2.1.1-SNAPSHOT-单元测试大纲.md) · [XXL-AI-Cloud架构设计文档.md](./XXL-AI-Cloud架构设计文档.md) · [详设-01-统一会话模型与分布式流式运行时.md](./detail/详设-01-统一会话模型与分布式流式运行时.md) · [详设-02-Harness十组件运行时与沙箱安全.md](./detail/详设-02-Harness十组件运行时与沙箱安全.md)
 - **桌面端对标**：[XXL-AI-Desk-全模块单元测试指南与缺陷分析报告.md](../desk/XXL-AI-Desk-全模块单元测试指南与缺陷分析报告.md)
-- **实施原则**：生产代码严格零改动（`xxl-ai-api/src/main`、`xxl-ai-sample/src/main`、`xxl-ai-ui/src`、`pom.xml`、`xxl-ai-api/pom.xml`、`xxl-ai-sample/pom.xml` 零修改）+ 纯离线 JUnit 5 / Mockito / Standalone MockMvc + 零新增 Maven 依赖 + 前端精确版本 Vitest（`vitest@5.1.2` / `jsdom@29.1.1` / `@vue/test-utils@2.6.0`）+ `@ExpectedDefect` / `@SampleExpectedDefect` / `it.fails()` 锁定正确行为
-- **当前实测进度（Phase 1–6 全量闭环完成）**：**61 个测试类/文件全部通过 —— 235 passed | 60 expected defect/fail（共 295 用例，`Failures: 0, Errors: 0, Skipped: 0`）**，共锁定 **40 个唯一缺陷编号**（`ARCH-C01..ARCH-C07` 7 项 + `DEFECT-C01..DEFECT-C33` 33 项）：
-  - `xxl-ai-api`：**43 个测试类**，**214 用例**（174 passed | 40 expected defect，总耗时 `40.7s`）；
-  - `xxl-ai-sample`：**2 个测试类**，**5 用例**（3 passed | 2 expected defect，总耗时 `4.9s`）；
-  - `xxl-ai-ui`：**16 个测试文件**，**76 用例**（58 passed | 18 expected fail，总耗时 `5.6s`；`type-check:test`、`type-check`、`vite build` 全部退出码 `0`）。
-  - 本分支保持生产代码零改动，不修改既有待办清单与 4 篇设计文档。
+- **实施原则**：生产代码严格零额外改动（仅接纳上游合并的 `src/` 与 `pom.xml`）+ 纯离线 JUnit 5 / Mockito / Standalone MockMvc + 零新增 Maven 依赖 + 前端精确版本 Vitest（`vitest@5.1.2` / `jsdom@29.1.1` / `@vue/test-utils@2.6.0`）+ `@ExpectedDefect` / `@SampleExpectedDefect` / `it.fails()` 锁定正确行为
+- **当前实测进度（Phase 1–6 全量闭环 + 上游 `baf77ce3` 同步）**：**63 个测试类/文件全部通过 —— 245 passed | 57 expected defect/fail（共 302 用例，`Failures: 0, Errors: 0, Skipped: 0`）**，共锁定 **38 个唯一未修缺陷编号**（`ARCH-C01..03, 05..07` 6 项 + `DEFECT-C01..22, 24..33` 32 项；原 `ARCH-C04` 已于上游 `9a9d47e5` 修复、`DEFECT-C23` 已随上游 `baf77ce3` 删除死代码 `validate.ts#isEmpty` 关闭）：
+  - `xxl-ai-api`：**45 个测试类**（含上游新增 `SessionToolTimeoutTest` 与 `EmbeddingBatchingStrategyTest`），**222 用例**（184 passed | 38 expected defect）；
+  - `xxl-ai-sample`：**2 个测试类**，**5 用例**（3 passed | 2 expected defect）；
+  - `xxl-ai-ui`：**16 个测试文件**，**75 用例**（58 passed | 17 expected fail；`type-check:test`、`type-check`、`vite build` 全部退出码 `0`）。
 
 ---
 
@@ -31,7 +30,7 @@ xxl-ai-api/src/test/java/com/xxl/ai/api/
 ├── business/
 │   ├── agent/AgentServiceAndControllerTest.java
 │   ├── chat/{config,constant,controller,model/adaptor,service/impl}/*Test.java
-│   ├── harness/{content,loop,mcp,memory,model,rag,runtime,session,skill,tool}/*Test.java
+│   ├── harness/{content,loop,mcp,memory,model,rag,runtime,session,skill,tool}/*Test.java  # 含上游新增 SessionToolTimeoutTest / EmbeddingBatchingStrategyTest
 │   ├── knowledge/KnowledgeServiceAndControllerTest.java
 │   ├── session/{constant,service/impl}/*Test.java
 │   ├── skill/service/impl/{SkillArchiveParserTest,SkillServiceAndFileTest}.java
@@ -89,7 +88,7 @@ xxl-ai-ui/
 > PowerShell 5.1 下 Maven `-D` 属性必须加双引号。两个历史集成测试（`LoginControllerTest`、`RedisCacheUtilTest`）依赖运行中服务与 Redis，默认排除，不做改动。
 
 ```powershell
-# 后端：运行 xxl-ai-api 全部离线单元测试（43 类，214 用例）
+# 后端：运行 xxl-ai-api 全部离线单元测试（45 类，222 用例）
 mvn -pl xxl-ai-api test "-Dmaven.test.skip=false" "-Dtest=!LoginControllerTest,!RedisCacheUtilTest"
 
 # 示例服务：运行 xxl-ai-sample 全部离线单元测试（2 类，5 用例）
@@ -97,7 +96,7 @@ mvn -pl xxl-ai-sample test "-Dmaven.test.skip=false"
 
 # 前端：运行 xxl-ai-ui 全部单测、测试类型检查、源码类型检查与生产构建
 cd xxl-ai-ui
-npm test                  # 16 文件，76 用例
+npm test                  # 16 文件，75 用例
 npm run type-check:test   # 校验 tests/ 与 vitest.config.ts 类型
 npm run type-check        # 校验 src/ vue-tsc 类型
 npm run build             # 完整类型检查 + Vite 构建
@@ -126,11 +125,12 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 | 测试类 | 对应源码 / 不变式 / 推演用例 | 核心验证点 | 总用例 | 普通通过 | 预期缺陷 |
 |---|---|---|---:|---:|---:|
 | `CloudArchitectureInvariantTest` | `INV-01 / 04 / 05 / 07 / 10` · `SessionMetrics` | `harness` 零 Controller、`business` 零直连底层 SDK/无运行时子包、`ContentTool` 无 `SessionEventMapper`、前端零 `MessagePart` 且复用 `turnSteps`/`stepView`/`useToolView`、RedisSearch `db 0`、`XxlRoleEnum` 菜单纯枚举、前后端 SSE 10 事件 1:1、`SessionMetrics` 精确 10 字段不含 `reasoningTokens` | 8 | 8 | 0 |
-| `ChatAliveToolTest` | `harness/loop/ChatAliveTool` | 心跳阈值常量、`markAlive` 900s TTL、`touchAlive` 60s 节流、`isAlive` Redis 异常按活跃防误杀、`clearAlive` 清理与异常容错 | 6 | 6 | 0 |
-| `ChatEventCodecTest` | `harness/loop/ChatEventCodec` · `ChatEventEnum` | 10 种 SSE 事件枚举、`buildRequestTrace`、`modelLlmData` 损坏 JSON 兜底、`modelResponse` blocks 顺序、`tool/thinking/notice` 负载字段契约 | 5 | 5 | 0 |
-| `ChatTaskQueueToolTest` | `harness/loop/ChatTaskQueueTool` · `INV-08` · `U1-W03` | 队列阈值常量、`initGroup` `BUSYGROUP` cause 链幂等、`addTask` 仅含 4 基础字段（禁附件/Base64）、`ackTask`、`reclaimTasks` 跳过有心跳长任务并仅认领失联记录 | 5 | 5 | 0 |
-| `ChatSseMessageQueueToolTest` | `harness/loop/ChatSseMessageQueueTool` · `U1-W02` · `U1-W03` | 读取阈值常量、半 TTL(300s) 节流与终态清心跳、线程中断标志恢复与失败静默跳过、带 `lastEventId` 续传、已终态直返、真失联超时收尾 vs 有心跳不误杀、**锁定 `ARCH-C04`** | 7 | 6 | 1 |
-| `ChatToolTest` | `harness/loop/ChatTool` · `INV-03` · `U1-W01/W02` · `U2-W01/W02` | 编排阈值常量、`start()` 不做全量恢复、`submit()` **锁定 `ARCH-C04`**、`cancelTask` 无本地上下文 DB 兜底、`checkCancelled` 跨节点感知、幂等 ACK 跳过、`U1-W01` 全链路快照与事件序、`U2-W01` **锁定 `ARCH-C07`**、`U2-W02` `truncated` 零重试与 5 次失败重试、`estimateTokens` / `describeFailure` | 11 | 9 | 2 |
+| `ChatAliveToolTest` | `harness/loop/ChatAliveTool` | 任务租约阈值常量、`acquire` 15min TTL、`renew` 按 owner 60s 节流与 WATCH/MULTI/EXEC 续期、`release` 仅匹配 owner 删除、`isAlive` Redis 异常按活跃防误杀、`acquire` 异常容错（对齐 `9a9d47e5`） | 6 | 6 | 0 |
+| `ChatEventCodecTest` | `harness/loop/ChatEventCodec` · `ChatEventEnum` | 10 种 SSE 事件枚举、`buildRequestTrace`、`modelLlmData` 5 参数签名与损坏 JSON 兜底、`modelResponse` blocks 顺序、`tool/thinking/notice` 负载字段契约 | 5 | 5 | 0 |
+| `ChatTaskQueueToolTest` | `harness/loop/ChatTaskQueueTool` · `INV-08` · `U1-W03` | 队列阈值常量、`initGroup` `BUSYGROUP` cause 链幂等、`addTask` 仅含 4 基础字段（禁附件/Base64）、`ackTask`、`reclaimTasks` 跳过有租约长任务并仅认领失联记录 | 5 | 5 | 0 |
+| `ChatSseMessageQueueToolTest` | `harness/loop/ChatSseMessageQueueTool` · `U1-W02` · `U1-W03` | 合并保留上游 5 条超时委托用例 + 本分支 4 条非重叠用例（常量/半 TTL 续期/中断恢复/续传）；**`ARCH-C04` 已于上游 `9a9d47e5` 修复** | 9 | 9 | 0 |
+| `SessionToolTimeoutTest` | `harness/session/SessionTool` | 上游 `9a9d47e5` 新增：DB `NOW()` 超时条件更新与 `timeoutIfStale` 唯一收尾权抢占 | 3 | 3 | 0 |
+| `ChatToolTest` | `harness/loop/ChatTool` · `INV-03` · `U1-W01/W02` · `U2-W01/W02` | 编排阈值常量、`start()` 不做全量恢复、`submit()` 仅入队（`ARCH-C04` 已于 `9a9d47e5` 修复）、`cancelTask` 无本地上下文 DB 兜底、`checkCancelled` 跨节点感知、幂等 ACK 跳过、`U1-W01` 全链路快照与事件序、`U2-W01` **锁定 `ARCH-C07`**、`U2-W02` `truncated` 零重试与 5 次失败重试、`estimateTokens` / `describeFailure` | 11 | 10 | 1 |
 | `LlmModelFactoryTest` | `harness/model/LlmModelFactory` | 既有指纹用例 + 分段超时常量（1m/5m/10m）、`{session}` 占位替换与缓存复用/隔离、指纹变化重建、`streamUsage=true`、Embedding 每次新建 | 6 | 6 | 0 |
 | `SessionToolTest` | `harness/session/SessionTool` · `SessionMetrics` · `SessionContext` | 非法 JSON 回退与负数归零、`turns/window/breakdown` 写入、`applySessionModelEvent` 绝不按 `lastEventId` 跳过模型统计、`tool/watermark` 幂等推进、`finishSession` 不覆盖已终止态、`ensureSession` 跳过 `running` 与轻量列重建 | 6 | 6 | 0 |
 | `SessionStatusEnumsTest` | `business/session/constant/*` | 会话 5 态（无 `waiting-confirm`）、消息 6 态、事件类型 5 类、事件状态 4 态、角色常量 | 1 | 1 | 0 |
@@ -138,7 +138,7 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 | `ChatSessionControllerTest` | `ChatSessionController` · `ChatController` · `VisitorController` · `VisitorServiceImpl` · `U1-W01` | `detail` 防缓存头、`msgList`/`msgEvents` 按需加载、CRUD 透传、`ChatController` SSE 禁用缓冲头、访客 UUID 签发与注册、**锁定 `ARCH-C05`**（6 个公开接口缺失 `visitorId`） | 6 | 5 | 1 |
 | `ChatSessionAdaptorTest` | `business/chat/model/adaptor/ChatSessionAdaptor` | 空值容错、会话/消息（`endedAt=null`）/事件字段映射与附件解析 | 2 | 2 | 0 |
 | `SessionServiceImplTest` | `SessionServiceImpl` · `SessionController` | `create` 默认窗口、`rename` 长度校验、`openRound` 自动标题与双占位、管理端批量删除顺序与跨空间拦截、`conversation` 不查事件表、`deleteMsg` 级联助手回复、**锁定 `DEFECT-C02`**、`fail`/`purgeByAgentIds`、`SessionController` 空间校验拦截 | 8 | 7 | 1 |
-| **合计（Phase 1）** | **13 个测试类（12 新增 + 1 既有）** | — | **70** | **65** | **5** |
+| **合计（Phase 1）** | **14 个测试类（含上游新增 `SessionToolTimeoutTest`）** | — | **75** | **72** | **3** |
 
 ---
 
@@ -160,7 +160,7 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 | `ChatFileServiceImplTest` | `ChatFileServiceImpl` · `ChatFileController` · `INV-08` | 20MB/10/500/`tmp` 常量、相对路径与同名去重、越界与缺失拦截、目录优先排序、递归删目录与禁删根、Controller 空白 `uuid/visitorId` 拦截 | 5 | 5 | 0 |
 | `WorkspaceFileResourceConfigTest` | `WorkspaceFileResourceConfig` · `U2-W04` · `INV-09` | 映射优先级 `LOWEST_PRECEDENCE - 2` 与 `noStore`、HTML/SVG `CSP: sandbox`、全响应 `nosniff`/`ACAO:*`、非原生文本强降级 `text/plain`、`../../etc/passwd` 拦截转 404 | 4 | 4 | 0 |
 | **Phase 2 净增** | **13 新增测试类 + 2 类扩写（`LlmModelFactoryTest` +3 / `ChatToolTest` +3）** | — | **55** | **52** | **3** |
-| **Phase 1–2 小计** | **26 个测试类** | — | **125** | **117** | **8** |
+| **Phase 1–2 小计** | **27 个测试类** | — | **130** | **124** | **6** |
 
 ---
 
@@ -189,14 +189,15 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 | `SkillHarnessTest` | `xxl-ai-api` · `SkillPathTool` · `SkillSyncTool` · `SkillToolFactory` | 5 路径契约、`SYNC_INTERVAL_SECONDS=300L`、指纹幂等跳过、`syncAll` 重物化、`evict`、真实 YAML frontmatter 构建 `SkillsTool` | 3 | 3 | 0 |
 | `SkillServiceAndFileTest` | `xxl-ai-api` · `SkillServiceImpl` · `SkillFileServiceImpl` · `SkillController` | `UPLOAD_MAX_SIZE=20MB`、播种 3 锁定节点、同名冲突、文件树清空 `content`、禁改 `locked`、成环检测、BFS 删子孙、**锁定 `ARCH-C01`/`DEFECT-C16`** | 4 | 2 | 2 |
 | `McpHarnessAndServiceTest` | `xxl-ai-api` · `McpClientTool` · `McpToolFactory` · `McpServiceImpl` · `McpController` | HTTP/stdio 传输构造、`mockStatic(McpClient)` 覆盖 30s/15s 超时/缓存/调用/关闭、`slugify` 与 `__` 命名、`REMOTE/LOCAL` 校验、**锁定 `DEFECT-C11`/`DEFECT-C12`/`DEFECT-C17`/`ARCH-C01`（×2）** | 8 | 3 | 5 |
+| `EmbeddingBatchingStrategyTest` | `xxl-ai-api` · `EmbeddingBatchingStrategy` | 上游 `464ff139` 新增：嵌入批量上限配置 `xxl-ai.rag.embedding.max-batch-size` 分批策略 | 3 | 3 | 0 |
 | `RagHarnessTest` | `xxl-ai-api` · `DocumentParseTool` · `KnowledgePathTool` · `RagTool` · `RedisRagTool` · `MilvusRagTool` · `RagTraceAdvisor` | 实跑 Tika（2M 上限）、分片/检索/缓存、`RedisRagTool` `count` 校验清理、`MilvusRagTool` 默认维度 1024、`RagTraceAdvisor` 4000/200_000 截断与事件、**锁定 `ARCH-C06`** | 6 | 5 | 1 |
 | `KnowledgeServiceAndControllerTest` | `xxl-ai-api` · `KnowledgeBase/DocServiceImpl` · `KnowledgeDocController` | 枚举、`500/50/5` 默认值、换模型驱逐缓存、上传/下载/向量化成败、**锁定 `ARCH-C01`（×3）/`DEFECT-C13`** | 6 | 2 | 4 |
 | `MemoryHarnessAndServiceTest` | `xxl-ai-api` · `MemoryTool` · `MemoryArchiveTool` · `MemoryServiceImpl` · `MemoryController` | 记忆合并与 `ChatCallbacks.NONE` 生成截断、`TICK_MILLIS=60_000`/`LOCK_KEY` 互斥抢锁与水位推进、单访客异常隔离、**锁定 `DEFECT-C14`/`ARCH-C01`** | 5 | 3 | 2 |
 | `BuiltinToolServiceAndControllerTest` | `xxl-ai-api` · `BuiltinToolServiceImpl` · `BuiltinToolController` | 精确返回 4 项 `fileTerminal` 工具（`Read` 只读，`Write/Edit/Bash` 可写） | 1 | 1 | 0 |
 | `IndexControllerTest` | `xxl-ai-sample` · `IndexController` | 根路径返回 `"Welcome to XXL-AI Sample!"` | 1 | 1 | 0 |
 | `SampleMcpToolTest` | `xxl-ai-sample` · `SampleMcpTool` | `get_current_time` 格式、紧凑四则运算/括号/负号/除保留 6 位/非法字符、**锁定 `DEFECT-C15`（×2：空格与除零）** | 4 | 2 | 2 |
-| **合计（Phase 4）** | **10 个测试类（`xxl-ai-api` 8 + `xxl-ai-sample` 2）** | — | **45** | **28** | **17** |
-| **后端累计（Phase 1–4）** | **`xxl-ai-api` 43 类 + `xxl-ai-sample` 2 类 = 45 类** | — | **219** | **177** | **42** |
+| **合计（Phase 4）** | **11 个测试类（`xxl-ai-api` 9 + `xxl-ai-sample` 2）** | — | **48** | **31** | **17** |
+| **后端累计（Phase 1–4）** | **`xxl-ai-api` 45 类 + `xxl-ai-sample` 2 类 = 47 类** | — | **227** | **187** | **40** |
 
 ---
 
@@ -204,17 +205,17 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 
 | 测试文件 | 对应前端文件 | 核心验证点 | 总用例 | 普通通过 | 预期缺陷 |
 |---|---|---|---:|---:|---:|
-| `tests/utils/coreUtils.test.ts` | `validate.ts` · `fileTypes.ts` · `common.ts` · `menu.ts` | 路径通配/外链/邮箱/类型、文件分类与体积、`parseTime`/`tansParams`/`getNormalPath`/`blobValidate`、菜单过滤/提升/展平/匹配/解析、**锁定 `DEFECT-C21`/`DEFECT-C22`/`DEFECT-C23`** | 7 | 4 | 3 |
-| `tests/utils/markdownAndCodeBlock.test.ts` | `markdown.ts` · `codeBlock.ts` · `clipboard.ts` | GFM/KaTeX/折叠/XSS/iframe 白名单、`xxl-ai-desk-file://` 逐段编码禁 `%2F`、音视频与 HLS、复制委托与回退、**锁定 `DEFECT-C24`（×2）/`DEFECT-C25`/`DEFECT-C26`** | 11 | 7 | 4 |
+| `tests/utils/coreUtils.test.ts` | `validate.ts` · `fileTypes.ts` · `common.ts` · `menu.ts` | URL/外链/数组校验（`isEmpty`/`DEFECT-C23` 已随上游 `baf77ce3` 删除死代码关闭）、文件分类与体积、`parseTime`/`tansParams`/`getNormalPath`/`blobValidate`、菜单过滤/提升/激活路径/搜索项与路由路径解析、**锁定 `DEFECT-C21`/`DEFECT-C22`** | 6 | 4 | 2 |
+| `tests/utils/markdownAndCodeBlock.test.ts` | `markdown.ts` · `codeBlock.ts` · `clipboard.ts` | GFM/KaTeX/折叠/XSS/iframe 白名单、经 `renderMarkdown` 间接验证转义与别名归一（`baf77ce3` 收口内部函数）、`xxl-ai-desk-file://` 逐段编码禁 `%2F`、音视频与 HLS、复制委托与回退、**锁定 `DEFECT-C24`（×2）/`DEFECT-C25`/`DEFECT-C26`** | 11 | 7 | 4 |
 | `tests/utils/requestAuthAndCache.test.ts` | `auth.ts` · `cache.ts` · `request.ts` · `modal.ts` · `download.ts` | `Admin-Token`/`xxl-sso-login-token`/`xxl-space-id` 注入、1s 防重复 POST、`blob` 透传、301 单弹窗防抖、异常映射与下载委托 | 6 | 6 | 0 |
-| `tests/i18n/i18n.test.ts` | `i18n/index.ts` · `zh.json` · `en.json` | 12 顶层模块顺序与 606 叶子键 100% 对称、占位符一致（豁免 `components.upload.suffix` 空串）、插值与回退、**锁定 `DEFECT-C27`** | 3 | 2 | 1 |
+| `tests/i18n/i18n.test.ts` | `i18n/index.ts` · `zh.json` · `en.json` | 12 顶层模块顺序与 574 叶子键 100% 对称、占位符一致且全非空（`components.upload.suffix` 已随 `baf77ce3` 移除）、插值与回退、**锁定 `DEFECT-C27`** | 3 | 2 | 1 |
 | `tests/directive/directives.test.ts` | `hasPermi.ts` · `hasRole.ts` · `copyText.ts` | 权限/角色保留移除与非法参数抛错、点击复制/`:callback`/卸载清理 | 3 | 3 | 0 |
 | `tests/store/stores.test.ts` | `user` · `space` · `routes` · `tagsView` · `app` · `settings` | 登录态/通配权限、空间回退与持久化、菜单树适配 `Layout`/`ParentView`/`InnerLink`/404、标签 `affix`/缓存、侧栏与主题/配置同步、**锁定 `DEFECT-C20`** | 7 | 6 | 1 |
 | `tests/modules/business/supplier/supplierModel.test.ts` | `supplier/types/supplierModel.ts` | 默认窗口 `1_000_000`、`isChatModelType`、标签适用性与固定顺序归一 | 1 | 1 | 0 |
 | `tests/modules/business/chat/stepAndTurnSteps.test.ts` | `step.ts` · `stepView.ts` · `streamEvent.ts` · `useToolView.ts` · `turnSteps.ts` | 13 种 `StepKind`（8 工具 vs 5 非工具）、10 SSE 事件、`ragSearch` 前置、工具降级正文与跨步骤 upsert、`retry` 清正文、**锁定 `DEFECT-C28`** | 4 | 3 | 1 |
 | `tests/modules/business/chat/chatApiAndUtils.test.ts` | `chat/api/index.ts` · `utils/{file,format,time}.ts` | `workspaceFileUrl` 逐段编码禁 `%2F`、`deleteMsg` 数组体、`fetch` SSE 流返回/报错、下载失败提示与 Safari 时间解析 | 4 | 4 | 0 |
 | `tests/modules/business/chat/chatComposables.test.ts` | 9 个 Chat Composables | SSE 拆包与退避续传、`timeout` 不停后端、5s 兜底对账与后台状态刷新、队列隔离、草稿缓存、附件校验去重、标题重命名、主题与秒级时钟（真实组件挂载零警告）、**锁定 `DEFECT-C19`** | 10 | 9 | 1 |
-| **合计（Phase 5）** | **10 个测试文件** | — | **56** | **45** | **11** |
+| **合计（Phase 5）** | **10 个测试文件** | — | **55** | **45** | **10** |
 
 ---
 
@@ -229,7 +230,7 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 | `tests/modules/business/chat/components/ConversationRail.test.ts` | `ConversationRail` | `<2` 轮隐藏、`>=2` 轮渲染、超 48 轮分桶聚合、键盘导航 `ArrowDown`/`End`/`Home` | 1 | 1 | 0 |
 | `tests/layout/SpaceSelectAndPagination.test.ts` | `SpaceSelect` · `Pagination/index` | 无空间占位、当前空间禁用、切换写 Store 并 `location.reload`；分页透传、`hidden` 与 `autoScroll`、**锁定 `DEFECT-C29`（×2）** | 4 | 2 | 2 |
 | **合计（Phase 6）** | **6 个测试文件（13 个 SFC）** | — | **20** | **13** | **7** |
-| **前端累计（Phase 5–6）** | **`xxl-ai-ui` 16 个测试文件** | `npm test` / `type-check:test` / `type-check` / `build` 全部退出码 `0` | **76** | **58** | **18** |
+| **前端累计（Phase 5–6）** | **`xxl-ai-ui` 16 个测试文件** | `npm test` / `type-check:test` / `type-check` / `build` 全部退出码 `0` | **75** | **58** | **17** |
 
 ---
 
@@ -240,17 +241,17 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
    - `LlmChatTool#stream` 与 Reactor `Flux.toIterable()` 默认 `batchSize=256` 预取，同步极短窗口内紧跟正文发射 `error` 可能提前抛出而丢弃前序块。
    - `LlmChatTool#stream` 单块命中 `FILTERED` 时 `isFailure` 位于 `step.start` 之前，首块带正文+`FILTERED` 不会回调 `onStepError`（仍正常抛异常交上层重试）。
 3. **Phase 3–6 低危边界核实记录（未单独设预期缺陷）**：
-   - **`SpaceServiceImpl#saveUserSpaces`**：未对 `spaceIds` 去重且无 `@Transactional`，重复 ID 触发唯一索引冲突时前面 `deleteByUserId` 已提交可能清空授权；**`AgentServiceImpl#deleteByIds`** 注释声称同事务但未加 `@Transactional`。
+   - **`SpaceServiceImpl#saveUserSpaces`**：未对 `spaceIds` 去重且无 `@Transactional`，重复 ID 触发唯一索引冲突时前面 `deleteByUserId` 已提交可能清空授权；**`AgentServiceImpl#deleteByIds`** 已于上游 `76f3612a` 修正注释并调整为先清理运行时与级联数据再删 Agent 主记录。
    - **`XxlRoleEnum`**：`getResources` 返回内部可变 `ArrayList`（Javadoc 称不可变视图）；`getResourcesAll()` 未去重（35 项含 15 项重复）。
    - **`UserController#add/update`**：标注 `@XxlLog`，`XxlLogAspect` 会将未脱敏入参 `UserDTO`（含明文密码）写入 `xxl_ai_log`；`updateProfile` 在校验 DB 前先写 `XxlSsoHelper.loginUpdate`。
    - **`MemoryTool#normalizeMarkdown`**：正则规则可能误拆 `URL#anchor`、`C#` 及 `"中文-英文"` 等正常文本。
    - **`xxl-ai-ui/src/router/index.ts`**：第 108 行白名单先放行 `/login`，导致第 114 行已登录跳转首页成为死代码；`path.startsWith('/chat')` 可能误放行 `/chat-xxx`。
    - **`xxl-ai-ui/package-lock.json`**：已通过 `npm install --save-dev --save-exact` 精确固化 `vitest: '5.1.2'`、`jsdom: '29.1.1'`、`@vue/test-utils: '2.6.0'`（该文件被仓库 `.gitignore:17` 忽略，故不出现在 `git status` 中）。
-   - **i18n 对称性**：`zh.json` 与 `en.json` 12 个顶层模块顺序、606 个拍平叶子键及全部插值占位符 100% 一致（`components.upload.suffix` 在英文下有意为空串）。
+   - **i18n 对称性**：`zh.json` 与 `en.json` 12 个顶层模块顺序、574 个拍平叶子键及全部插值占位符 100% 一致且全部非空（`baf77ce3` 已移除原 `components.upload.suffix`）。
 
 ---
 
-## 九、缺陷总台账（共 40 个唯一编号：`ARCH-C01..C07` + `DEFECT-C01..C33`，60 条锁定断言）
+## 九、缺陷总台账（原 40 个编号：已修复/关闭 2 项，剩余 38 个未修编号 / 57 条锁定断言）
 
 ### 9.1 既有架构偏差（`ARCH-C01..ARCH-C07`，共 7 项）
 
@@ -259,7 +260,7 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 | **ARCH-C01** | **P0 安全** | Phase 3 / 4 | `agent` / `supplier` / `supplier/model` / `mcp` / `skill` / `knowledge` / `memory` / `McpToolFactory`（全仓 9 组跨空间 IDOR） | Controller 仅校 header `xxl-space-id`，未复核目标记录 `space_id`（`knowledge/base/delete` 与 `knowledge/doc/delete` 循环跳过后仍删原始 `ids`；`McpToolFactory` 漏检 `mcp.spaceId`） | `AgentServiceAndControllerTest` · `SupplierServiceAndControllerTest` · `SkillServiceAndFileTest` · `McpHarnessAndServiceTest` · `KnowledgeServiceAndControllerTest` · `MemoryHarnessAndServiceTest` | `@ExpectedDefect` 锁定（待提 PR） |
 | **ARCH-C02** | **P0 安全** | Phase 3 | `ConfigController`（6 方法）· `LogController`（7 方法）· `FileController#upload` | 管理端系统配置与日志接口仅标裸 `@XxlSso`，缺失 `permission="system:config"` / `"system:log"`；`FileController#upload` 完全漏标 `@XxlSso` | `ControllerPermissionMatrixTest`（×3） | `@ExpectedDefect` 锁定（待提 PR） |
 | **ARCH-C03** | **P0 安全** | Phase 3 | `SupplierAdaptor#adapt2dto` · `SupplierServiceImpl#load` / `listBySpace` | 列表、详情及下拉接口原样透出明文 `apiKey`，叠加 `ARCH-C01` 可跨空间窃取全平台密钥 | `SupplierEnumsAndAdaptorTest` · `SupplierServiceAndControllerTest` | `@ExpectedDefect` 锁定（待提 PR） |
-| **ARCH-C04** | **P0 稳定** | Phase 1 | `ChatSseMessageQueueTool#processIfFinished` · `ChatTool#submit` | ① JVM 时间减 MySQL UTC `add_time`（差 8h）致新消息瞬间误杀超时；② `submit()` 入队前未预标活存在竞态窗口 | `ChatSseMessageQueueToolTest` · `ChatToolTest` | `@ExpectedDefect` 锁定（上游 Issue `#25` / PR `#26`） |
+| **ARCH-C04** | **P0 稳定** | Phase 1 | `ChatSseMessageQueueTool#processIfFinished` · `ChatTool#submit` | ① JVM 时间减 MySQL UTC `add_time`（差 8h）致新消息瞬间误杀超时；② `submit()` 入队前未预标活存在竞态窗口 | `ChatSseMessageQueueToolTest` · `SessionToolTimeoutTest` · `ChatToolTest` | **已修复**（上游 `9a9d47e5` 以 DB `NOW()` 比较 + `timeoutIfStale` 条件抢占 + `ChatAliveTool` owner 任务租约重构根治；已移除 `@ExpectedDefect`） |
 | **ARCH-C05** | **P0 安全** | Phase 1 | `ChatSessionController`（6 接口）· `ChatServiceImpl#send` | 公开端会话读/改/删及发消息缺少 `uuid + visitorId` 归属校验，凭递增 `sessionId` 可越权读写或投递他人会话 | `ChatSessionControllerTest` · `ChatServiceImplTest` | `@ExpectedDefect` 锁定（待提 PR） |
 | **ARCH-C06** | **P1 性能** | Phase 4 | `RagTraceAdvisor#before` · `getOrder` | `getOrder()` 透传 `0`（晚于 `ToolCallAdvisor`）且无单轮去重，多步工具循环内相同 `query` 重复检索 K+1 次 | `RagHarnessTest` | `@ExpectedDefect` 锁定（待提 PR） |
 | **ARCH-C07** | **P1 观测** | Phase 1 / 2 | `RagTraceAdvisor` · `ModelRequestAdvisor` · `ChatTool#handleTask` | 洋葱链中 `RagTraceAdvisor#before` 先开 Step 1 并冻结 `requestTrace=null`，导致 `step=1` 缺失 `llm_data.request` 且后续错位 | `ChatToolTest`（`U2-W01`） | `@ExpectedDefect` 锁定（待提 PR） |
@@ -290,7 +291,7 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 | **DEFECT-C20** | **P1 挂起** | Phase 5 | `store/modules/tagsView.ts:296-322` | `delRightTags` / `delLeftTags` 目标不存在时 Promise 永不 settle | `stores.test.ts` |
 | **DEFECT-C21** | **P2 规范** | Phase 5 | `utils/fileTypes.ts:34-36` | `UPLOAD_ACCEPT` 剥离了前导 `.`，不符合 HTML `<input accept>` 规范 | `coreUtils.test.ts` |
 | **DEFECT-C22** | **P2 缺陷** | Phase 5 | `utils/common.ts:125` | `getNormalPath` 仅替换首处 `//`，`'//a//b/'` 返回 `'/a//b'` | `coreUtils.test.ts` |
-| **DEFECT-C23** | **P2 边界** | Phase 5 | `utils/validate.ts:46` | `isEmpty` 使用松散相等 `value == ''`，`0`/`false`/`[]` 误判为空 | `coreUtils.test.ts` |
+| **DEFECT-C23** | **P2 边界** | Phase 5 | `utils/validate.ts:46` | `isEmpty` 使用松散相等 `value == ''`，`0`/`false`/`[]` 误判为空 | **已关闭**（上游 `baf77ce3` 升级 UI 死代码清理已移除 `validate.ts#isEmpty`） |
 | **DEFECT-C24** | **P1 交互** | Phase 5 | `utils/codeBlock.ts:123, 179-184` | ① 点击 `.code-copy` 内 `<svg>` 被 `HTMLElement` 过滤忽略；② 流式重渲染旧定时器先删 `copyFeedback` 致新按钮永久卡 `.copied` | `markdownAndCodeBlock.test.ts`（×2） |
 | **DEFECT-C25** | **P2 泄漏** | Phase 5 | `utils/clipboard.ts:11-33` | `fallbackCopy` 无 `try/catch/finally`，`execCommand` 抛错时 reject 且残留 `textarea` | `markdownAndCodeBlock.test.ts` |
 | **DEFECT-C26** | **P2 缺陷** | Phase 5 | `utils/markdown.ts:213` | `mediaInfoOf` 路径非媒体后缀（如 `.do`）短路跳过 query 中的 `filename=demo.mp4` | `markdownAndCodeBlock.test.ts` |
@@ -304,7 +305,7 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 
 ### 9.3 P0 级缺陷深度剖析（全量 7 项，重点展开 Phase 3–4 的 5 项）
 
-> **全量 7 个 P0 总览**：`ARCH-C01`（全仓 9 组跨空间 IDOR）、`ARCH-C02`（管理端权限注解缺失与上传缺口）、`ARCH-C03`（供应商明文 `apiKey` 泄漏）、`ARCH-C04`（Phase 1：MySQL UTC vs JVM 时区差 8h 超时误杀及入队预标活竞态，已提上游 Issue `#25` / PR `#26`）、`ARCH-C05`（Phase 1：C 端公开会话接口缺少 `visitorId` 归属校验）、`DEFECT-C06`（`UserServiceImpl#update` 自改保护绕过）、`DEFECT-C11`（`McpClientTool` 解析畸形 `headers`/`env` 互递归 `StackOverflowError`）。
+> **原 7 个 P0 总览（现剩余未修 6 项）**：`ARCH-C01`（全仓 9 组跨空间 IDOR）、`ARCH-C02`（管理端权限注解缺失与上传缺口）、`ARCH-C03`（供应商明文 `apiKey` 泄漏）、~~`ARCH-C04`~~（Phase 1：MySQL UTC vs JVM 时区差 8h 超时误杀及入队竞态，**已于上游 `9a9d47e5` 修复关闭**）、`ARCH-C05`（Phase 1：C 端公开会话接口缺少 `visitorId` 归属校验）、`DEFECT-C06`（`UserServiceImpl#update` 自改保护绕过）、`DEFECT-C11`（`McpClientTool` 解析畸形 `headers`/`env` 互递归 `StackOverflowError`）。
 >
 > **排期说明**：Phase 3–4 命中的 5 个 P0 中，前 4 项均属安全防线缺陷，第 5 项（`DEFECT-C11`）仅在手工填入畸形非 JSON 对象 `headers`/`env` 时触发、日常场景偏低频；按当前排期，这 5 项统一暂留至安全加固批（Batch 2）集中处理，优先推进第十一节 Batch 1 的核心主链路功能缺陷。
 
@@ -362,7 +363,7 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 
 ### 9.4 P1 / P2 核心功能缺陷分档清单（Phase 1–6 全量 33 项）
 
-> 从 40 个总缺陷中剔除 7 个 P0 后，剩余 **33 个 P1/P2 缺陷** 按“是否直接影响日常核心主链路”划分为三档（`11 + 9 + 13 = 33`，加上 7 个 P0 精确闭合 40 项）。
+> 原 40 个总缺陷中，`ARCH-C04`（P0）已于上游 `9a9d47e5` 修复、`DEFECT-C23`（P2）已随 `baf77ce3` 死代码删除关闭；当前剩余未修 **38 个唯一编号**（6 项 P0 + 32 项 P1/P2，三档 `11 + 9 + 12 = 32`）。
 
 #### 第一档：直接影响核心主链路功能（11 项，建议 Batch 1 优先修复）
 
@@ -399,7 +400,7 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 - **偏安全项（3 项，建议并入 Batch 2 安全加固批）**：`DEFECT-C02`（`SessionServiceImpl#deleteMsg` 未校 `ids` 归属目标 `sessionId`）、`DEFECT-C07`（`UserServiceImpl#loadProfile` 返回 SHA-256 密码哈希）、`DEFECT-C27`（`i18n/index.ts#L29` `setLang` 用 `value in bundles` 放行原型链键 `'toString'`）。
 - **边缘 / 口径项（10 项，可暂缓）**：
   - 后端 4 项：`DEFECT-C03`（`ChatFileKindEnum#uploadable` 注释禁音视频但代码放行，与前端口径待统一）、`DEFECT-C08`（远程模型批内含空格重复名未去重）、`DEFECT-C09`（`XxlLogAspect` 异常分支未赋 `endTime` 致负耗时）、`DEFECT-C18`（ZIP 内同名 `SKILL.md/` 目录遮蔽真实技能）。
-  - 前端 6 项：`DEFECT-C20`（`tagsView.ts` 关闭左/右侧标签目标不存在时 Promise 永不 settle）、`DEFECT-C22`（`getNormalPath` 仅替换首处 `//`）、`DEFECT-C23`（`validate.ts#isEmpty` 用 `== ''` 把 `0`/`false`/`[]` 判空）、`DEFECT-C25`（`clipboard.ts` `fallbackCopy` 异常残留 `textarea`）、`DEFECT-C26`（`markdown.ts` `.do?filename=demo.mp4` 路径短路跳过 query）、`DEFECT-C33`（`ThinkingTicker.vue` 极速卸载泄漏 `rAF`）。
+  - 前端 5 项未修（+ 1 项已关闭）：`DEFECT-C20`（`tagsView.ts` 关闭左/右侧标签目标不存在时 Promise 永不 settle）、`DEFECT-C22`（`getNormalPath` 仅替换首处 `//`）、~~`DEFECT-C23`~~（已随上游 `baf77ce3` 删除死代码关闭）、`DEFECT-C25`（`clipboard.ts` `fallbackCopy` 异常残留 `textarea`）、`DEFECT-C26`（`markdown.ts` `.do?filename=demo.mp4` 路径短路跳过 query）、`DEFECT-C33`（`ThinkingTicker.vue` 极速卸载泄漏 `rAF`）。
 
 ---
 
@@ -454,16 +455,16 @@ void processIfFinishedShouldNotTimeoutWhenAddTimeIsUtcButStartedAtIsFresh() {
 
 ## 十一、6-Phase 全部闭环结论与可执行修复路线图
 
-XXL-AI-Cloud（`v2.1.1-SNAPSHOT`）单元测试大纲规划的 **全部 6 个 Phase 已 100% 落地并通过离线门禁验收**（61 个测试类/文件、295 用例、0 失败 0 错误 0 跳过，生产代码零改动）。结合当前优先级，建议按以下三批纯净分支（基于 `upstream/master`）逐批提交 PR，每批合入后同步移除对应 `@ExpectedDefect` / `@SampleExpectedDefect` / `it.fails()` 升级为永久回归测试：
+XXL-AI-Cloud（已合并上游 `master` `baf77ce3` / `v2.1.2-SNAPSHOT`）单元测试大纲规划的 **全部 6 个 Phase 已 100% 落地并通过离线门禁验收**（63 个测试类/文件、302 用例：245 passed | 57 expected defect/fail，0 失败 0 错误 0 跳过；生产代码零额外改动）。结合当前优先级，建议按以下三批纯净分支（基于 `upstream/master`）逐批提交 PR，每批合入后同步移除对应 `@ExpectedDefect` / `@SampleExpectedDefect` / `it.fails()` 升级为永久回归测试：
 
 1. **Batch 1（核心主链路功能止血与云端 RAG 修复，优先推进）**：
    - 第一档 11 项：`DEFECT-C12`、`DEFECT-C17`、`DEFECT-C13`、`DEFECT-C04`、`DEFECT-C29`、`DEFECT-C24`、`DEFECT-C19`、`DEFECT-C28`、`DEFECT-C15`，以及云端 RAG `ARCH-C06` / `ARCH-C07`（推荐按 10.1 方案 2 对齐桌面端轮前显式检索一次根治）；
-   - 并行跟进合并上游 PR `#26`（`ARCH-C04`）。
+   - （注：原 `ARCH-C04` 已于上游 `9a9d47e5` 以 DB `NOW()` + `timeoutIfStale` + owner 租约重构修复并关闭。）
 2. **Batch 2（安全防线统一加固，当前暂留）**：
    - P0 安全项：`ARCH-C01`（全仓 9 组跨空间 IDOR）、`ARCH-C02`（`Config`/`Log`/`File` 权限注解）、`ARCH-C03`（`apiKey` 脱敏与留空保留）、`ARCH-C05`（C 端 `visitorId` 归属）、`DEFECT-C06`（`UserServiceImpl#update` 自改保护）；
    - 低频崩溃边界：`DEFECT-C11`（MCP `headers`/`env` 互递归爆栈）；
    - 3 项 P1/P2 安全项：`DEFECT-C02`、`DEFECT-C07`、`DEFECT-C27`。
 3. **Batch 3（特定场景、并发与体验完善）**：
    - 第二档 9 项：`DEFECT-C01`、`DEFECT-C05`、`DEFECT-C14`、`DEFECT-C16`、`DEFECT-C21`、`DEFECT-C30`、`DEFECT-C31`、`DEFECT-C32`、`DEFECT-C10`；
-   - 第三档剩余 10 项边缘瑕疵：`DEFECT-C03`、`DEFECT-C08`、`DEFECT-C09`、`DEFECT-C18`、`DEFECT-C20`、`DEFECT-C22`、`DEFECT-C23`、`DEFECT-C25`、`DEFECT-C26`、`DEFECT-C33`；
+   - 第三档剩余 9 项边缘瑕疵：`DEFECT-C03`、`DEFECT-C08`、`DEFECT-C09`、`DEFECT-C18`、`DEFECT-C20`、`DEFECT-C22`、`DEFECT-C25`、`DEFECT-C26`、`DEFECT-C33`（`DEFECT-C23` 已随上游 `baf77ce3` 删除死代码关闭）；
    - 第八节记录的低危核实项。

@@ -68,17 +68,20 @@ class ChatEventCodecTest {
     @Test
     void modelLlmDataFallsBackGracefullyOnBadRequestTrace() {
         JsonObject merged = JsonParser.parseString(
-                ChatEventCodec.modelLlmData("{bad-json", "think", "{\"role\":\"assistant\"}")
+                ChatEventCodec.modelLlmData("{bad-json", "think", "final", null, "COMPLETED")
         ).getAsJsonObject();
         assertEquals("think", merged.get("reasoning").getAsString());
-        assertEquals("{\"role\":\"assistant\"}", merged.get("response").getAsString());
+        JsonObject resp = JsonParser.parseString(merged.get("response").getAsString()).getAsJsonObject();
+        assertEquals("assistant", resp.get("role").getAsString());
+        assertEquals("COMPLETED", resp.get("finishReason").getAsString());
 
         JsonObject withTrace = JsonParser.parseString(
-                ChatEventCodec.modelLlmData("{\"providerId\":9}", null, null)
+                ChatEventCodec.modelLlmData("{\"providerId\":9}", null, null, null, null)
         ).getAsJsonObject();
         assertEquals(9, withTrace.get("providerId").getAsInt());
         assertEquals("", withTrace.get("reasoning").getAsString());
-        assertEquals("", withTrace.get("response").getAsString());
+        JsonObject emptyResp = JsonParser.parseString(withTrace.get("response").getAsString()).getAsJsonObject();
+        assertEquals(0, emptyResp.getAsJsonArray("content").size());
     }
 
     /* modelResponse 按 thinking -> text -> toolCall 顺序组装 blocks 并附带 finishReason */

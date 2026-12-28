@@ -167,31 +167,27 @@ describe('Pinia stores', () => {
     expect(outcome).toBe('settled')
   })
 
-  /* app store：sidebar 折叠/隐藏/mix 模式与尺寸 */
-  it('app store controls sidebar, mix scope and size', () => {
+  /* app store：sidebar 折叠/展开与设备状态（对齐上游 baf77ce3 精简） */
+  it('app store controls sidebar and device state', () => {
     const store = useAppStore()
-    store.setSize('small')
-    expect(store.size).toBe('small')
-
-    store.hideSideBar(true)
-    expect(store.toggleSideBar(false)).toBe(false)
-
-    store.hideSideBar(false)
     store.openSideBar({ withoutAnimation: true })
     expect(store.sidebar.opened).toBe(true)
+    expect(store.sidebar.withoutAnimation).toBe(true)
+    store.toggleSideBar(false)
+    expect(store.sidebar.opened).toBe(false)
+    store.openSideBar({ withoutAnimation: true })
     store.closeSideBar({ withoutAnimation: true })
     expect(store.sidebar.opened).toBe(false)
-
-    store.syncMixSidebar([], '/dashboard', ['/dashboard'])
-    expect(store.sidebar.hide).toBe(true)
+    store.toggleDevice('mobile')
+    expect(store.device).toBe('mobile')
   })
 
   /* settings store：主题切换、保存/重置与 loadBaseConfig 同步语言 */
   it('settings store persists theme, resets defaults and loads base config', async () => {
     const store = useSettingsStore()
-    store.toggleTheme()
+    store.setDark(true)
     await nextTick()
-    expect(localStorage.getItem('boot-layout-dark')).toBe('true')
+    expect(store.isDark).toBe(true)
     expect(document.documentElement.classList.contains('dark')).toBe(true)
 
     store.saveSetting()

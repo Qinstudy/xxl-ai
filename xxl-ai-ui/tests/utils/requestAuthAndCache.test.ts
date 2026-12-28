@@ -34,7 +34,7 @@ vi.mock('file-saver', () => ({
 
 import { ElLoading, ElMessage, ElMessageBox } from 'element-plus'
 import { saveAs } from 'file-saver'
-import { getAuthHeaders, getToken, getTokenKeyHeader, removeToken, setToken, setTokenWithAge } from '@/utils/auth'
+import { getAuthHeaders, getToken, getTokenKeyHeader, removeToken, setTokenWithAge } from '@/utils/auth'
 import cache from '@/utils/cache'
 import modal from '@/utils/modal'
 import service, { getErrorMessage, isRelogin, request } from '@/utils/request'
@@ -60,10 +60,10 @@ describe('auth.ts & cache.ts', () => {
     localStorage.clear()
   })
 
-  /* Admin-Token Cookie 读写删与鉴权头构造 */
+  /* Admin-Token Cookie 读写删与鉴权头构造（对齐上游 baf77ce3 移除 setToken） */
   it('reads, writes and deletes auth token cookie and headers', () => {
     expect(getTokenKeyHeader()).toBe('xxl-sso-login-token')
-    setToken('tok-placeholder-1')
+    setTokenWithAge('tok-placeholder-1', 1)
     expect(getToken()).toBe('tok-placeholder-1')
     expect(getAuthHeaders()).toEqual({ 'xxl-sso-login-token': 'tok-placeholder-1' })
     setTokenWithAge('tok-placeholder-2', 7)
@@ -101,7 +101,7 @@ describe('request.ts & modal.ts & download.ts', () => {
 
   /* 请求拦截器注入 token 与 xxl-space-id，响应拦截器解包 code=200 */
   it('injects token and space header and unwraps 200 response', async () => {
-    setToken('fake-tok')
+    setTokenWithAge('fake-tok', 1)
     const spaceStore = useSpaceStore()
     spaceStore.setCurrentSpace(3)
 
@@ -118,7 +118,7 @@ describe('request.ts & modal.ts & download.ts', () => {
 
   /* isToken: false 跳过注入；防重复提交拦截 1000ms 内重复 POST */
   it('skips token when isToken=false and blocks duplicate POST within 1s', async () => {
-    setToken('fake-tok')
+    setTokenWithAge('fake-tok', 1)
     const adapter = vi.fn<AxiosAdapter>(async (config) => {
       if (config.url === '/pub') {
         expect(config.headers['xxl-sso-login-token']).toBeUndefined()

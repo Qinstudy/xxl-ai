@@ -214,15 +214,15 @@ describe('reconcile / statusRefresh / queue / draft / attachments / title / them
   /* useMessageQueue：按会话隔离入队/出队/删除/清空 */
   it('queues, shifts, removes and clears messages per session', () => {
     const sid = ref<number | undefined>(1)
-    const { currentQueue, enqueueMessage, queueLabel, shiftQueuedMessage, removeQueuedMessage, clearQueue } =
+    const { currentQueue, enqueueMessage, shiftQueuedMessage, removeQueuedMessage, clearQueue } =
       useMessageQueue(sid)
     enqueueMessage(1, 'hello', [])
-    expect(queueLabel(currentQueue.value[0])).toBe('hello')
     expect(currentQueue.value).toHaveLength(1)
+    expect(currentQueue.value[0].text).toBe('hello')
     expect(shiftQueuedMessage(1)?.text).toBe('hello')
     enqueueMessage(1, '', [{ name: 'doc.pdf', path: 'tmp/doc.pdf', size: 1, kind: 'pdf' }])
     const item2 = currentQueue.value[0]
-    expect(queueLabel(item2)).toBe('doc.pdf')
+    expect(item2.attachments[0].name).toBe('doc.pdf')
     removeQueuedMessage(item2.id)
     expect(currentQueue.value).toHaveLength(0)
     enqueueMessage(2, 's2', [])

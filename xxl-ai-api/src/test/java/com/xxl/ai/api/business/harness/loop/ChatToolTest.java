@@ -55,16 +55,14 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * ChatTool 编排、生命周期与取消/全链路快照单元测试（INV-03 / U1-W01 / U1-W02 / ARCH-C04）
+ * ChatTool 编排、生命周期与取消/全链路快照单元测试（INV-03 / U1-W01 / U1-W02；ARCH-C04 已于上游 9a9d47e5 修复）
  *
  * @author xxl-ai 2026-12-25
  */
@@ -117,6 +115,9 @@ class ChatToolTest {
         TestReflectSupport.setField(chatTool, "runtimePathTool", runtimePathTool);
         TestReflectSupport.setField(chatTool, "sessionTool", sessionTool);
         TestReflectSupport.setField(chatTool, "workerCount", 0);
+        // 上游 9a9d47e5 起 saveMessage/updateMessageStatus 返回受影响行数 int，须默认返回 1 才继续收尾
+        lenient().when(sessionTool.saveMessage(anyLong(), any(), any(), anyString(), any())).thenReturn(1);
+        lenient().when(sessionTool.updateMessageStatus(anyLong(), anyString(), any())).thenReturn(1);
     }
 
     /* 校验详设-01 §6 与详设-02 §5 编排阈值常量 */
@@ -142,16 +143,13 @@ class ChatToolTest {
         }
     }
 
-    /* ARCH-C04：submit 入队前应先 markAlive(msgId) 关闭无心跳排队竞态窗口 */
+    /* 上游 9a9d47e5 重构后：submit 仅入队，租约改由 worker handleTask 获取，超时由 DB NOW() 判定（ARCH-C04 已修复） */
     @Test
-    @ExpectedDefect(value = "ARCH-C04",
-            reason = "ChatTool#submit 在 addTask 入队前未预先 markAlive(msgId)，存在队列无心跳竞态窗口")
-    void submitShouldMarkAliveBeforeEnqueue() {
+    void submitEnqueuesTaskWithoutAcquiringWorkerLease() {
         chatTool.submit(26L, 6L, 1L, "hello");
 
-        InOrder order = inOrder(chatAliveTool, chatTaskQueueTool);
-        order.verify(chatAliveTool).markAlive(26L);
-        order.verify(chatTaskQueueTool).addTask(26L, 6L, 1L, "hello");
+        verify(chatTaskQueueTool).addTask(26L, 6L, 1L, "hello");
+        verifyNoInteractions(chatAliveTool);
     }
 
     /* U1-W02：cancelTask 在无本地 RunContext 时走 DB 置 aborted 并补发 session/done */
@@ -284,7 +282,8 @@ class ChatToolTest {
 
         TestReflectSupport.invoke(chatTool, "handleTask", task);
 
-        verify(chatAliveTool).markAlive(2L);
+        verify(chatAliveTool).acquire(eq(2L), anyString());
+        verify(chatAliveTool).release(eq(2L), anyString());
         assertEquals(List.of("tool", "tool", "thinking", "tool", "tool", "message", "session", "done"), emittedTypes);
         // 最终消息正文仅取最后一个模型步骤正文，不含步骤 1 中间过程正文
         verify(sessionTool).saveMessage(eq(2L), eq("截图显示服务未启动，demo.txt 中端口为 8080。"),

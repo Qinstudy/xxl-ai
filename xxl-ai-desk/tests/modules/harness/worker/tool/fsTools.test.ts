@@ -2,10 +2,10 @@
  * fsRead & fsWrite 单元测试：read / write / edit 文件工具核心行为与边界。
  *   - 设计意图：所有操作经统一沙箱闸门；read 支持按行切片与图片 base64 内联；
  *     write 自动建父目录；edit 精确字符串替换；
- *   - 已锁定缺陷（本分支零侵入 src/，修复已拆至基于 master 的 PR 分支 fix/desk-harness-edit-history）：
- *     - DEFECT-H08a：edit 默认 replace_all=false 使用 String.prototype.replace，
- *       new_string 含 $$ / $& / $' / $` / $1 等特殊符号时会损坏替换文本；
- *     - DEFECT-H08b：edit 未校验 old_string 为空串，导致 replace_all 在字符间插入文本；
+ *   - 回归用例（原锁定缺陷，已合入上游 PR #17）：
+ *     - DEFECT-H08a：edit 默认 replace_all=false 按字面量写入含 $$ / $& / $' / $` / $1 的文本；
+ *     - DEFECT-H08b：edit 拦截空 old_string 并返回错误不改写文件；
+ *   - 已锁定缺陷：
  *     - DEFECT-H10：read 对非空文件传入超界 offset 时误报「文件为空」且 startLine > endLine。
  * @author xxl-ai-desk 2026-12-23
  */
@@ -118,12 +118,9 @@ describe('harness/worker/tool/fsRead & fsWrite', () => {
   })
 
   /*
-   * DEFECT-H08a：src/modules/harness/worker/tool/fsWrite.ts#L104
-   * 实际缺陷：replace_all=false 使用 String.prototype.replace(old, new)，
-   * 当 new_string 含有 "$$" / "$&" / "$'" / "$`" / "$1" 时会被 JS 当成特殊替换模式解释，写坏文件内容。
-   * （修复已拆分至基于 master 的 PR 分支 fix/desk-harness-edit-history）
+   * DEFECT-H08a（已于上游 PR #17 / 0532f282 修复，升级为永久回归用例）
    */
-  it.fails('edit 单次替换含特殊 $ 序列的文本时应按字面量写入且仅替换首个（DEFECT-H08a）', async () => {
+  it('edit 单次替换含特殊 $ 序列的文本时应按字面量写入且仅替换首个（DEFECT-H08a）', async () => {
     const file = join(workspace.dir, 'price.txt')
     const replacement = "price: $$50 $& $' $` $1"
     writeFileSync(file, 'TOKEN and TOKEN', 'utf-8')
@@ -139,12 +136,9 @@ describe('harness/worker/tool/fsRead & fsWrite', () => {
   })
 
   /*
-   * DEFECT-H08b：src/modules/harness/worker/tool/fsWrite.ts#L93-L105
-   * 实际缺陷：未拦截 old_string === ''，导致 content.includes('') 恒为真，
-   * replace_all=true 时会在每个字符之间插入 new_string，破坏文件。
-   * （修复已拆分至基于 master 的 PR 分支 fix/desk-harness-edit-history）
+   * DEFECT-H08b（已于上游 PR #17 / 0532f282 修复，升级为永久回归用例）
    */
-  it.fails('edit 传入空 old_string 时应返回错误且不改写文件（DEFECT-H08b）', async () => {
+  it('edit 传入空 old_string 时应返回错误且不改写文件（DEFECT-H08b）', async () => {
     const file = join(workspace.dir, 'abc.txt')
     writeFileSync(file, 'abc  def', 'utf-8')
     const [, editEntryZh] = await createFsWriteTools(createToolContext({ rootDir: workspace.dir, language: 'zh' }))
