@@ -1,7 +1,7 @@
 # XXL-AI-Desk 自举缺陷修复实战与省 Token 优化复盘
 
 > **文档元信息与导读**
-> - **实测与调研基准**：`xxl-ai-desk 2.1.1-SNAPSHOT`（commit `14a870dd`）；上游 Issue 核验基线已同步至 `2.1.2-SNAPSHOT`（commit `8494c031`）
+> - **实测与调研基准**：`xxl-ai-desk 2.1.1-SNAPSHOT`（commit `14a870dd`）；PR `#15 / #17 / #18 / #20 / #26` 对应修复均已进入上游 `2.1.1` 正式版（commit `ecad2666`），上游 Issue 核验基线已同步至 `2.1.2-SNAPSHOT`（commit `8494c031`）
 > - **沉淀来源**：[Desktop App Feature Analysis](conversation://f15a7864-dba8-4b06-a6f7-d98067f6d7ad) · [Creating Clean Branch And Issue](conversation://65b8118e-c664-4915-98c6-1b5d009ab559)
 > - **关联仓库资产**：[全模块单元测试指南与缺陷分析报告](./XXL-AI-Desk-全模块单元测试指南与缺陷分析报告.md) · [全景复盘汇总](./XXL-AI-Desk全景复盘_已确认_已探讨_已纠偏汇总.md) · [待办清单](./XXL-AI-Desk-2.1.1-SNAPSHOT-待办清单.md) · [架构设计文档](./XXL-AI-Desk架构设计文档.md)
 > - **一句话核心结论（TL;DR）**：用 `xxl-ai-desk` 对本地 Git 源码仓库做「读码 → 总结/架构文档 → 功能开发 → 修复缺陷」属于核心甜点区，但不能在 `2.1.1-SNAPSHOT` 上“裸奔重度多轮使用”——必须在 **双 Worktree 物理隔离 + 宿主补丁前置（PR `#17` + `#18`）+ 专职精简 Agent/SKILL + 关闭自动长期记忆** 的纪律下运行，才能兼顾稳定闭环与低 Token 成本。
@@ -348,7 +348,7 @@ index 5f674bbb..3a6bf2bf 100644
   1. **高方差概率过程（Overthinking）**：同会话同参数下 Step 4 思考 `3,569 tokens`，Step 12 思考仅 `26 tokens`，第 2 次未踩进自我复核循环；
   2. **任务结构确定性差异**：第 1 轮结束是零散检索的**半成品态**，模型需反复斟酌怎么填 6 节模板；第 2 轮结束有工整的 Step 4 四段式交付终稿（1,143 字），可直接“按槽归类”，思考阻力大幅降低；
   3. **悬崖边缘擦线过关**：第 2 次耗时 **`39.9s`**（≈ 2,300~2,600 tokens，含 2,000 字中文正文约 1,000 tokens），实际离 3,000 天花板只差几百 token；且因第 1 次失败隔离未推进 `summary_last_message_id`（保持 `0`），第 2 次自动补偿为「2 轮增量」。
-- **基线同步**：本地分支 `fix/desk-memory-reasoning-truncation`（`635131d4`）已移除硬编码 `maxTokens: 3000` 并显式校验 `stopReason`；上游 `2.1.2-SNAPSHOT` 已合入思考预算修复（`42adedeb`）。终极省钱稳态仍是给摘要/记忆配置**独立非思考快模型**。
+- **基线同步**：本地分支 `fix/desk-memory-reasoning-truncation`（`635131d4` / PR `#15`）已移除硬编码 `maxTokens: 3000` 并显式校验 `stopReason`；上游 `2.1.1` 正式版（`ecad2666`，提交 `42adedeb`）已按同思路精简落地（PR `#15` 关闭，9/10 文件沿用修复，仅 `build.ts` 按 `pi-ai` 实际路径做 KISS 裁减）。终极省钱稳态仍是给摘要/记忆配置**独立非思考快模型**。
 
 ---
 
@@ -631,16 +631,16 @@ await fs.writeFile(checked.abs, updated, 'utf-8')
 
 ### 6.1 P0–P3 分级汇总表
 
-> 注：状态标注区分本地调研基准 `2.1.1-SNAPSHOT`（`14a870dd`）与上游最新 `2.1.2-SNAPSHOT`（`8494c031`）。
+> 注：状态标注区分本地调研基准 `2.1.1-SNAPSHOT`（`14a870dd`）、上游 `2.1.1` 正式版（`ecad2666`）与上游 `2.1.2-SNAPSHOT`（`8494c031`）。
 
 #### P0 · 阻断级
 
 | 编号 | 类型 | 问题 / 缺失点 | 相对定位 | 现状与建议动作 |
 |---|---|---|---|---|
-| **P0-1** | 缺陷 | `DEFECT-H14` 多轮会话历史全量清空 | `harness/main/loop/turn.ts` | PR `#18`（上游 `2.1.2-SNAPSHOT` 已合入闭合 `#21`） |
+| **P0-1** | 缺陷 | `DEFECT-H14` 多轮会话历史全量清空 | `harness/main/loop/turn.ts` | PR `#18` 关闭；上游 `2.1.1`（`4e553bf1`）按同思路实现并额外补全外层 `catch` 中止收尾（闭合 `#21`） |
 | **P0-2** | 安全 | `bash` 危险策略漏防破坏性 Git 命令（`reset --hard / clean -fd / push --force` 静默直通） | `harness/worker/tool/shellPolicy.ts` | **未修**：需识别并强制转 HITL 审批 |
-| **P0-3** | 缺陷 | 推理模型摘要/记忆 `maxTokens: 3000` 耗尽预算返回空正文 + `completeText` 未校验 `stopReason` | `harness/worker/session/summary.ts`、`worker/model/invoke.ts` | 本地 `635131d4`；上游 `2.1.2-SNAPSHOT` 已合入思考预算修复（`42adedeb`） |
-| **P0-4** | 缺陷 | `DEFECT-B01` Bot 重规划进度串写与跳过执行 | `appCenter/apps/bot/main/taskService.ts` | PR `#20`（上游已闭合 `#19`） |
+| **P0-3** | 缺陷 | 推理模型摘要/记忆 `maxTokens: 3000` 耗尽预算返回空正文 + `completeText` 未校验 `stopReason` | `harness/worker/session/summary.ts`、`worker/model/invoke.ts` | PR `#15` 关闭（本地 `635131d4`）；上游 `2.1.1`（`42adedeb`）沿用核心修复并对 `build.ts` 做 KISS 精简落地 |
+| **P0-4** | 缺陷 | `DEFECT-B01` Bot 重规划进度串写与跳过执行 | `appCenter/apps/bot/main/taskService.ts` | PR `#20` 已直接 Merge 进上游 `2.1.1`（`da7443b9`，闭合 `#19`），作者紧跟 `38515f37` 顺手完成同文件 DRY 重构 |
 
 #### P1 · 高优先级
 
@@ -648,7 +648,7 @@ await fs.writeFile(checked.abs, updated, 'utf-8')
 |---|---|---|---|---|
 | **P1-1** | 缺陷 | 摘要与长期记忆 2000 字符硬截断尾部腰斩 | `harness/shared/session.ts`、`plugin/memory/shared/contracts.ts` 等 10 文件 | **已提 [Issue #28](https://github.com/xuxueli/xxl-ai/issues/28)（`OPEN`）**：待确认方案 1 后提 PR |
 | **P1-2** | 省 Token | Prompt Cache 前缀雪崩 + 摘要首轮必压 / 记忆 5 分钟重刷 + 复用主模型 | `harness/main/content/prompt.ts`、`main/session/summary.ts`、`memory/contracts.ts` | **已提 [Issue #29](https://github.com/xuxueli/xxl-ai/issues/29)（`OPEN`）**：待确认后提 PR |
-| **P1-3** | 缺陷/省 Token | Windows CRLF 文件用 `edit` 多行匹配失败与写回混入 LF | `harness/worker/tool/fsWrite.ts`、`fsRead.ts` | **方案 C 已定稿**（见 §5.4），待择机提上游 Issue；PR `#17` 已合入 `$&/$$` 修复 |
+| **P1-3** | 缺陷/省 Token | Windows CRLF 文件用 `edit` 多行匹配失败与写回混入 LF | `harness/worker/tool/fsWrite.ts`、`fsRead.ts` | **方案 C 已定稿**（见 §5.4），待择机提上游 Issue；PR `#17` 已直接 Merge 进上游 `2.1.1`（`fbc98a68`），作者紧跟 `0532f282` 将参数校验前置到 `guard()` 审批前并去重 `split` |
 | **P1-4** | 省 Token | 历史旧 `toolResult` 无折叠 & `keepAll=true` 绕过 `120K` 上限 | `harness/shared/content/history.ts` | **未修**：非最近 2~3 步大块结果折叠为指针并补安全上限 |
 | **P1-5** | 省 Token | 大工具输出 50K 硬截断丢尾部报错 | `harness/worker/tool/toolkit.ts` | **未修**：演进为 Spill-to-Disk 落盘溢写（见 §5.1） |
 | **P1-6** | 防失控 | 单轮内无最大工具步数熔断（Loop Guard） | `harness/worker/loop/index.ts` | **未修**：增加上限（如 20~25 步）暂停询问是否继续 |
@@ -691,3 +691,30 @@ await fs.writeFile(checked.abs, updated, 'utf-8')
 1. **近期（止血 & 极小改动高 ROI）**：完成 `DEFECT-R05` 肉眼验收与纯净 PR 提交 → 跟进 `#28`（摘要截断方案 1）与 `#29`（Prompt 后置 + 触发阈值调优）回复落地 → 提交 `Windows CRLF edit` 方案 C Issue。
 2. **中期（省 Token 底座 & 安全护栏）**：落地旧 `toolResult` 折叠 + 动态大输出落盘溢写（Spill-to-Disk）+ 单语种工具描述 + OS/Shell 元数据注入 + 破坏性 Git 命令 HITL 拦截 + 单轮步数熔断。
 3. **长期（体验与闭环增强）**：按 `#30` 反馈决定只读 `glob / grep` 形态 → 视需要推进轻量 `runMode='goal'`、按需 RAG 工具化与 Git 面板分支管理。
+
+### 6.4 上游 PR（`#15 / #17 / #18 / #20 / #26`）合入差异复盘与设计/提审校验清单
+
+#### 1. 5 笔 PR 上游处置与核心差异速览
+
+| PR | 模块 | 上游处置（均入 `2.1.1` / `ecad2666`） | 你的提交 | 上游提交 | 核心差异点 |
+|---|---|---|---|---|---|
+| **PR `#17`** | `xxl-ai-desk`（`fsWrite` / `history`） | **直接 Merge + 紧跟精修** | `b75e35a0` | `fbc98a68` + `0532f282` | 逻辑全盘采纳；维护者将纯参数校验前置到 `guard()` 审批前、复用 `split` 结果、放宽 `!= null` 并收紧 `stripThinking` 返回类型 |
+| **PR `#20`** | `xxl-ai-desk`（`bot/taskService`） | **直接 Merge + 同文件重构** | `ba1423fb` | `da7443b9` + `38515f37` | `applyReplan` 算法原样保留；维护者紧跟抽出 `readPlan / readProgress / pendingProgress / updateTaskRow` 还清同文件 DRY 债 |
+| **PR `#15`** | `xxl-ai-desk`（推理预算 / `build.ts`） | **关闭 PR，另推精简版** | `635131d4` | `42adedeb` | 9/10 文件几乎一致；仅 `build.ts` 按 `pi-ai` 实际路径裁掉未触达的 `qwen` 分支与未调用的 `stream` 包裹，保留 `Promise<Message>` 签名（注：`onPayload` 改为直接覆盖，链式保留更稳） |
+| **PR `#18`** | `xxl-ai-desk`（多轮历史 / 中止态） | **关闭 PR，另推增强版** | `d60f9a7a` | `4e553bf1` | 核心修复一致；维护者抽出 `settleAborted()` 并**额外在最外层 `catch` 补齐中止收尾**，堵住主进程阶段异常被误置 `failed` 的缝隙 |
+| **PR `#26`** | `xxl-ai-api`（云版超时与竞态） | **关闭 PR，架构级重写** | `693ff3ac` | `9a9d47e5` | 从 JVM 同源时钟 + 入队预写心跳，升维为 **DB 单时钟源 SQL + 条件更新抢占唯一收尾权 + Redis owner 分布式租约 + `TurnExecution` 重构** |
+
+#### 2. 高价值架构设计借鉴（重点沉淀 PR `#26` · `9a9d47e5` 分布式超时与并发收尾范式）
+
+- **DB 单时钟源判定超时（彻底免疫多节点 JVM NTP 时钟漂移）**：在 `SessionMessageMapper.xml` 新增 `countStale` / `markTimeoutIfStale`，于 MySQL 内部直接比对 `add_time <= DATE_SUB(NOW(), INTERVAL #{timeoutSeconds} SECOND)`，替代应用侧 `System.currentTimeMillis() - startedAt/addTime`；既彻底免疫多节点 JVM NTP 时钟漂移，也避免历史空 `started_at` 回退 `add_time` 重踩跨时区坑（代价仅多一次按主键查询）。
+- **DB 条件更新抢占唯一收尾权（CAS）**：`SessionTool#timeoutIfStale` 先执行 `UPDATE xxl_ai_session_message SET status = 'error' ... WHERE id = #{id} AND status = 'running' AND add_time <= DATE_SUB(NOW(), INTERVAL #{timeoutSeconds} SECOND)`，仅受影响行数 `> 0` 才继续写超时事件与会话终态；Worker 侧 `saveMessage` 同样校验受影响行数 `> 0`，杜绝“SSE 超时线程 vs Worker 正常结束 / 多路并发续传”双写覆盖终态。*(遗留微边界：`updateStatus` 用户取消分支 SQL 暂未带 `AND status = 'running'`，与超时并发时仍存在极小缝隙。)*
+- **无主心跳升级为带 owner 校验的分布式租约**：`ChatAliveTool` 以 `xxl:ai:chat:lease:{msgId}` 存储 Worker `owner`，通过 Redis `WATCH/MULTI/EXEC` 保证仅当前 `owner` 可续期/释放（防旧 Worker 误删接管者租约）；续期职责从 SSE 转发队列归位至 Worker 执行回调，且 `submit()` 不再预写假存活，避免全集群无 Worker 消费导致任务积压超 30min 时被白白续命 15min。
+
+#### 3. 缺陷修复与上游 PR 提审校验清单
+
+- [ ] **校验前置**：纯参数校验放在 `guard()` 权限审批与磁盘 / 网络 IO 之前，避免非法调用白弹审批或产生无效开销（PR `#17` 借鉴）。
+- [ ] **极致 KISS**：不为当前依赖/框架未触达的路径预写防御分支，不无故收窄公共函数返回契约（PR `#15` 借鉴；同时对 `onPayload` 这类可扩展回调，酌情以极低成本做链式保留而非直接覆盖）。
+- [ ] **异常与中止全覆盖**：涉及取消/中止状态机时，逐层检查运行时分支与最外层 `try/catch`（含主进程读库/检索/落库阶段），确保不会误落 `failed` 终态与错误提示（PR `#18` 借鉴）。
+- [ ] **单时钟源 + 原子抢占 + owner 租约**：跨节点/跨时钟域超时与并发终态收尾，优先收敛至 **DB 单时钟源（彻底免疫多节点 JVM NTP 时钟漂移）+ 条件更新抢占唯一收尾权（CAS）+ 带 owner 校验的分布式租约**，不做脆弱的应用层时序补丁（PR `#26` 借鉴）。
+- [ ] **最小侵入边界**：外部 PR 聚焦单一缺陷最小改动，避免与同文件大规模 DRY 重构混提，便于维护者快速审合并保留 Contributor 署名（PR `#20` 借鉴）。
+- [ ] **纯净基线交付**：基于最新 `upstream/master` 切纯净分支，零测试/文档残留，提交前跑通构建与类型检查。
