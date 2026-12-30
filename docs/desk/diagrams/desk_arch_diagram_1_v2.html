@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>XXL-AI-Desk 图 1 v2｜经典五层全景系统架构图</title>
+  <title>XXL-AI-Desk 图 1｜全局三进程系统架构图</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
@@ -75,16 +75,16 @@
       filter: brightness(1.06);
       stroke-width: 2.2;
     }
-    .arch-node.is-dimmed { opacity: 0.24; }
+    .arch-node.is-dimmed { opacity: 0.16; }
     .arch-node.is-selected .node-rect { stroke-width: 2.8; }
-    .overlay-group { display: none; }
-    .overlay-group.is-active { display: block; }
-    .overlay-group.is-active .flow-anim {
-      animation: dash-flow 1.2s linear infinite;
+    .arch-edge {
+      transition: opacity 0.2s ease;
     }
-    .overlay-group.is-active .flow-anim-solid {
+    .arch-edge.is-dimmed { opacity: 0.14; }
+    .arch-edge.is-active .edge-path {
+      stroke-width: 2.8;
       stroke-dasharray: 8 5;
-      animation: dash-flow 1.1s linear infinite;
+      animation: dash-flow 1.15s linear infinite;
     }
     @keyframes dash-flow {
       from { stroke-dashoffset: 26; }
@@ -95,47 +95,33 @@
     .canvas-grab { cursor: grab; }
     .canvas-grab:active { cursor: grabbing; }
 
-    .layer-l1 {
+    .proc-p1 {
       fill: color-mix(in srgb, var(--chart-1) 8%, var(--card));
       stroke: color-mix(in srgb, var(--chart-1) 46%, var(--border));
     }
-    .layer-l2 {
+    .proc-preload {
       fill: color-mix(in srgb, var(--muted-foreground) 9%, var(--card));
-      stroke: color-mix(in srgb, var(--muted-foreground) 48%, var(--border));
+      stroke: color-mix(in srgb, var(--muted-foreground) 56%, var(--border));
     }
-    .layer-main {
+    .proc-p2 {
       fill: color-mix(in srgb, var(--chart-2) 8%, var(--card));
       stroke: color-mix(in srgb, var(--chart-2) 55%, var(--border));
     }
-    .layer-bus {
-      fill: color-mix(in srgb, var(--chart-3) 9%, var(--card));
-      stroke: color-mix(in srgb, var(--chart-3) 50%, var(--border));
-    }
-    .layer-worker {
-      fill: color-mix(in srgb, var(--warning) 9%, var(--card));
+    .proc-p3 {
+      fill: color-mix(in srgb, var(--warning) 8%, var(--card));
       stroke: color-mix(in srgb, var(--warning) 80%, var(--border));
     }
-    .layer-data {
-      fill: color-mix(in srgb, var(--chart-4) 8%, var(--card));
+    .proc-ext {
+      fill: color-mix(in srgb, var(--chart-4) 7%, var(--card));
       stroke: color-mix(in srgb, var(--chart-4) 46%, var(--border));
     }
-    .layer-gov {
-      fill: color-mix(in srgb, var(--muted-foreground) 7%, var(--card));
-      stroke: color-mix(in srgb, var(--muted-foreground) 40%, var(--border));
-    }
 
-    .node-l1 { fill: var(--card); stroke: color-mix(in srgb, var(--chart-1) 66%, var(--border)); }
-    .node-l2 { fill: var(--card); stroke: color-mix(in srgb, var(--muted-foreground) 68%, var(--border)); }
-    .node-main { fill: var(--card); stroke: color-mix(in srgb, var(--chart-2) 66%, var(--border)); }
-    .node-bus { fill: var(--card); stroke: color-mix(in srgb, var(--chart-3) 68%, var(--border)); }
-    .node-worker { fill: var(--card); stroke: color-mix(in srgb, var(--warning) 78%, var(--border)); }
-    .node-data { fill: var(--card); stroke: color-mix(in srgb, var(--chart-4) 68%, var(--border)); }
-    .node-gov { fill: var(--card); stroke: color-mix(in srgb, var(--muted-foreground) 58%, var(--border)); }
+    .node-p1 { fill: var(--card); stroke: color-mix(in srgb, var(--chart-1) 66%, var(--border)); }
+    .node-p2 { fill: var(--card); stroke: color-mix(in srgb, var(--chart-2) 66%, var(--border)); }
+    .node-p3 { fill: var(--card); stroke: color-mix(in srgb, var(--warning) 78%, var(--border)); }
+    .node-p3-model { fill: var(--card); stroke: color-mix(in srgb, var(--chart-3) 76%, var(--border)); }
+    .node-ext { fill: var(--card); stroke: color-mix(in srgb, var(--chart-4) 68%, var(--border)); }
 
-    .badge-warn-bg {
-      fill: color-mix(in srgb, var(--warning) 18%, var(--card));
-      stroke: color-mix(in srgb, var(--warning) 62%, var(--border));
-    }
     .pill-bg { fill: var(--card); stroke: var(--border); }
     .pill-red-bg {
       fill: color-mix(in srgb, var(--error) 12%, var(--card));
@@ -159,14 +145,14 @@
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--accent)] text-[var(--foreground)] border border-[var(--card-border)]">
-              图 1 v2 · 经典分层全景
+              图 1 · 全局静态架构
             </span>
             <h1 class="text-base sm:text-lg font-semibold tracking-tight text-[var(--foreground)]">
-              XXL-AI-Desk 全景系统分层架构图
+              XXL-AI-Desk 全局三进程系统架构图
             </h1>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] mt-1">
-            五层主干 + 右侧三大治理竖栏 · 默认极简主干线，点击视角动态浮现精准细流线（Java 类比收纳于右侧详情卡）
+            3 个进程 + 本地存储与外部资源边界 · 点击视角高亮关注链路，点击任意模块查看职责与 Java 类比（端到端步骤见图 3 与会话 101）
           </p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -183,22 +169,19 @@
         </div>
       </div>
 
-      <!-- 5 种演示视角胶囊 -->
+      <!-- 4 个视角页签 -->
       <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" id="flow-tabs" role="tablist" aria-label="架构演示视角">
         <button type="button" data-flow="all" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
-          全景分层
+          全景架构
         </button>
-        <button type="button" data-flow="main_flow" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
-          主链路 · 备料与推理
+        <button type="button" data-flow="core_flow" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
+          核心对话与旁路
         </button>
         <button type="button" data-flow="isolation" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
           红线隔离 · 唯一写库
         </button>
         <button type="button" data-flow="reverse_bridge" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
           反向回调 · HITL 与浏览器
-        </button>
-        <button type="button" data-flow="tracks_gov" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
-          三轨回流与治理体系
         </button>
       </div>
     </header>
@@ -208,13 +191,14 @@
       <div class="flex items-start sm:items-center gap-2 min-w-0">
         <span id="flow-dot" class="w-2.5 h-2.5 rounded-full shrink-0 mt-1 sm:mt-0 bg-[var(--primary)]"></span>
         <p class="text-[var(--foreground)] leading-relaxed min-w-0">
-          <strong id="flow-title" class="font-semibold">全景分层：</strong>
-          <span id="flow-desc" class="text-[var(--muted-foreground)]">默认仅保留极简层间主干大箭头，一眼看清五层骨架与右侧三大治理竖栏。点击上方视角可展开精准细流线。</span>
+          <strong id="flow-title" class="font-semibold">全景架构：</strong>
+          <span id="flow-desc" class="text-[var(--muted-foreground)]">左侧 3 个进程竖排，右侧紧贴主进程放置 SQLite，底部紧贴 Worker 放置外部资源；全部 14 个模块均已连通，无悬空节点。</span>
         </p>
       </div>
       <div id="mobile-controls" class="hidden w-full pt-2 mt-1 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
-          <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-[var(--chart-2)]"></span>主干/控制流</span>
+          <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-[var(--chart-2)]"></span>请求/写库/工具</span>
+          <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-dashed border-[var(--chart-3)]"></span>流式/旁路</span>
           <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-dashed border-[var(--chart-5)]"></span>反向回调</span>
           <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-dashed border-[var(--error)]"></span>严禁直连</span>
         </div>
@@ -235,23 +219,27 @@
           <div class="flex flex-wrap items-center gap-4">
             <span class="inline-flex items-center gap-1.5">
               <span class="inline-block w-6 border-t-2 border-[var(--chart-2)]"></span>
-              实线：层间主干 / 唯一写库
+              实线：请求 / 写库 / 工具调用
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="inline-block w-6 border-t-2 border-dashed border-[var(--chart-3)]"></span>
+              青虚线：流式回推 / 旁路补全
             </span>
             <span class="inline-flex items-center gap-1.5">
               <span class="inline-block w-6 border-t-2 border-dashed border-[var(--chart-5)]"></span>
-              虚线：反向回调 / 流式回推（视角高亮）
+              紫虚线：HITL 与浏览器反向回调
             </span>
             <span class="inline-flex items-center gap-1.5">
               <span class="inline-block w-6 border-t-2 border-dashed border-[var(--error)]"></span>
-              红叉虚线：Worker 严禁直连数据库
+              红叉虚线：Worker 严禁直连 SQLite
             </span>
           </div>
-          <span class="text-[var(--placeholder)]">拖拽平移 · Ctrl+滚轮缩放 · 点击模块看 Java 类比</span>
+          <span class="text-[var(--placeholder)]">拖拽平移 · Ctrl+滚轮缩放 · 点模块看详情</span>
         </div>
 
         <!-- SVG 画布视口 -->
-        <div id="canvas-viewport" class="relative w-full overflow-hidden bg-[var(--content)] canvas-grab min-h-[400px] sm:min-h-[580px] lg:min-h-[670px] flex items-center justify-center select-none">
-          <svg id="arch-svg" viewBox="0 0 1280 860" class="w-full h-auto block" role="img" aria-label="XXL-AI-Desk 经典五层全景系统架构图">
+        <div id="canvas-viewport" class="relative w-full overflow-hidden bg-[var(--content)] canvas-grab min-h-[420px] sm:min-h-[600px] lg:min-h-[660px] flex items-center justify-center select-none">
+          <svg id="arch-svg" viewBox="0 0 1240 810" class="w-full h-auto block" role="img" aria-label="XXL-AI-Desk 全局三进程系统架构图">
             <defs>
               <marker id="arrow-ui" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
                 <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-1)"></path>
@@ -262,7 +250,7 @@
               <marker id="arrow-stream" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
                 <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-3)"></path>
               </marker>
-              <marker id="arrow-data" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <marker id="arrow-ext" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
                 <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-4)"></path>
               </marker>
               <marker id="arrow-rev" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
@@ -271,289 +259,238 @@
               <marker id="arrow-warn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
                 <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--warning)"></path>
               </marker>
-              <marker id="arrow-gov" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--muted-foreground)"></path>
-              </marker>
             </defs>
 
             <g id="pan-zoom-layer">
-              <!-- ==================== 五层横切背景容器 ==================== -->
-              <!-- 第 1 层：前端交互层 -->
-              <rect x="44" y="18" width="932" height="106" rx="12" class="layer-l1" stroke-width="1.4"></rect>
-              <text x="64" y="40" font-size="13" font-weight="600" fill="var(--foreground)">第 1 层 · 前端交互层（渲染进程 · 零系统权限）</text>
-              <text x="958" y="40" text-anchor="end" font-size="12" fill="var(--muted-foreground)">无本地文件 / 命令 / 数据库权限</text>
+              <!-- ==================== 5 个边界容器（3 进程 + 存储 + 外部资源） ==================== -->
+              <!-- 进程 1：渲染进程 -->
+              <rect x="28" y="14" width="900" height="144" rx="14" class="proc-p1" stroke-width="1.6"></rect>
+              <text x="52" y="35" font-size="13" font-weight="600" fill="var(--foreground)">进程 1 · 渲染进程（界面 · 零系统权限）</text>
+              <text x="904" y="35" text-anchor="end" font-size="12" fill="var(--muted-foreground)">Preload 与页面同属渲染进程，上下文物理隔离</text>
 
-              <!-- 第 2 层：安全网关层 -->
-              <rect x="44" y="148" width="932" height="62" rx="12" class="layer-l2" stroke-width="1.3" stroke-dasharray="5 4"></rect>
+              <!-- 进程 2：主进程 -->
+              <rect x="28" y="218" width="900" height="198" rx="14" class="proc-p2" stroke-width="1.7"></rect>
+              <text x="52" y="240" font-size="13" font-weight="600" fill="var(--foreground)">进程 2 · 主进程（唯一写库）</text>
+              <text x="904" y="240" text-anchor="end" font-size="12" fill="var(--muted-foreground)">状态中枢 · 不跑推理循环</text>
 
-              <!-- 第 3 层（控制面）：主控进程服务群 -->
-              <rect x="44" y="240" width="932" height="148" rx="14" class="layer-main" stroke-width="1.8" stroke-dasharray="7 4"></rect>
-              <text x="64" y="264" font-size="13" font-weight="600" fill="var(--foreground)">第 3 层（控制面）· 主控进程服务群（唯一写库 · 严禁跑推理循环）</text>
+              <!-- 右侧：本地持久化边界（紧贴主进程） -->
+              <rect x="968" y="218" width="244" height="198" rx="14" class="proc-ext" stroke-width="1.4" stroke-dasharray="6 4"></rect>
+              <text x="1090" y="240" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">本地持久化边界</text>
 
-              <!-- 第 4 层：进程间事件与流式管道 -->
-              <rect x="44" y="414" width="932" height="88" rx="12" class="layer-bus" stroke-width="1.4"></rect>
-              <text x="64" y="436" font-size="13" font-weight="600" fill="var(--foreground)">第 4 层 · 进程间事件与流式管道（解耦主控服务群与无状态执行进程）</text>
+              <!-- 进程 3：Agent Worker -->
+              <rect x="28" y="482" width="900" height="196" rx="14" class="proc-p3" stroke-width="2.1"></rect>
+              <text x="52" y="504" font-size="13" font-weight="700" fill="var(--foreground)">进程 3 · Agent Worker</text>
+              <text x="904" y="504" text-anchor="end" font-size="12" fill="var(--muted-foreground)">无状态 · 不碰库</text>
 
-              <!-- 第 3 层（执行面）：独立 Agent Worker -->
-              <rect x="44" y="530" width="932" height="150" rx="14" class="layer-worker" stroke-width="2.3" stroke-dasharray="7 4"></rect>
-              <text x="64" y="555" font-size="13" font-weight="700" fill="var(--foreground)">第 3 层（执行面）· 独立 Agent Worker（无状态执行进程 · 严禁直连数据库）</text>
-              <rect x="826" y="538" width="132" height="22" rx="11" class="badge-warn-bg" stroke-width="1"></rect>
-              <text x="892" y="553" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">详见图 2 v2</text>
+              <!-- 底部：外部资源边界（紧贴 Worker） -->
+              <rect x="28" y="708" width="900" height="90" rx="14" class="proc-ext" stroke-width="1.4" stroke-dasharray="6 4"></rect>
+              <text x="904" y="724" text-anchor="end" font-size="11.5" fill="var(--muted-foreground)">外部资源（仅经 Worker 受控调用）</text>
 
-              <!-- 第 5 层：数据与外部资源层 -->
-              <rect x="44" y="718" width="932" height="124" rx="12" class="layer-data" stroke-width="1.4"></rect>
-              <text x="64" y="740" font-size="13" font-weight="600" fill="var(--foreground)">第 5 层 · 数据与外部资源层</text>
-              <text x="958" y="740" text-anchor="end" font-size="12" fill="var(--muted-foreground)">本地库仅主控读写 · 外部资源经 Worker 受控调用</text>
-
-              <!-- 右侧三大纵向治理竖栏容器 -->
-              <rect x="1002" y="18" width="256" height="824" rx="14" class="layer-gov" stroke-width="1.4"></rect>
-              <text x="1130" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">纵向公共治理体系</text>
-
-              <!-- ==================== 默认清爽主干线（仅全景 all 显示） ==================== -->
-              <g id="base-edges-layer">
-                <!-- L1 <-> L2 -->
-                <path d="M 510 124 L 510 148" fill="none" stroke="var(--chart-2)" stroke-width="2.6" marker-start="url(#arrow-main)" marker-end="url(#arrow-main)"></path>
-                <!-- L2 <-> Main -->
-                <path d="M 510 210 L 510 240" fill="none" stroke="var(--chart-2)" stroke-width="2.6" marker-start="url(#arrow-main)" marker-end="url(#arrow-main)"></path>
-                <!-- Main <-> Bus -->
-                <path d="M 510 388 L 510 414" fill="none" stroke="var(--chart-3)" stroke-width="2.6" marker-start="url(#arrow-stream)" marker-end="url(#arrow-stream)"></path>
-                <!-- Bus <-> Worker -->
-                <path d="M 510 502 L 510 530" fill="none" stroke="var(--warning)" stroke-width="2.6" marker-start="url(#arrow-warn)" marker-end="url(#arrow-warn)"></path>
-                <!-- Worker -> 外部资源 (FS / LLM / MCP) -->
-                <path d="M 401 680 L 401 752" fill="none" stroke="var(--chart-4)" stroke-width="2.3" marker-end="url(#arrow-data)"></path>
-                <path d="M 624 680 L 624 752" fill="none" stroke="var(--chart-4)" stroke-width="2.3" marker-end="url(#arrow-data)"></path>
-                <path d="M 847 680 L 847 752" fill="none" stroke="var(--chart-4)" stroke-width="2.3" marker-end="url(#arrow-data)"></path>
-                <!-- 唯一写库通道：主控进程最左外走廊直通数据库 -->
-                <path d="M 44 316 L 20 316 L 20 792 L 70 792" fill="none" stroke="var(--chart-2)" stroke-width="2.4" marker-start="url(#arrow-main)" marker-end="url(#arrow-main)"></path>
-                <rect x="6" y="510" width="28" height="106" rx="6" class="pill-bg" stroke-width="1"></rect>
-                <text transform="translate(24, 563) rotate(-90)" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">唯一写库</text>
-                <!-- 红线隔离：Worker 严禁直连数据库 -->
-                <path d="M 178 680 L 178 750" fill="none" stroke="var(--error)" stroke-width="2.2" stroke-dasharray="6 4"></path>
-                <g transform="translate(178, 700)">
-                  <circle r="9" fill="var(--card)" stroke="var(--error)" stroke-width="1.8"></circle>
-                  <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" stroke="var(--error)" stroke-width="2" stroke-linecap="round"></path>
+              <!-- ==================== 19 条唯一正交连线（所有 pill 均在旁侧不压线） ==================== -->
+              <g id="edges-layer">
+                <!-- 1. r_hitl_tools <-> r_preload -->
+                <g class="arch-edge" data-edge="e_ui_hitl">
+                  <path class="edge-path" d="M 244 96 L 244 116" fill="none" stroke="var(--chart-5)" stroke-width="2.1" stroke-dasharray="5 3" marker-start="url(#arrow-rev)" marker-end="url(#arrow-rev)"></path>
                 </g>
-                <rect x="194" y="689" width="112" height="22" rx="6" class="pill-red-bg" stroke-width="1"></rect>
-                <text x="250" y="704" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)">严禁直连数据库</text>
-                <!-- 右侧治理竖栏横贯提示线 -->
-                <path d="M 1002 314 L 976 314" fill="none" stroke="var(--muted-foreground)" stroke-width="1.8" stroke-dasharray="4 4" marker-end="url(#arrow-gov)"></path>
-                <path d="M 1002 458 L 976 458" fill="none" stroke="var(--muted-foreground)" stroke-width="1.8" stroke-dasharray="4 4" marker-end="url(#arrow-gov)"></path>
-                <path d="M 1002 606 L 976 606" fill="none" stroke="var(--muted-foreground)" stroke-width="1.8" stroke-dasharray="4 4" marker-end="url(#arrow-gov)"></path>
+
+                <!-- 2. r_chat <-> r_preload -->
+                <g class="arch-edge" data-edge="e_ui_chat">
+                  <path class="edge-path" d="M 590 96 L 590 116" fill="none" stroke="var(--chart-1)" stroke-width="2.1" marker-start="url(#arrow-ui)" marker-end="url(#arrow-ui)"></path>
+                </g>
+
+                <!-- 3. r_preload <-> m_hitl（反向回调上行/回传） -->
+                <g class="arch-edge" data-edge="e_rev_up">
+                  <path class="edge-path" d="M 244 148 L 244 258" fill="none" stroke="var(--chart-5)" stroke-width="2.2" stroke-dasharray="6 4" marker-start="url(#arrow-rev)" marker-end="url(#arrow-rev)"></path>
+                  <rect x="96" y="177" width="138" height="20" rx="5" class="pill-rev-bg" stroke-width="1"></rect>
+                  <text x="165" y="191" text-anchor="middle" font-size="11" fill="var(--foreground)">审批卡片 / 浏览器操作</text>
+                </g>
+
+                <!-- 4. r_preload -> m_core（IPC 请求） -->
+                <g class="arch-edge" data-edge="e_ipc_req">
+                  <path class="edge-path" d="M 500 148 L 500 258" fill="none" stroke="var(--chart-2)" stroke-width="2.2" marker-end="url(#arrow-main)"></path>
+                  <rect x="342" y="177" width="148" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="416" y="191" text-anchor="middle" font-size="11" fill="var(--foreground)">发起对话 / 急停 / 查事件</text>
+                </g>
+
+                <!-- 5. m_core -> r_preload（流式推流） -->
+                <g class="arch-edge" data-edge="e_ipc_stream">
+                  <path class="edge-path" d="M 680 258 L 680 148" fill="none" stroke="var(--chart-3)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arrow-stream)"></path>
+                  <rect x="690" y="177" width="126" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="753" y="191" text-anchor="middle" font-size="11" fill="var(--foreground)">流式推流 / 状态更新</text>
+                </g>
+
+                <!-- 6. m_core -> m_side（终态触发旁路） -->
+                <g class="arch-edge" data-edge="e_m_core_side">
+                  <path class="edge-path" d="M 770 318 L 770 340" fill="none" stroke="var(--chart-2)" stroke-width="2.1" stroke-dasharray="5 3" marker-end="url(#arrow-main)"></path>
+                </g>
+
+                <!-- 7. m_core <-> d_db（唯一写库） -->
+                <g class="arch-edge" data-edge="e_m_core_db">
+                  <path class="edge-path" d="M 904 294 L 988 294" fill="none" stroke="var(--chart-4)" stroke-width="2.3" marker-start="url(#arrow-ext)" marker-end="url(#arrow-ext)"></path>
+                  <rect x="912" y="268" width="68" height="18" rx="4" class="pill-bg" stroke-width="1"></rect>
+                  <text x="946" y="281" text-anchor="middle" font-size="11" font-weight="600" fill="var(--foreground)">唯一写库</text>
+                </g>
+
+                <!-- 8. m_side <-> d_db（旁路回写与按需查询） -->
+                <g class="arch-edge" data-edge="e_m_side_db">
+                  <path class="edge-path" d="M 904 366 L 988 366" fill="none" stroke="var(--chart-4)" stroke-width="2.1" stroke-dasharray="5 3" marker-start="url(#arrow-ext)" marker-end="url(#arrow-ext)"></path>
+                </g>
+
+                <!-- 9. w_tool <-> m_hitl（越界审批 / 浏览器指令） -->
+                <g class="arch-edge" data-edge="e_rev_worker">
+                  <path class="edge-path" d="M 244 520 L 244 400" fill="none" stroke="var(--chart-5)" stroke-width="2.2" stroke-dasharray="6 4" marker-start="url(#arrow-rev)" marker-end="url(#arrow-rev)"></path>
+                  <rect x="96" y="439" width="138" height="20" rx="5" class="pill-rev-bg" stroke-width="1"></rect>
+                  <text x="165" y="453" text-anchor="middle" font-size="11" fill="var(--foreground)">越界审批 / 浏览器指令</text>
+                </g>
+
+                <!-- 10. m_core -> w_pool（下发备料 + 指纹） -->
+                <g class="arch-edge" data-edge="e_cmd_worker">
+                  <path class="edge-path" d="M 444 318 L 444 520" fill="none" stroke="var(--warning)" stroke-width="2.2" marker-end="url(#arrow-warn)"></path>
+                  <rect x="324" y="439" width="110" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="379" y="453" text-anchor="middle" font-size="11" fill="var(--foreground)">下发备料 + 指纹</text>
+                </g>
+
+                <!-- 11. w_pool -> m_core（微批流 / 检查点） -->
+                <g class="arch-edge" data-edge="e_stream_worker">
+                  <path class="edge-path" d="M 576 520 L 576 318" fill="none" stroke="var(--chart-3)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arrow-stream)"></path>
+                  <rect x="586" y="439" width="104" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="638" y="453" text-anchor="middle" font-size="11" fill="var(--foreground)">微批流 / 检查点</text>
+                </g>
+
+                <!-- 12. m_side <-> w_sidecar（旁路摘要 / 记忆） -->
+                <g class="arch-edge" data-edge="e_side_worker">
+                  <path class="edge-path" d="M 770 400 L 770 520" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-start="url(#arrow-stream)" marker-end="url(#arrow-stream)"></path>
+                  <rect x="780" y="439" width="102" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="831" y="453" text-anchor="middle" font-size="11" fill="var(--foreground)">旁路摘要 / 记忆</text>
+                </g>
+
+                <!-- 13. w_pool <-> w_tool -->
+                <g class="arch-edge" data-edge="e_w_pool_tool">
+                  <path class="edge-path" d="M 396 552 L 356 552" fill="none" stroke="var(--warning)" stroke-width="2.1" marker-start="url(#arrow-warn)" marker-end="url(#arrow-warn)"></path>
+                </g>
+
+                <!-- 14. w_pool <-> w_model -->
+                <g class="arch-edge" data-edge="e_w_pool_model">
+                  <path class="edge-path" d="M 508 584 L 508 608" fill="none" stroke="var(--warning)" stroke-width="2.1" marker-start="url(#arrow-warn)" marker-end="url(#arrow-warn)"></path>
+                </g>
+
+                <!-- 15. w_sidecar -> w_model -->
+                <g class="arch-edge" data-edge="e_w_side_model">
+                  <path class="edge-path" d="M 778 584 L 778 608" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="5 3" marker-end="url(#arrow-stream)"></path>
+                </g>
+
+                <!-- 16. w_tool <-> d_fs -->
+                <g class="arch-edge" data-edge="e_w_ext_fs">
+                  <path class="edge-path" d="M 149 662 L 149 734" fill="none" stroke="var(--chart-4)" stroke-width="2.1" marker-start="url(#arrow-ext)" marker-end="url(#arrow-ext)"></path>
+                </g>
+
+                <!-- 17. w_tool <-> d_mcp -->
+                <g class="arch-edge" data-edge="e_w_ext_mcp">
+                  <path class="edge-path" d="M 320 662 L 320 734" fill="none" stroke="var(--chart-4)" stroke-width="2.1" marker-start="url(#arrow-ext)" marker-end="url(#arrow-ext)"></path>
+                </g>
+
+                <!-- 18. w_model <-> d_llm -->
+                <g class="arch-edge" data-edge="e_w_ext_llm">
+                  <path class="edge-path" d="M 694 662 L 694 734" fill="none" stroke="var(--chart-4)" stroke-width="2.1" marker-start="url(#arrow-ext)" marker-end="url(#arrow-ext)"></path>
+                </g>
+
+                <!-- 19. 红叉隔离线：严禁 Worker 直连 SQLite -->
+                <g class="arch-edge" data-edge="e_red_db">
+                  <path class="edge-path" d="M 928 504 L 1090 504 L 1090 416" fill="none" stroke="var(--error)" stroke-width="2.2" stroke-dasharray="6 4"></path>
+                  <g transform="translate(1090, 456)">
+                    <circle r="9.5" fill="var(--card)" stroke="var(--error)" stroke-width="1.9"></circle>
+                    <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" stroke="var(--error)" stroke-width="2" stroke-linecap="round"></path>
+                  </g>
+                  <rect x="932" y="445" width="144" height="22" rx="6" class="pill-red-bg" stroke-width="1"></rect>
+                  <text x="1004" y="460" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--error)">严禁 Worker 直连 SQLite</text>
+                </g>
               </g>
 
-              <!-- ==================== 20 个核心模块化节点 ==================== -->
+              <!-- ==================== 14 个核心可点击节点（全部已连通，0 孤儿） ==================== -->
               <g id="nodes-layer">
-                <!-- 第 1 层：前端交互层 (3) -->
-                <g class="arch-node" data-node="l1_chat" tabindex="0">
-                  <rect class="node-rect node-l1" x="74" y="52" width="284" height="58" rx="9" stroke-width="1.6"></rect>
-                  <text x="216" y="77" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">对话工作台</text>
-                  <text x="216" y="97" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">多会话常驻 · 单会话待发队列 · 节流渲染</text>
+                <!-- 进程 1：渲染进程 (3) -->
+                <g class="arch-node" data-node="r_hitl_tools" tabindex="0">
+                  <rect class="node-rect node-p1" x="52" y="46" width="308" height="50" rx="9" stroke-width="1.6"></rect>
+                  <text x="206" y="67" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">审批卡片与内嵌浏览器</text>
+                  <text x="206" y="86" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">就地确认审批 · 文件终端与内嵌网页</text>
                 </g>
-                <g class="arch-node" data-node="l1_hitl" tabindex="0">
-                  <rect class="node-rect node-l1" x="376" y="52" width="284" height="58" rx="9" stroke-width="1.6"></rect>
-                  <text x="518" y="77" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">内联审批与过程区</text>
-                  <text x="518" y="97" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">HITL 显与答 · 按需展开并投影步骤</text>
+                <g class="arch-node" data-node="r_chat" tabindex="0">
+                  <rect class="node-rect node-p1" x="384" y="46" width="520" height="50" rx="9" stroke-width="1.6"></rect>
+                  <text x="644" y="67" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">对话工作台与过程观测</text>
+                  <text x="644" y="86" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">发消息排队 · 节流打字机 · 按需展开步骤</text>
                 </g>
-                <g class="arch-node" data-node="l1_tools" tabindex="0">
-                  <rect class="node-rect node-l1" x="678" y="52" width="284" height="58" rx="9" stroke-width="1.6"></rect>
-                  <text x="820" y="77" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">工具工作台（含内嵌浏览器）</text>
-                  <text x="820" y="97" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">文件 / Git / 终端 · 浏览器工具借壳执行</text>
-                </g>
-
-                <!-- 第 2 层：安全网关层 (1) -->
-                <g class="arch-node" data-node="l2_gateway" tabindex="0">
-                  <rect class="node-rect node-l2" x="74" y="159" width="888" height="40" rx="9" stroke-width="1.6"></rect>
-                  <text x="518" y="184" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">第 2 层 · 预加载安全契约网关（唯一白名单入口 · 隔离系统权限，仅透出结构化契约与事件流）</text>
+                <g class="arch-node" data-node="r_preload" tabindex="0">
+                  <rect class="node-rect proc-preload" x="52" y="116" width="852" height="32" rx="8" stroke-width="1.5" stroke-dasharray="5 3"></rect>
+                  <text x="478" y="136" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">Preload 白名单网关 · contextBridge 仅暴露 window.desk</text>
                 </g>
 
-                <!-- 第 3 层（控制面）：主控进程服务群 (5) -->
-                <g class="arch-node" data-node="m_session" tabindex="0">
-                  <rect class="node-rect node-main" x="74" y="280" width="166" height="92" rx="9" stroke-width="1.6"></rect>
-                  <text x="157" y="309" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">会话管理服务</text>
-                  <text x="157" y="333" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">多入口统一汇聚</text>
-                  <text x="157" y="353" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">单会话互斥 / 占位</text>
-                </g>
-                <g class="arch-node" data-node="m_prep" tabindex="0">
-                  <rect class="node-rect node-main" x="252" y="280" width="166" height="92" rx="9" stroke-width="1.6"></rect>
-                  <text x="335" y="309" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">上下文备料服务</text>
-                  <text x="335" y="333" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">提示主体 / 裁剪历史</text>
-                  <text x="335" y="353" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">多模态路由 / 草稿</text>
-                </g>
-                <g class="arch-node" data-node="m_rag" tabindex="0">
-                  <rect class="node-rect node-main" x="430" y="280" width="166" height="92" rx="9" stroke-width="1.6"></rect>
-                  <text x="513" y="309" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">知识库 RAG 服务</text>
-                  <text x="513" y="333" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">开轮前向量预检索</text>
-                  <text x="513" y="353" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">不入提示词和指纹</text>
-                </g>
-                <g class="arch-node" data-node="m_sched" tabindex="0">
-                  <rect class="node-rect node-main" x="608" y="280" width="166" height="92" rx="9" stroke-width="1.6"></rect>
-                  <text x="691" y="309" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">定时调度与委派</text>
-                  <text x="691" y="333" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">周期触发 / 幂等防重</text>
-                  <text x="691" y="353" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">锁定无人值守策略</text>
-                </g>
+                <!-- 进程 2：主进程 (3) -->
                 <g class="arch-node" data-node="m_hitl" tabindex="0">
-                  <rect class="node-rect node-main" x="786" y="280" width="166" height="92" rx="9" stroke-width="1.6"></rect>
-                  <text x="869" y="309" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">HITL 管控中心</text>
-                  <text x="869" y="333" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">管与分 · 策略分流</text>
-                  <text x="869" y="353" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">浏览器中转 / 自愈</text>
+                  <rect class="node-rect node-p2" x="52" y="258" width="288" height="142" rx="10" stroke-width="1.6"></rect>
+                  <text x="196" y="306" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">HITL 管控与浏览器中转</text>
+                  <text x="196" y="332" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">人工或策略分流 · 转发浏览器指令</text>
+                  <text x="196" y="354" text-anchor="middle" font-size="11.5" fill="var(--placeholder)">按需拉起 Worker · 退出清场</text>
+                </g>
+                <g class="arch-node" data-node="m_core" tabindex="0">
+                  <rect class="node-rect node-p2" x="384" y="258" width="520" height="60" rx="10" stroke-width="1.7"></rect>
+                  <text x="644" y="283" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">会话编排与上下文备料</text>
+                  <text x="644" y="303" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">多入口汇聚 · 备料与知识库检索 · 配置指纹 · 草稿/检查点</text>
+                </g>
+                <g class="arch-node" data-node="m_side" tabindex="0">
+                  <rect class="node-rect node-p2" x="638" y="340" width="266" height="60" rx="10" stroke-width="1.6"></rect>
+                  <text x="771" y="365" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">轮后旁路与按需观测</text>
+                  <text x="771" y="385" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">终态触发摘要记忆 · 指标与查事件</text>
                 </g>
 
-                <!-- 第 4 层：进程间事件与流式管道 (3) -->
-                <g class="arch-node" data-node="bus_cmd" tabindex="0">
-                  <rect class="node-rect node-bus" x="74" y="446" width="282" height="44" rx="8" stroke-width="1.5"></rect>
-                  <text x="215" y="473" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">跨进程指令通道（备料 / 指纹 / 急停）</text>
-                </g>
-                <g class="arch-node" data-node="bus_stream" tabindex="0">
-                  <rect class="node-rect node-bus" x="372" y="446" width="282" height="44" rx="8" stroke-width="1.5"></rect>
-                  <text x="513" y="473" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">流式合并回推管道（微批保序 / 检查点）</text>
-                </g>
-                <g class="arch-node" data-node="bus_rev" tabindex="0">
-                  <rect class="node-rect node-bus" x="670" y="446" width="282" height="44" rx="8" stroke-width="1.5"></rect>
-                  <text x="811" y="473" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">反向回调总线（审批挂起 / 浏览器指令）</text>
+                <!-- 本地持久化边界 (1) -->
+                <g class="arch-node" data-node="d_db" tabindex="0">
+                  <rect class="node-rect node-ext" x="988" y="274" width="204" height="110" rx="10" stroke-width="1.7"></rect>
+                  <g transform="translate(1090, 304)">
+                    <ellipse cx="0" cy="-9" rx="15" ry="5" fill="none" stroke="var(--chart-4)" stroke-width="1.7"></ellipse>
+                    <path d="M -15 -9 L -15 9 A 15 5 0 0 0 15 9 L 15 -9" fill="none" stroke="var(--chart-4)" stroke-width="1.7"></path>
+                  </g>
+                  <text x="1090" y="342" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">SQLite 本地库</text>
+                  <text x="1090" y="364" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">唯一真相源 · 仅主进程可读写</text>
                 </g>
 
-                <!-- 第 3 层（执行面）：独立 Agent Worker (4) -->
+                <!-- 进程 3：Agent Worker (4) -->
+                <g class="arch-node" data-node="w_tool" tabindex="0">
+                  <rect class="node-rect node-p3" x="52" y="520" width="304" height="142" rx="10" stroke-width="1.8"></rect>
+                  <text x="204" y="566" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">工具与安全护栏（含 MCP）</text>
+                  <text x="204" y="592" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">本地文件终端 / 技能 / 浏览器 / MCP</text>
+                  <text x="204" y="616" text-anchor="middle" font-size="11.5" fill="var(--error)">系统与凭证目录禁写 · 执行前查权限</text>
+                </g>
                 <g class="arch-node" data-node="w_pool" tabindex="0">
-                  <rect class="node-rect node-worker" x="74" y="572" width="208" height="92" rx="9" stroke-width="1.8"></rect>
-                  <text x="178" y="601" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">多会话实例池</text>
-                  <text x="178" y="625" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">1 进程 N 实例并行</text>
-                  <text x="178" y="645" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">按指纹缓存与精准急停</text>
+                  <rect class="node-rect node-p3" x="396" y="520" width="224" height="64" rx="10" stroke-width="1.9"></rect>
+                  <text x="508" y="547" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">多会话实例池 &amp; 推理循环</text>
+                  <text x="508" y="567" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">1 进程 N 实例 · ReAct + 容错</text>
                 </g>
-                <g class="arch-node" data-node="w_engine" tabindex="0">
-                  <rect class="node-rect node-worker" x="297" y="572" width="208" height="92" rx="9" stroke-width="1.8"></rect>
-                  <text x="401" y="601" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">核心推理循环引擎</text>
-                  <text x="401" y="625" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">最终装填 · 多轮演进</text>
-                  <text x="401" y="645" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">思考调工具 + 截断重试</text>
+                <g class="arch-node" data-node="w_sidecar" tabindex="0">
+                  <rect class="node-rect node-p3" x="652" y="520" width="252" height="64" rx="10" stroke-width="1.7"></rect>
+                  <text x="778" y="547" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">旁路一次性补全通道</text>
+                  <text x="778" y="567" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">无工具轻补全：摘要与记忆</text>
                 </g>
                 <g class="arch-node" data-node="w_model" tabindex="0">
-                  <rect class="node-rect node-worker" x="520" y="572" width="208" height="92" rx="9" stroke-width="1.8"></rect>
-                  <text x="624" y="601" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">模型统一网关</text>
-                  <text x="624" y="625" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">多供应商协议归一</text>
-                  <text x="624" y="645" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">多模态 · 超时 · 追踪</text>
-                </g>
-                <g class="arch-node" data-node="w_tool" tabindex="0">
-                  <rect class="node-rect node-worker" x="743" y="572" width="208" height="92" rx="9" stroke-width="1.8"></rect>
-                  <text x="847" y="601" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">工具与安全护栏</text>
-                  <text x="847" y="625" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">内置 + 技能 + MCP</text>
-                  <text x="847" y="645" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">贴身拦与挂（零 IPC 放行）</text>
+                  <rect class="node-rect node-p3-model" x="396" y="608" width="508" height="54" rx="10" stroke-width="1.8"></rect>
+                  <text x="650" y="631" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">模型统一客户端</text>
+                  <text x="650" y="650" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">屏蔽各家模型协议差异 · 多模态 · 超时与追踪</text>
                 </g>
 
-                <!-- 第 5 层：数据与外部资源层 (4) -->
-                <g class="arch-node" data-node="d_db" tabindex="0">
-                  <rect class="node-rect node-data" x="74" y="752" width="208" height="76" rx="9" stroke-width="1.7"></rect>
-                  <g transform="translate(98, 790)">
-                    <ellipse cx="0" cy="-9" rx="10" ry="3.8" fill="none" stroke="var(--chart-4)" stroke-width="1.5"></ellipse>
-                    <path d="M -10 -9 L -10 9 A 10 3.8 0 0 0 10 9 L 10 -9" fill="none" stroke="var(--chart-4)" stroke-width="1.5"></path>
-                  </g>
-                  <text x="188" y="784" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">本地关系数据库</text>
-                  <text x="188" y="806" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">唯一真相源 · 仅主控读写</text>
-                </g>
+                <!-- 外部资源边界 (3) -->
                 <g class="arch-node" data-node="d_fs" tabindex="0">
-                  <rect class="node-rect node-data" x="297" y="752" width="208" height="76" rx="9" stroke-width="1.6"></rect>
-                  <text x="401" y="784" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">本地工作区与终端</text>
-                  <text x="401" y="806" text-anchor="middle" font-size="12" fill="var(--error)">系统与凭证目录硬禁写</text>
-                </g>
-                <g class="arch-node" data-node="d_llm" tabindex="0">
-                  <rect class="node-rect node-data" x="520" y="752" width="208" height="76" rx="9" stroke-width="1.6"></rect>
-                  <text x="624" y="784" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">外部大模型 API</text>
-                  <text x="624" y="806" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">对话 / 推理 / 多模态 / 嵌入</text>
+                  <rect class="node-rect node-ext" x="52" y="734" width="194" height="52" rx="9" stroke-width="1.6"></rect>
+                  <text x="149" y="756" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">本地工作区与终端</text>
+                  <text x="149" y="775" text-anchor="middle" font-size="11.5" fill="var(--error)">系统与凭证目录禁写</text>
                 </g>
                 <g class="arch-node" data-node="d_mcp" tabindex="0">
-                  <rect class="node-rect node-data" x="743" y="752" width="208" height="76" rx="9" stroke-width="1.6"></rect>
-                  <text x="847" y="784" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">外部 MCP 服务</text>
-                  <text x="847" y="806" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">短发现预算 + 迟到热追加</text>
+                  <rect class="node-rect node-ext" x="266" y="734" width="194" height="52" rx="9" stroke-width="1.6"></rect>
+                  <text x="363" y="756" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">外部 MCP 服务</text>
+                  <text x="363" y="775" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">本地子进程 / 远程流式</text>
                 </g>
-
-                <!-- 右侧纵向治理竖栏 (3) -->
-                <g class="arch-node" data-node="gov_cfg" tabindex="0">
-                  <rect class="node-rect node-gov" x="1018" y="62" width="224" height="236" rx="10" stroke-width="1.6"></rect>
-                  <text x="1130" y="128" text-anchor="middle" font-size="14" font-weight="600" fill="var(--foreground)">配置与指纹中心</text>
-                  <text x="1130" y="158" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">模型 / 指令 / 记忆 / 权限</text>
-                  <text x="1130" y="182" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">技能与外部工具清单</text>
-                  <text x="1130" y="212" text-anchor="middle" font-size="12" fill="var(--foreground)">改动零中断落盘</text>
-                  <text x="1130" y="234" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">指纹变化下轮自动重建</text>
-                </g>
-                <g class="arch-node" data-node="gov_obs" tabindex="0">
-                  <rect class="node-rect node-gov" x="1018" y="318" width="224" height="236" rx="10" stroke-width="1.6"></rect>
-                  <text x="1130" y="384" text-anchor="middle" font-size="14" font-weight="600" fill="var(--foreground)">观测与指标中心</text>
-                  <text x="1130" y="414" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">耗时 / Token / 上下文占比</text>
-                  <text x="1130" y="438" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">无独立步骤表与追踪表</text>
-                  <text x="1130" y="468" text-anchor="middle" font-size="12" fill="var(--foreground)">按单条消息惰性查询</text>
-                  <text x="1130" y="490" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">请求体仅开发模式留存</text>
-                </g>
-                <g class="arch-node" data-node="gov_sec" tabindex="0">
-                  <rect class="node-rect node-gov" x="1018" y="574" width="224" height="252" rx="10" stroke-width="1.6"></rect>
-                  <text x="1130" y="646" text-anchor="middle" font-size="14" font-weight="600" fill="var(--foreground)">端侧安全与权限规则</text>
-                  <text x="1130" y="676" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">只读 / 工作区写 / 全访问</text>
-                  <text x="1130" y="700" text-anchor="middle" font-size="12" fill="var(--error)">系统与凭证目录硬禁写</text>
-                  <text x="1130" y="730" text-anchor="middle" font-size="12" fill="var(--foreground)">高危破坏命令静态拦截</text>
-                  <text x="1130" y="754" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">定位：防误操作软护栏</text>
-                </g>
-              </g>
-
-              <!-- ==================== 动态视角精准细流线覆盖层（默认隐藏） ==================== -->
-              <g id="overlay-edges-layer">
-                <!-- 视角：主链路 · 备料与推理 -->
-                <g class="overlay-group" data-overlay="main_flow">
-                  <path class="flow-anim-solid" d="M 157 110 L 157 159" fill="none" stroke="var(--chart-1)" stroke-width="2.4" marker-end="url(#arrow-ui)"></path>
-                  <path class="flow-anim-solid" d="M 157 199 L 157 280" fill="none" stroke="var(--chart-2)" stroke-width="2.4" marker-end="url(#arrow-main)"></path>
-                  <path class="flow-anim-solid" d="M 240 326 L 252 326" fill="none" stroke="var(--chart-2)" stroke-width="2.4" marker-end="url(#arrow-main)"></path>
-                  <path class="flow-anim-solid" d="M 418 326 L 430 326" fill="none" stroke="var(--chart-2)" stroke-width="2.4" marker-end="url(#arrow-main)"></path>
-                  <path class="flow-anim-solid" d="M 335 372 L 335 404 L 215 404 L 215 446" fill="none" stroke="var(--chart-2)" stroke-width="2.4" marker-end="url(#arrow-main)"></path>
-                  <path class="flow-anim-solid" d="M 178 490 L 178 572" fill="none" stroke="var(--warning)" stroke-width="2.5" marker-end="url(#arrow-warn)"></path>
-                  <path class="flow-anim-solid" d="M 282 618 L 297 618" fill="none" stroke="var(--warning)" stroke-width="2.5" marker-end="url(#arrow-warn)"></path>
-                  <path class="flow-anim-solid" d="M 505 604 L 520 604" fill="none" stroke="var(--warning)" stroke-width="2.5" marker-end="url(#arrow-warn)"></path>
-                  <path class="flow-anim-solid" d="M 401 664 L 401 698 L 847 698 L 847 664" fill="none" stroke="var(--warning)" stroke-width="2.2" marker-end="url(#arrow-warn)"></path>
-                  <path class="flow-anim-solid" d="M 624 664 L 624 752" fill="none" stroke="var(--chart-4)" stroke-width="2.4" marker-end="url(#arrow-data)"></path>
-                  <path class="flow-anim-solid" d="M 847 664 L 847 752" fill="none" stroke="var(--chart-4)" stroke-width="2.4" marker-end="url(#arrow-data)"></path>
-                  <path class="flow-anim-solid" d="M 790 664 L 790 712 L 401 712 L 401 752" fill="none" stroke="var(--chart-4)" stroke-width="2.2" marker-end="url(#arrow-data)"></path>
-                  <rect x="220" y="393" width="132" height="22" rx="5" class="pill-bg" stroke-width="1"></rect>
-                  <text x="286" y="408" text-anchor="middle" font-size="12" fill="var(--foreground)">下发备料 + 指纹</text>
-                </g>
-
-                <!-- 视角：红线隔离 · 唯一写库 -->
-                <g class="overlay-group" data-overlay="isolation">
-                  <path class="flow-anim-solid" d="M 74 326 L 20 326 L 20 792 L 72 792" fill="none" stroke="var(--chart-2)" stroke-width="3" marker-start="url(#arrow-main)" marker-end="url(#arrow-main)"></path>
-                  <path class="flow-anim" d="M 178 664 L 178 750" fill="none" stroke="var(--error)" stroke-width="2.8" stroke-dasharray="7 5"></path>
-                  <path class="flow-anim" d="M 401 664 L 401 728 L 240 728 L 240 750" fill="none" stroke="var(--error)" stroke-width="2.2" stroke-dasharray="6 4"></path>
-                  <g transform="translate(178, 704)">
-                    <circle r="11" fill="var(--card)" stroke="var(--error)" stroke-width="2"></circle>
-                    <path d="M -5 -5 L 5 5 M 5 -5 L -5 5" stroke="var(--error)" stroke-width="2.2" stroke-linecap="round"></path>
-                  </g>
-                  <rect x="196" y="692" width="166" height="24" rx="6" class="pill-red-bg" stroke-width="1.2"></rect>
-                  <text x="279" y="708" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)">严禁 Worker 直连数据库</text>
-                  <rect x="6" y="492" width="28" height="144" rx="6" class="pill-bg" stroke-width="1"></rect>
-                  <text transform="translate(24, 564) rotate(-90)" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">唯一写库通道</text>
-                </g>
-
-                <!-- 视角：反向回调 · HITL 与浏览器 -->
-                <g class="overlay-group" data-overlay="reverse_bridge">
-                  <path class="flow-anim" d="M 847 572 L 847 490" fill="none" stroke="var(--chart-5)" stroke-width="2.7" stroke-dasharray="7 4" marker-end="url(#arrow-rev)"></path>
-                  <path class="flow-anim" d="M 869 446 L 869 372" fill="none" stroke="var(--chart-5)" stroke-width="2.7" stroke-dasharray="7 4" marker-end="url(#arrow-rev)"></path>
-                  <path class="flow-anim" d="M 869 280 L 869 199" fill="none" stroke="var(--chart-5)" stroke-width="2.7" stroke-dasharray="7 4" marker-end="url(#arrow-rev)"></path>
-                  <path class="flow-anim" d="M 820 159 L 820 110" fill="none" stroke="var(--chart-5)" stroke-width="2.5" stroke-dasharray="7 4" marker-end="url(#arrow-rev)"></path>
-                  <path class="flow-anim" d="M 518 159 L 518 110" fill="none" stroke="var(--chart-5)" stroke-width="2.5" stroke-dasharray="7 4" marker-end="url(#arrow-rev)"></path>
-                  <rect x="752" y="516" width="190" height="22" rx="6" class="pill-rev-bg" stroke-width="1"></rect>
-                  <text x="847" y="531" text-anchor="middle" font-size="12" font-weight="500" fill="var(--foreground)">三层拦与挂 → 反向回调</text>
-                  <rect x="748" y="216" width="212" height="22" rx="6" class="pill-rev-bg" stroke-width="1"></rect>
-                  <text x="854" y="231" text-anchor="middle" font-size="12" font-weight="500" fill="var(--foreground)">二层管与分 → 推审批 / 浏览器</text>
-                </g>
-
-                <!-- 视角：三轨回流与治理体系 -->
-                <g class="overlay-group" data-overlay="tracks_gov">
-                  <path class="flow-anim" d="M 435 572 L 435 490" fill="none" stroke="var(--chart-3)" stroke-width="2.6" stroke-dasharray="7 4" marker-end="url(#arrow-stream)"></path>
-                  <path class="flow-anim" d="M 435 446 L 372 372" fill="none" stroke="var(--chart-3)" stroke-width="2.6" stroke-dasharray="7 4" marker-end="url(#arrow-stream)"></path>
-                  <path class="flow-anim" d="M 335 280 L 335 199" fill="none" stroke="var(--chart-3)" stroke-width="2.4" stroke-dasharray="7 4" marker-end="url(#arrow-stream)"></path>
-                  <path class="flow-anim" d="M 216 159 L 216 110" fill="none" stroke="var(--chart-3)" stroke-width="2.4" stroke-dasharray="7 4" marker-end="url(#arrow-stream)"></path>
-                  <path class="flow-anim-solid" d="M 252 344 L 20 344 L 20 792 L 72 792" fill="none" stroke="var(--chart-2)" stroke-width="2.4" marker-end="url(#arrow-main)"></path>
-                  <path class="flow-anim" d="M 556 110 L 556 159" fill="none" stroke="var(--chart-1)" stroke-width="2.2" stroke-dasharray="4 4" marker-end="url(#arrow-ui)"></path>
-                  <path class="flow-anim" d="M 1018 180 L 976 180 L 976 310 L 952 310" fill="none" stroke="var(--muted-foreground)" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrow-gov)"></path>
-                  <path class="flow-anim" d="M 1018 436 L 654 436" fill="none" stroke="var(--muted-foreground)" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrow-gov)"></path>
-                  <path class="flow-anim" d="M 1018 650 L 952 650" fill="none" stroke="var(--muted-foreground)" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrow-gov)"></path>
-                  <rect x="444" y="514" width="150" height="22" rx="6" class="pill-stream-bg" stroke-width="1"></rect>
-                  <text x="519" y="529" text-anchor="middle" font-size="12" fill="var(--foreground)">轨1 微批流 / 轨2 检查点</text>
-                  <rect x="480" y="128" width="152" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
-                  <text x="556" y="142" text-anchor="middle" font-size="12" fill="var(--foreground)">轨3 按需查单条事件</text>
+                <g class="arch-node" data-node="d_llm" tabindex="0">
+                  <rect class="node-rect node-ext" x="484" y="734" width="420" height="52" rx="9" stroke-width="1.6"></rect>
+                  <text x="694" y="756" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">外部大模型 API</text>
+                  <text x="694" y="775" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">流式对话 · 深度思考 · 多模态 · 旁路补全</text>
                 </g>
               </g>
             </g>
@@ -565,7 +502,7 @@
       <aside id="inspector-desktop" class="hidden lg:flex flex-col bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden min-w-0">
         <div class="flex border-b border-[var(--card-border)] bg-[var(--content)] text-xs font-medium" role="tablist">
           <button type="button" data-tab="detail" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">模块详情</button>
-          <button type="button" data-tab="tradeoffs" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">Java 对照与避坑</button>
+          <button type="button" data-tab="tradeoffs" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">Java 对照与导读</button>
           <button type="button" data-tab="mermaid" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">Mermaid 源码</button>
         </div>
         <div id="inspector-body" class="p-4 space-y-4 overflow-y-auto max-h-[680px]"></div>
@@ -575,7 +512,7 @@
     <!-- 窄屏底部补充入口 -->
     <section class="lg:hidden grid grid-cols-2 gap-2">
       <button id="btn-m-open-tradeoffs" type="button" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--accent)] transition">
-        Java 对照与避坑
+        Java 对照与导读
       </button>
       <button id="btn-m-open-mermaid" type="button" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--accent)] transition">
         查看 Mermaid 源码
@@ -605,337 +542,303 @@
 
   <script>
     const MERMAID_SOURCE = `flowchart TB
-  subgraph L1["第 1 层 · 前端交互层（渲染进程 · 零系统权限）"]
-    L1_CHAT["对话工作台（多会话常驻 / 待发队列）"]
-    L1_HITL["内联审批与过程区（显与答 / 按需投影）"]
-    L1_TOOLS["工具工作台（文件 / Git / 终端 / 内嵌浏览器）"]
+  subgraph P1["进程 1 · 渲染进程（界面 · 零系统权限）"]
+    R_HITL["审批卡片与内嵌浏览器（就地确认审批 · 文件终端与内嵌网页）"]
+    R_CHAT["对话工作台与过程观测（发消息排队 · 节流打字机 · 按需展开步骤）"]
+    R_PRE["Preload 白名单网关（contextBridge 仅暴露 window.desk）"]
   end
 
-  L2_GW["第 2 层 · 预加载安全契约网关（唯一白名单入口）"]
-
-  subgraph MAIN["主控进程服务群（唯一写库 · 严禁跑推理循环）"]
-    M_SESSION["会话管理服务（多入口汇聚 / 单会话互斥）"]
-    M_PREP["上下文备料服务（提示主体 / 裁剪历史 / 多模态）"]
-    M_RAG["知识库 RAG 服务（开轮预检索 / 不入指纹）"]
-    M_SCHED["定时调度与委派（周期触发 / 并发幂等）"]
-    M_HITL["HITL 管控中心（人工与无人值守分流 / 中转）"]
+  subgraph P2["进程 2 · 主进程（唯一写库 · 不跑推理循环）"]
+    M_HITL["HITL 管控与浏览器中转（人工或策略分流 · 转发浏览器指令）"]
+    M_CORE["会话编排与上下文备料（多入口汇聚 · 备料与知识库检索 · 配置指纹 · 草稿/检查点）"]
+    M_SIDE["轮后旁路与按需观测（终态触发摘要记忆 · 指标与查事件）"]
   end
 
-  subgraph BUS["第 4 层 · 进程间事件与流式管道"]
-    BUS_CMD["跨进程指令通道（备料 / 指纹 / 急停）"]
-    BUS_STREAM["流式合并回推管道（微批保序 / 检查点）"]
-    BUS_REV["反向回调总线（审批挂起 / 浏览器指令）"]
+  subgraph DB["本地持久化边界"]
+    D_DB[("SQLite 本地库（唯一真相源 · 仅主进程可读写）")]
   end
 
-  subgraph WORKER["独立 Agent Worker（无状态执行进程 · 严禁直连数据库）"]
-    W_POOL["多会话实例池（1 进程 N 实例 · 隔离复用）"]
-    W_ENGINE["核心推理循环引擎（最终装填 · ReAct + 重试）"]
-    W_MODEL["模型统一网关（多供应商 / 多模态 / 超时）"]
-    W_TOOL["工具与安全护栏（本地与 MCP · 贴身拦与挂）"]
+  subgraph P3["进程 3 · Agent Worker（无状态 · 不碰库）"]
+    W_TOOL["工具与安全护栏（含 MCP：本地文件终端 / 技能 / 浏览器 / MCP）"]
+    W_POOL["多会话实例池 & 推理循环（1 进程 N 实例 · ReAct + 容错）"]
+    W_SIDE["旁路一次性补全通道（无工具轻补全：摘要与记忆）"]
+    W_MODEL["模型统一客户端（屏蔽各家模型协议差异 · 多模态 · 超时与追踪）"]
   end
 
-  subgraph DATA["第 5 层 · 数据与外部资源层"]
-    D_DB[("本地关系数据库（仅主控进程读写）")]
-    D_FS["本地工作区与终端（核心与凭证目录硬禁写）"]
-    D_LLM["外部大模型 API（对话 / 推理 / 多模态 / 嵌入）"]
-    D_MCP["外部 MCP 服务（本地进程 / 远程流式）"]
+  subgraph EXT["外部资源（仅经 Worker 受控调用）"]
+    D_FS["本地工作区与终端（系统与凭证目录禁写）"]
+    D_MCP["外部 MCP 服务（本地子进程 / 远程流式）"]
+    D_LLM["外部大模型 API（流式对话 · 深度思考 · 多模态 · 旁路补全）"]
   end
 
-  subgraph GOV["纵向公共治理体系"]
-    GOV_CFG["配置与指纹中心（热变更感知）"]
-    GOV_OBS["观测与指标中心（按需展开步骤轨迹）"]
-    GOV_SEC["端侧安全与权限规则（防误操作护栏）"]
-  end
+  R_HITL <-.-> R_PRE
+  R_CHAT <--> R_PRE
+  R_PRE <-.->|"审批卡片 / 浏览器操作"| M_HITL
+  R_PRE -->|"发起对话 / 急停 / 查事件"| M_CORE
+  M_CORE -.->|"流式推流 / 状态更新"| R_PRE
+  M_CORE -.-> M_SIDE
+  M_CORE <-->|"唯一写库"| D_DB
+  M_SIDE <-.-> D_DB
+  W_TOOL <-.->|"越界审批 / 浏览器指令"| M_HITL
+  M_CORE -->|"下发备料 + 指纹"| W_POOL
+  W_POOL -.->|"微批流 / 检查点"| M_CORE
+  M_SIDE <-.->|"旁路摘要 / 记忆"| W_SIDE
+  W_POOL <--> W_TOOL
+  W_POOL <--> W_MODEL
+  W_SIDE -.-> W_MODEL
+  W_TOOL <--> D_FS
+  W_TOOL <--> D_MCP
+  W_MODEL <--> D_LLM
+  P3 -.-|"严禁 Worker 直连 SQLite"| D_DB
 
-  L1 <--> L2_GW
-  L2_GW <--> MAIN
-  MAIN <--> BUS
-  BUS <--> WORKER
-  MAIN <-->|"唯一写库通道"| D_DB
-  WORKER -->|"受控调用外部资源"| DATA
-  WORKER -.-|"严禁直连数据库（无状态隔离红线）"| D_DB
-  GOV -.->|"配置指纹 / 观测指标 / 权限护栏贯通"| MAIN
-  GOV -.->|"策略与护栏约束"| WORKER
-
-  style L1 fill:#eef6ff,stroke:#3b82f6,stroke-width:1.4px
-  style MAIN fill:#eef2ff,stroke:#6366f1,stroke-width:1.6px,stroke-dasharray:6 4
-  style BUS fill:#ecfeff,stroke:#06b6d4,stroke-width:1.4px
-  style WORKER fill:#fffbeb,stroke:#d97706,stroke-width:2.4px,stroke-dasharray:6 4
-  style DATA fill:#ecfdf5,stroke:#10b981,stroke-width:1.4px
-  style GOV fill:#f8fafc,stroke:#64748b,stroke-width:1.4px
-  linkStyle 6 stroke:#dc2626,stroke-width:2.2px,stroke-dasharray:6 4`;
+  style P1 fill:#eef6ff,stroke:#3b82f6,stroke-width:1.4px
+  style P2 fill:#eef2ff,stroke:#6366f1,stroke-width:1.6px
+  style P3 fill:#fffbeb,stroke:#d97706,stroke-width:2px
+  style DB fill:#ecfdf5,stroke:#10b981,stroke-width:1.4px,stroke-dasharray:6 4
+  style EXT fill:#ecfdf5,stroke:#10b981,stroke-width:1.4px,stroke-dasharray:6 4
+  linkStyle 18 stroke:#dc2626,stroke-width:2.2px,stroke-dasharray:6 4`;
 
     const NODE_DATA = {
-      l1_chat: {
-        layer: '第 1 层 · 前端交互层', layerColor: 'var(--chart-1)',
-        title: '对话工作台', javaAnalogy: 'Vue3 聊天前端 + 本地内存待发队列',
-        responsibilities: ['维护多会话常驻视图与草稿/滚动隔离。', '同会话运行中再发消息自动进内存 FIFO 队列，完成后顺序出队，出错/急停清空。', '接收流式增量做节流渲染，防高频重绘卡顿。'],
-        redline: '零系统权限，禁止直连数据库、本地文件或模型接口。',
-        why: '用“单轮互斥 + 前端排队”替代复杂的半途强插话，让历史时序清晰确定。',
-        pitch: '桌面前端只管交互体验和排队展示，重活全部下沉到安全网关之后。'
+      r_hitl_tools: {
+        layer: '进程 1 · 渲染进程', layerColor: 'var(--chart-1)',
+        title: '审批卡片与内嵌浏览器', javaAnalogy: '前端审批待办组件 + 浏览器宿主面板',
+        responsibilities: [
+          '在输入框位置内联展示审批和提问卡片，待确认请求按会话隔离存放，切换会话不会丢失或抢焦点。',
+          '内置真实网页视图与文件/Git/终端辅助工作台，接收经主进程转发的浏览器操作指令并回传结果或精简快照。',
+          '复用已有内嵌浏览器视图，无需额外常驻无头浏览器进程。'
+        ],
+        redline: '禁止用全局弹窗锁死整个应用；界面不能直接与 Worker 建立私有通道。',
+        why: '审批跟着会话走，既不打断多会话并行工作，也零额外浏览器内存成本。',
+        pitch: 'Agent 操作的网页就是你眼前看到的同一个真实页面。'
       },
-      l1_hitl: {
-        layer: '第 1 层 · 前端交互层', layerColor: 'var(--chart-1)',
-        title: '内联审批与过程区', javaAnalogy: '前端审批待办组件 + 按需折叠日志面板',
-        responsibilities: ['承载 HITL 三层分工里的“显与答”：在输入框位内联展示审批与提问卡片。', '按会话隔离待确认队列，切换会话不丢失待审批请求。', '打开会话仅看正文，展开过程时按单条消息惰性拉取事件并实时投影步骤。'],
-        redline: '禁止用全局模态弹窗锁死整个应用；禁止开会话一次性拉全量过程事件。',
-        why: '让长会话打开速度稳定轻快，也让多会话并行审批互不打架。',
-        pitch: '审批是会话级而非应用级，切走干别的活，弹窗绝不抢焦点。'
+      r_chat: {
+        layer: '进程 1 · 渲染进程', layerColor: 'var(--chart-1)',
+        title: '对话工作台与过程观测', javaAnalogy: 'Vue3 聊天前端 + 待发队列 + 折叠日志面板',
+        responsibilities: [
+          '维护多会话视图、输入草稿和滚动位置；同一会话正在回复时再发消息会先进入内存队列，完成后按顺序发出，出错或急停清空队列。',
+          '接收流式文字碎片做节流渲染，防止打字机高频重绘卡顿。',
+          '打开会话默认只看正文；展开某条消息的过程区时，才按单条消息惰性查询事件并整理出执行步骤。'
+        ],
+        redline: '零系统权限，不能直接读写数据库、本地文件或外部模型；打开会话时禁止一次拉取全部过程事件。',
+        why: '用“一次只跑一轮 + 前端排队”让时序确定，按需展开让长会话打开更快。',
+        pitch: '界面只管交互、排队和按需展示，所有重活都在 Preload 网关后面。'
       },
-      l1_tools: {
-        layer: '第 1 层 · 前端交互层', layerColor: 'var(--chart-1)',
-        title: '工具工作台（含内嵌浏览器）', javaAnalogy: 'IDE 辅助面板 + 浏览器自动化宿主窗口',
-        responsibilities: ['集中展示文件树、版本控制、终端与开发者观测面板。', '内置真实页面渲染视图，承接 Worker 通过反向回调发来的浏览器操作指令。', '执行完毕后把精简快照或操作结果经网关回传给 Worker。'],
-        redline: '浏览器指令必须经主控网关中转，渲染层不得与 Worker 建立私有通道。',
-        why: '复用前端已有内嵌浏览器视图，零额外常驻无头浏览器内存成本。',
-        pitch: '用户看着 Agent 操作的页面，本身就是同一个真实内嵌视图。'
-      },
-      l2_gateway: {
-        layer: '第 2 层 · 安全网关层', layerColor: 'var(--muted-foreground)',
-        title: '预加载安全契约网关', javaAnalogy: 'Nginx / Spring Cloud Gateway（白名单入口）',
-        responsibilities: ['隔离前端与底层操作系统权限，仅暴露严格受限的白名单契约接口。', '正向转发结构化请求（发送、急停、审批答复、按需查事件）。', '反向透传实时流、状态变更、审批卡片与浏览器操作指令。'],
-        redline: '禁止暴露任意文件读写、脚本执行或数据库句柄。',
-        why: 'AI 页面常渲染不可信网页与模型输出，最小权限网关是桌面安全第一道门。',
-        pitch: '把它当成桌面版 Nginx：所有前端请求必须从这道白名单门进出。'
-      },
-      m_session: {
-        layer: '第 3 层（控制面）· 主控进程服务群', layerColor: 'var(--chart-2)',
-        title: '会话管理服务', javaAnalogy: '核心业务微服务（Order / Session Service）',
-        responsibilities: ['将手动对话、定时调度与自动委派统一收敛至同一执行入口。', '执行单会话互斥校验（同一会话同时只允许 1 轮），开轮即落占位记录。', '广播“轮次开始”与终态事件，驱动前后台面板状态同步。'],
-        redline: '禁止在主控进程跑长耗时推理循环；禁止等模型吐完再落用户提问。',
-        why: '多入口共享同一核心服务，让可靠性与观测逻辑一次建设处处复用。',
-        pitch: '不管是人点的、闹钟叫的还是总控派的，进了会话服务都走同一条线。'
-      },
-      m_prep: {
-        layer: '第 3 层（控制面）· 主控进程服务群', layerColor: 'var(--chart-2)',
-        title: '上下文备料服务', javaAnalogy: '上下文聚合编排服务（BFF / Aggregator）',
-        responsibilities: ['读取本地库并完成“两段式上下文拼装”第一段：组装系统提示主体（指令/记忆/摘要/索引/权限）。', '重建并按窗口裁剪历史对话，按模型能力路由附件（多模态图片直传或降级路径）。', '负责流式期间定时落草稿与每步结束事务落检查点，以及轮后触发后台摘要与记忆。'],
-        redline: '备料只做纯数据打包，不直触 Worker 内部内存。',
-        why: '把依赖数据库的一切备料收口主控进程，是 Worker 保持无状态可抛弃的前提。',
-        pitch: '它相当于后厨备料台——主控把菜切好称好，Worker 只管下锅炒。'
-      },
-      m_rag: {
-        layer: '第 3 层（控制面）· 主控进程服务群', layerColor: 'var(--chart-2)',
-        title: '知识库 RAG 服务', javaAnalogy: '检索微服务（Elasticsearch / Vector Service）',
-        responsibilities: ['管理本地文档解析、分块、向量化与余弦检索。', '在每轮提问开跑前预检索命中片段，供 Worker 拼在首轮提问前。', '记录检索轨迹事件，单库失败仅降级提示而不阻断对话。'],
-        redline: '检索结果不得进入系统提示词，也不参与配置指纹计算。',
-        why: '避免提问内容变化导致每轮指纹失配、反复重建 Worker 运行时实例。',
-        pitch: 'RAG 在开轮前就准备好了参考讲义，不会污染系统提示和运行时缓存。'
-      },
-      m_sched: {
-        layer: '第 3 层（控制面）· 主控进程服务群', layerColor: 'var(--chart-2)',
-        title: '定时调度与委派', javaAnalogy: 'XXL-JOB 调度中心 + 任务派发器',
-        responsibilities: ['按计划周期触发任务，执行并发上限控制、阻塞抢占与幂等防重。', '承接上层自动化委派任务，创建或复用绑定的项目会话。', '强制给此类会话打上无人值守策略标签，再汇聚至会话管理服务。'],
-        redline: '只管何时触发与策略绑定，不得私建第二套 AI 推理引擎。',
-        why: '把触发治理和执行核心分离，定时任务天然继承主链路的全部可靠性与观测。',
-        pitch: '像 XXL-JOB 一样只管准点叫醒业务，绝不自己下场写业务逻辑。'
+      r_preload: {
+        layer: '进程 1 · 渲染进程', layerColor: 'var(--muted-foreground)',
+        title: 'Preload 白名单网关', javaAnalogy: 'Nginx / Spring Cloud Gateway（白名单入口）',
+        responsibilities: [
+          '与页面同属渲染进程，但通过上下文隔离（contextIsolation）把网页脚本和底层系统权限隔开。',
+          '只通过 contextBridge 向页面暴露受限的 window.desk 结构化接口，剥离内部事件对象后再回调界面。',
+          '所有来自界面的请求与来自主进程的推流、审批卡片和浏览器操作指令，都必须明确经过这一层进出。'
+        ],
+        redline: '禁止把任意文件读写、命令执行、Node 能力或数据库句柄暴露给网页脚本。',
+        why: 'AI 页面常渲染不可信网页和模型输出，白名单入口是桌面安全第一道门。',
+        pitch: '它是渲染进程里的白名单安检门：不是第 4 个进程，也不夹带业务逻辑。'
       },
       m_hitl: {
-        layer: '第 3 层（控制面）· 主控进程服务群', layerColor: 'var(--chart-2)',
-        title: 'HITL 管控中心', javaAnalogy: '审批流状态机 + 反向网关代理',
-        responsibilities: ['承担 HITL 三层分工的“管与分”：无人值守会话由主控直接同步结算（审批拒绝、提问交回模型）。', '人工会话维护等待确认状态机、全局请求配对表与异常/删会话/退出清场。', '兼管浏览器操作中转与 Worker 进程懒启动、退出结算及子进程树清扫。'],
-        redline: 'Worker 不得自行判定是否无人值守；进程退出前须释放所有挂起等待。',
-        why: '策略集中留在主控进程，同一套无状态 Worker 即可通吃人工与后台任务。',
-        pitch: '真正拍板“是让人点还是直接拒绝”的审批中枢，稳稳坐在主控进程里。'
+        layer: '进程 2 · 主进程', layerColor: 'var(--chart-2)',
+        title: 'HITL 管控与浏览器中转', javaAnalogy: '审批状态机 + 反向请求转发代理 + 进程管家',
+        responsibilities: [
+          '统一决定如何处理越界审批和主动提问：无人值守会话（定时/委派）直接按策略结算；人工会话推审批卡片到界面并维护等待状态。',
+          '转发 Worker 的浏览器操作指令到内嵌浏览器，再把执行结果按请求 ID 原路回传给 Worker。',
+          '负责 Worker 进程按需拉起、异常退出时的在途请求结算与子进程清理；删会话或应用退出时释放全部挂起请求。'
+        ],
+        redline: 'Worker 不能自行判定是否无人值守；进程退出前必须释放所有挂起等待。',
+        why: '策略集中放在主进程，同一套无状态 Worker 即可同时支撑人工对话和后台无人值守任务。',
+        pitch: '到底问人还是按策略自动拒绝，由主进程统一拍板。'
       },
-      bus_cmd: {
-        layer: '第 4 层 · 进程间事件与流式管道', layerColor: 'var(--chart-3)',
-        title: '跨进程指令通道', javaAnalogy: 'RPC 请求通道 / 命令 Topic（内存 MQ）',
-        responsibilities: ['向 Worker 投递开轮已装配上下文、配置装配指纹、急停与淘汰标记。', '派发后台旁路摘要压缩与长期记忆提炼指令。', '传递外部工具连通测试与列表发现等管理指令。'],
-        redline: '只传可序列化的纯数据契约对象，严禁跨进程传句柄或响应式代理。',
-        why: '指令通道语义单一清晰，天然支撑崩溃后的在途请求统一结算。',
-        pitch: '可以把这层管道理解成“免部署的进程间内存 MQ”。'
+      m_core: {
+        layer: '进程 2 · 主进程', layerColor: 'var(--chart-2)',
+        title: '会话编排与上下文备料', javaAnalogy: '核心业务微服务 + 上下文聚合与检索服务（BFF + RAG）',
+        responsibilities: [
+          '把手动对话、定时任务和自动化委派统一收敛到同一执行入口；同一会话一次只允许跑一轮，开轮先向 SQLite 落占位记录。',
+          '读库组装系统提示词（指令 / 记忆 / 摘要 / 索引 / 权限），按窗口裁剪历史，按模型能力路由附件，并在开轮前完成知识库向量预检索（检索结果不进系统提示词也不参与指纹计算）。',
+          '集中管理配置与装配指纹（改配置只落盘不打断当前对话，下轮对比指纹变化自动重建）；流式期间定期写草稿、每步结束事务写检查点并广播状态。'
+        ],
+        redline: '严禁在主进程跑长耗时推理循环；备料只打包纯数据，不碰 Worker 内部内存。',
+        why: '把依赖数据库的工作全部收口主进程，是 Worker 保持无状态可随时重建的前提。',
+        pitch: '主进程负责把食材备齐、指纹算好、账本记稳，Worker 只管专注推理。'
       },
-      bus_stream: {
-        layer: '第 4 层 · 进程间事件与流式管道', layerColor: 'var(--chart-3)',
-        title: '流式合并回推管道', javaAnalogy: '事件流 Topic（低延迟推流 + 检查点通道）',
-        responsibilities: ['把 Worker 短周期微批合并后的思考与正文碎片回推主控透传前端。', '严格在工具开始/结束等结构事件前冲刷缓冲，确保流式渲染先后不乱序。', '同步回传每步结束的事务检查点与上下文占用指标。'],
-        redline: '严禁逐 token 写库，严禁结构化事件“超车”未冲刷的正文缓冲。',
-        why: '一管道同时承载体验流与检查点，靠先冲刷再发结构事件保证一致性。',
-        pitch: '合并推送防卡顿，强冲刷防错位——这是桌面打字机流畅不穿插的秘密。'
-      },
-      bus_rev: {
-        layer: '第 4 层 · 进程间事件与流式管道', layerColor: 'var(--chart-3)',
-        title: '反向回调总线', javaAnalogy: '双向回调消息队列（Reply-To Callback）',
-        responsibilities: ['承载两类 Worker 无法独自完成的回调：HITL 协同挂起与浏览器操作请求。', '将主控决策或前端内嵌浏览器执行回包按唯一请求 ID 精确路由回原挂起点。', '会话急停或进程退出时统一广播取消，唤醒释放所有等待。'],
-        redline: '严禁无超时无配对地无限等待回包。',
-        why: '把逆向协同从正向主指令里视觉分离出来，避免架构图与排查逻辑混为一谈。',
-        pitch: '正向发指令、反向喊帮忙，双向总线让无界面 Worker 拥有了交互与浏览能力。'
-      },
-      w_pool: {
-        layer: '第 3 层（执行面）· 独立 Agent Worker', layerColor: 'var(--warning)',
-        title: '多会话实例池', javaAnalogy: '多租户热实例缓存池（类 Caffeine/本地会话池）',
-        responsibilities: ['落实 1:N:1 模型：1 个 Worker 进程内存托管 N 个按会话隔离的运行时实例。', '跨会话异步 I/O 并行推进，单会话严格最多 1 轮在跑；指纹一致直接复用实例。', '活跃句柄与缓存池解耦，并维护独立中止标记捕获启动期急停。'],
-        redline: '配置淘汰不得中断正在运行的轮次；急停只影响目标会话绝不误伤并行会话。',
-        why: '省内存、共享底层 MCP 连接池且切会话零冷启动；爆炸半径由草稿与检查点兜底。',
-        pitch: '不是开 N 个笨重进程，而是在 1 个隔离进程里养 N 个干净隔开的运行时实例。'
-      },
-      w_engine: {
-        layer: '第 3 层（执行面）· 独立 Agent Worker', layerColor: 'var(--warning)',
-        title: '核心推理循环引擎', javaAnalogy: 'AI 执行计算核心（任务编排引擎 + 重试框架）',
-        responsibilities: ['完成“两段式上下文拼装”第二段：追加实际工具说明书、合并首轮知识库前缀并动态维护多轮消息。', '内层驱动思考调工具循环；外层兜底截断续写（清零失败计数）与失败退避重试（不重放工具）。', '兼管后台旁路一次性补全任务（摘要与长期记忆）。'],
-        redline: '严禁直连数据库；用户主动中止必须和平退出，不得计为失败终态。',
-        why: '推理与容错内外分层，保证一次网络抖动不至于把本地文件修改重跑一遍。',
-        pitch: '详见新版图 2 v2：它把复杂 AI 循环规整成清晰可讲的 4 层 8 模块。'
-      },
-      w_model: {
-        layer: '第 3 层（执行面）· 独立 Agent Worker', layerColor: 'var(--warning)',
-        title: '模型统一网关', javaAnalogy: 'Feign 统一模型客户端（多供应商适配层）',
-        responsibilities: ['屏蔽多供应商协议差异，统一注入默认超时、请求头与本地服务免密规则。', '严格按模型能力标签声明多模态输入与推理强度开关。', '在请求发起处采集追踪元信息并与响应消息先进先出配对。'],
-        redline: '禁止在业务工具中散落零散模型 HTTP 调用。',
-        why: '单一模型出口可供其它轻量应用 Worker 零冗余复用，避免多套配置漂移。',
-        pitch: '不要猜模型名字，要看它声明了什么能力，全部收拢进这一扇门。'
-      },
-      w_tool: {
-        layer: '第 3 层（执行面）· 独立 Agent Worker', layerColor: 'var(--warning)',
-        title: '工具与安全护栏', javaAnalogy: '本地执行器 + AOP 安全拦截器',
-        responsibilities: ['统一装配本地文件/终端、技能按需读取、浏览器工具与外部 MCP 工具。', '承担 HITL 三层分工的“拦与挂”：合法操作零 IPC 放行，越界与主动提问原地挂起等回包。', '统一外包中断竞态与输出长度截断保护，防止单次大输出撑爆上下文。'],
-        redline: '系统核心与凭证目录在任何权限档位下均硬禁写；本护栏定位于防误操作软护栏。',
-        why: '拦截贴紧执行点既快又稳，同时保持 Worker 与“是否无人值守”策略彻底解耦。',
-        pitch: '审批挂起期间没开着模型 HTTP 流，等半小时回来点“允许”也不会推理超时。'
+      m_side: {
+        layer: '进程 2 · 主进程', layerColor: 'var(--chart-2)',
+        title: '轮后旁路与按需观测', javaAnalogy: '事件驱动异步任务 + Prometheus / 轻量追踪查询',
+        responsibilities: [
+          '对话终态落盘后由事件驱动异步判定（非定时轮询）是否需要生成短期摘要和提炼项目长期记忆，读增量转录派给 Worker 旁路补全，结果由主进程写回 SQLite。',
+          '汇总轮次、步数、耗时、Token 分项和上下文占用比例。',
+          '不额外建冗余步骤表或追踪表，展开过程时按单条消息查询事件；完整模型请求报文仅在开发者模式保存并定期自动清理。'
+        ],
+        redline: '旁路失败保留旧值绝不阻断主对话；折叠消息在轮询期不得查事件明细。',
+        why: '把记忆沉淀移出用户等待路径，同时让观测尽量轻量、长会话打开更快。',
+        pitch: '记忆在轮后悄悄沉淀，明细只在你点开哪条时才查哪条。'
       },
       d_db: {
-        layer: '第 5 层 · 数据与外部资源层', layerColor: 'var(--chart-4)',
-        title: '本地关系数据库', javaAnalogy: 'MySQL（唯一权威主库）',
-        responsibilities: ['持久化会话、消息正文、过程事件、知识库分块、调度日志与系统配置。', '完整模型请求报文仅开发者模式保存并定期清理；原始响应与工具结果永久保留以重建历史。', '采用 WAL 与增量回收治理文件体积，支持异常重启自愈扫尾。'],
-        redline: '全应用仅主控进程允许写入；严禁 Worker 与前端直连。',
-        why: '单写入口消灭本地多进程并发写锁冲突和脏数据难题。',
-        pitch: '桌面端架构最稳的黄金律：数据库写权限只给一个进程。'
+        layer: '本地持久化边界', layerColor: 'var(--chart-4)',
+        title: 'SQLite 本地库', javaAnalogy: 'MySQL（唯一权威主库）',
+        responsibilities: [
+          '持久化会话、消息正文、过程事件、知识库分块、调度日志和系统配置。',
+          '完整模型请求报文仅在开发者模式保存并定期清理；原始响应和工具结果保留以重建历史。',
+          '使用 WAL 与增量回收治理文件体积，支持异常重启后的自动收尾。'
+        ],
+        redline: '全应用只有主进程允许写入，严禁 Worker 和界面直连。',
+        why: '唯一写入口从根源消除本地多进程并发写锁冲突和脏数据问题。',
+        pitch: '桌面端最稳的底线：数据库写权限只给主进程一个。'
+      },
+      w_tool: {
+        layer: '进程 3 · Agent Worker', layerColor: 'var(--warning)',
+        title: '工具与安全护栏（含 MCP）', javaAnalogy: '本地执行器 + AOP 安全拦截器 + RPC 连接池',
+        responsibilities: [
+          '统一装配本地文件/终端、技能读取、浏览器工具与外部 MCP 工具，统一加上中断处理和输出长度截断保护（防止误读大文件打爆上下文）。',
+          '内置 MCP 外部工具连接池：进程级共享连接、按配置指纹复用；限时连接外部服务，慢服务后台连上后再加入后续步骤，失败进入冷却期避免雪崩重试；只读档位自动过滤非只读工具。',
+          '执行前统一做真实路径检查、三档权限（只读 / 工作区可写 / 完全访问）、系统与凭证目录禁写和高危命令静态拦截：合法操作直接放行；越界或主动提问时原地暂停并向主进程发反向请求（暂停期间没有进行中的模型请求，不会触发推理超时）。'
+        ],
+        redline: '系统核心和凭证目录在任何权限档位下均禁止写入；本护栏是防误操作软护栏，不是系统容器级硬隔离。',
+        why: '规则集中、执行贴身，把外部连接波动隔离在首字体验外，同时守住无界面无策略权边界。',
+        pitch: '先让内置工具起跑，慢的外部工具连上再加入；审批等半小时也不会推理超时。'
+      },
+      w_pool: {
+        layer: '进程 3 · Agent Worker', layerColor: 'var(--warning)',
+        title: '多会话实例池 & 推理循环', javaAnalogy: '多租户热实例缓存池 + 任务编排与重试框架',
+        responsibilities: [
+          '1 个 Worker 进程内按会话 ID 隔开托管 N 个运行实例，跨会话异步并行推进、单会话严格最多 1 轮；配置指纹一致直接复用热实例，活跃句柄与独立中止标记分离，确保刚启动时的急停也能立刻生效。',
+          '内层驱动 ReAct 循环（追加工具说明书、合并首轮知识库片段、思考 → 调工具 → 再思考）；外层负责输出被截断时自动续写（并清零失败计数），网络等异常按间隔重试且不重放已完成工具。',
+          '流式回推出口按 40ms 短周期微批合并文字与思考碎片；发送工具开始/结束、重试提示、检查点或终态事件之前，必须先把积压碎片刷出，保证顺序不乱。'
+        ],
+        redline: '严禁直连数据库；淘汰旧实例不得打断在途轮次；用户主动急停不得记为失败终态。',
+        why: '推理与容错内外分层避免网络抖动重跑本地文件修改；合并推送加先刷出兼顾流畅与保序。',
+        pitch: '截断清零计数、重试不重放工具、急停不算失败、结构事件前先刷缓冲。'
+      },
+      w_sidecar: {
+        layer: '进程 3 · Agent Worker', layerColor: 'var(--warning)',
+        title: '旁路一次性补全通道', javaAnalogy: '异步线程池旁路任务（@Async Worker）',
+        responsibilities: [
+          '独立承接主进程派发的结构化会话摘要压缩和项目长期记忆提炼任务。',
+          '复用模型统一客户端做单次无工具补全，不碰主对话实例池里的活跃上下文。',
+          '超时或失败只回传错误日志，由主进程保留旧记忆，不影响当前对话。'
+        ],
+        redline: '禁止触发工具调用或审批弹窗，禁止占用主对话的会话锁。',
+        why: '把沉淀工作与主推理循环完全隔离，故障不传染、体验不卡顿。',
+        pitch: '不跟主对话抢上下文，也不拖慢下一句回复。'
+      },
+      w_model: {
+        layer: '进程 3 · Agent Worker', layerColor: 'var(--chart-3)',
+        title: '模型统一客户端', javaAnalogy: 'Feign / RestClient 统一模型适配器',
+        responsibilities: [
+          '屏蔽各家模型供应商协议差异，统一注入请求头、本地模型免密规则和默认超时保护。',
+          '严格按模型声明的能力标签启用多模态图片输入和推理强度参数。',
+          '在流式请求发出前记录元信息，并按发起顺序与响应消息一一配对，便于追踪排查。'
+        ],
+        redline: '禁止在业务分支或工具里散落零散的模型 HTTP 调用。',
+        why: '所有模型出口统一收口，既避免配置漂移，也能被其他轻量应用 Worker 复用。',
+        pitch: '不要猜模型名字，看它声明的能力，统一过这一扇门。'
       },
       d_fs: {
-        layer: '第 5 层 · 数据与外部资源层', layerColor: 'var(--chart-4)',
-        title: '本地工作区与终端', javaAnalogy: 'OSS 本地对象目录 / 受控执行宿主机',
-        responsibilities: ['托管用户项目工作区、上传临时附件与受信技能库目录。', '在权限放行前提下承接本地文件读写与命令执行。', '操作系统核心目录与用户凭证目录列入硬保护黑名单。'],
-        redline: '核心系统与凭证目录全档位硬禁写；写入路径须先经真实路径归一化。',
-        why: '明确“工作区 / 受信区 / 硬禁区”三类物理边界，兼顾自动化效率与安全感。',
-        pitch: '敢把本地目录交给 AI 干活，前提是先圈清哪些禁区永远不准碰。'
-      },
-      d_llm: {
-        layer: '第 5 层 · 数据与外部资源层', layerColor: 'var(--chart-4)',
-        title: '外部大模型 API', javaAnalogy: '外部第三方 SaaS / 推理云集群',
-        responsibilities: ['提供流式对话、深度思考、多模态图像理解与一次性摘要/记忆补全。', '向量嵌入请求由主控知识库服务直连，不必绕行 Worker。', '受统一超时与外层连续失败退避重试策略保护。'],
-        redline: '推理流量统一走 Worker 模型网关出口，密钥敏感信息不落日志明文。',
-        why: '兼容标准协议接入，随时切换本地模型或云端供应商而不改业务代码。',
-        pitch: '外部模型是可随时插拔的算力水电，不与核心业务架构绑死。'
+        layer: '外部资源边界', layerColor: 'var(--chart-4)',
+        title: '本地工作区与终端', javaAnalogy: '本地文件目录 / 受控执行宿主机',
+        responsibilities: [
+          '托管用户项目工作区、上传的临时附件和受信技能目录。',
+          '在权限校验放行前提下承接文件读写和终端命令执行。',
+          '系统核心目录与用户凭证目录列入禁止写入黑名单。'
+        ],
+        redline: '系统核心和凭证目录全档位禁写；写入路径须先经过真实路径归一化检查。',
+        why: '清晰圈出工作区、受信区和禁写区三类边界，兼顾效率与安全感。',
+        pitch: '先把绝对不能碰的目录圈出来，再让工具在工作区里干活。'
       },
       d_mcp: {
-        layer: '第 5 层 · 数据与外部资源层', layerColor: 'var(--chart-4)',
-        title: '外部 MCP 服务', javaAnalogy: '第三方 RPC / Dubbo 插件生态',
-        responsibilities: ['以本地子进程或远程流式方式接入外部工具生态，扩展 Agent 边界。', '采用短发现预算：慢服务不拖慢首字响应，连上后热追加至后续推理步骤。', '失败服务进入冷却期防雪崩；应用退出时级联清扫子进程树。'],
-        redline: '严禁单一慢 MCP 阻塞整轮开跑；严禁退出时遗留孤儿进程。',
-        why: '外部扩展延迟不可控，用预算 + 热追加把不确定性隔离在主体验外。',
-        pitch: '一个慢外部工具，不应该拖慢用户发出去的第一句“你好”。'
+        layer: '外部资源边界', layerColor: 'var(--chart-4)',
+        title: '外部 MCP 服务', javaAnalogy: '第三方 RPC 插件生态',
+        responsibilities: [
+          '以本地子进程或远程流式方式接入外部工具生态，扩展 Agent 边界。',
+          '由 Worker 工具护栏里的连接池统一管理：限时连接，慢服务不拖慢首字回复。',
+          '应用退出时级联清理所有本地 MCP 子进程，防止孤儿进程残留。'
+        ],
+        redline: '不能让单个慢 MCP 卡死整轮开跑；退出时严禁遗留孤儿进程。',
+        why: '把外部扩展的不确定连接延迟隔离在核心体验之外。',
+        pitch: '一个慢外部工具，不该拖慢用户发出去的第一句话。'
       },
-      gov_cfg: {
-        layer: '纵向公共治理体系', layerColor: 'var(--muted-foreground)',
-        title: '配置与指纹中心', javaAnalogy: 'Nacos（动态配置中心 + 版本指纹）',
-        responsibilities: ['集中收敛影响运行时的配置源：模型、指令、记忆、摘要、权限、工具、技能与 MCP。', '用户修改配置仅落盘并标记待重建，绝不粗暴打断正在生成的对话。', '每轮开跑对比配置装配指纹，一致复用热实例，变化则自动重建。'],
-        redline: '配置模块严禁直接操纵 Worker 内部运行态或强杀在途会话。',
-        why: '指纹驱动的声明式重建让配置变更既安全无感又严格一致。',
-        pitch: '改配置就像发新版 Nacos：不杀正在处理的请求，下一轮自动切新配置。'
-      },
-      gov_obs: {
-        layer: '纵向公共治理体系', layerColor: 'var(--muted-foreground)',
-        title: '观测与指标中心', javaAnalogy: 'SkyWalking / Prometheus（指标与按需链路）',
-        responsibilities: ['实时投影轮次、步数、耗时、Token 分项与上下文占用水位。', '不建独立冗余步骤表或追踪表，直接基于消息与事件按需实时投影。', '完整模型请求报文仅在开发者模式开启时落盘，并定期自动清理。'],
-        redline: '严禁首屏拉取全会话大体积事件；折叠消息在轮询期不得查事件。',
-        why: '把观测数据做轻做按需，兼顾排查深度与长会话秒开体验。',
-        pitch: '最高级的观测设计往往是不多建一张冗余表——点开哪条才投影哪条。'
-      },
-      gov_sec: {
-        layer: '纵向公共治理体系', layerColor: 'var(--muted-foreground)',
-        title: '端侧安全与权限规则', javaAnalogy: 'Spring Security / Sentinel 防护规则中心',
-        responsibilities: ['统一维护“只读 / 工作区可写 / 完全访问”三档权限与受信目录口径。', '兜底硬禁写系统核心与凭证敏感目录，静态拦截高危破坏性命令。', '与 HITL 三层分工配合：越界动作触发挂起与策略分流。'],
-        redline: '须向听众诚实界定：该体系为防误操作软护栏，而非 OS 容器级硬隔离。',
-        why: '规则集中定义、唯一闸门执行，避免不同工具各自判断导致权限漏口。',
-        pitch: '规则集中、执行贴身、管控收口，把本地自动化的风险关进笼子。'
+      d_llm: {
+        layer: '外部资源边界', layerColor: 'var(--chart-4)',
+        title: '外部大模型 API', javaAnalogy: '第三方推理云服务',
+        responsibilities: [
+          '提供流式对话、深度思考、多模态识图以及一次性的摘要/记忆补全。',
+          '受统一超时和 Worker 外层连续失败退避重试机制保护。',
+          '知识库向量嵌入请求由主进程知识库逻辑直接调用，无需绕经 Worker。'
+        ],
+        redline: '推理流量统一经 Worker 模型统一客户端出口；密钥敏感信息不落明文日志。',
+        why: '兼容标准协议接入，随时切换本地模型或云端供应商不用改业务代码。',
+        pitch: '大模型是可插拔的算力水电，不与核心业务绑死。'
       }
     };
 
     const FLOW_PRESETS = {
       all: {
-        title: '全景分层：',
-        desc: '默认仅保留极简层间主干大箭头，一眼看清五层骨架与右侧三大治理竖栏。点击上方视角可展开精准细流线。',
+        title: '全景架构：',
+        desc: '左侧 3 个进程竖排，右侧紧贴主进程放置 SQLite，底部紧贴 Worker 放置外部资源；全部 14 个模块均已连通，无悬空节点。',
         dot: 'var(--primary)',
         nodes: null,
-        overlay: null,
-        defaultNode: 'w_engine'
+        edges: null,
+        defaultNode: 'm_core'
       },
-      main_flow: {
-        title: '主链路 · 备料与推理：',
-        desc: '串联“前端发起 → 网关 → 会话管理 → 备料与 RAG 预检索 → 指令通道 → 多会话实例池 → 核心引擎 → 模型网关与工具 → 外部资源”精准路径。',
-        dot: 'var(--chart-2)',
-        nodes: ['l1_chat', 'l2_gateway', 'm_session', 'm_prep', 'm_rag', 'bus_cmd', 'w_pool', 'w_engine', 'w_model', 'w_tool', 'd_fs', 'd_llm', 'd_mcp'],
-        overlay: 'main_flow',
-        defaultNode: 'm_prep'
+      core_flow: {
+        title: '核心对话与旁路：',
+        desc: '对话经 Preload → 会话编排与备料（写 SQLite）→ 下发 Worker 实例池 → 调模型与工具 → 微批流回推界面，终态后触发旁路摘要记忆。',
+        dot: 'var(--warning)',
+        nodes: ['r_chat', 'r_preload', 'm_core', 'm_side', 'd_db', 'w_pool', 'w_sidecar', 'w_model', 'w_tool', 'd_fs', 'd_mcp', 'd_llm'],
+        edges: ['e_ui_chat', 'e_ipc_req', 'e_ipc_stream', 'e_m_core_side', 'e_m_core_db', 'e_m_side_db', 'e_cmd_worker', 'e_stream_worker', 'e_side_worker', 'e_w_pool_tool', 'e_w_pool_model', 'e_w_side_model', 'e_w_ext_fs', 'e_w_ext_mcp', 'e_w_ext_llm'],
+        defaultNode: 'w_pool'
       },
       isolation: {
         title: '红线隔离 · 唯一写库：',
-        desc: '主控进程经最左外走廊独享数据库读写权限；Worker 与数据库之间横亘红叉隔离线——崩溃后只需主控结算并重建，绝不脏库。',
+        desc: '只有主进程右侧两条短线可读写 SQLite；Agent Worker 与 SQLite 之间被红叉虚线彻底隔断，崩溃后只需主进程结算并重建。',
         dot: 'var(--error)',
-        nodes: ['m_session', 'm_prep', 'w_pool', 'w_engine', 'd_db'],
-        overlay: 'isolation',
+        nodes: ['m_core', 'm_side', 'd_db', 'w_pool', 'w_sidecar'],
+        edges: ['e_m_core_db', 'e_m_side_db', 'e_red_db'],
         defaultNode: 'd_db'
       },
       reverse_bridge: {
         title: '反向回调 · HITL 与浏览器：',
-        desc: '紫色虚线展示三层 HITL 分工与浏览器借壳：Worker 贴身拦与挂 → 反向回调总线 → 主控 HITL 管控中心管与分 → 网关 → 前端内联卡片/内嵌浏览器。',
+        desc: '紫色虚线展示反向请求：Worker 工具护栏暂停并发起请求 → 主进程 HITL 管控按人工/策略分流 → 经 Preload 推给审批卡片或内嵌浏览器。',
         dot: 'var(--chart-5)',
-        nodes: ['w_tool', 'bus_rev', 'm_hitl', 'l2_gateway', 'l1_hitl', 'l1_tools'],
-        overlay: 'reverse_bridge',
+        nodes: ['w_pool', 'w_tool', 'm_hitl', 'r_preload', 'r_hitl_tools'],
+        edges: ['e_w_pool_tool', 'e_rev_worker', 'e_rev_up', 'e_ui_hitl'],
         defaultNode: 'm_hitl'
-      },
-      tracks_gov: {
-        title: '三轨回流与治理体系：',
-        desc: '轨 1 流式微批直推前端，轨 2 检查点与草稿事务写库，轨 3 按需查单条事件投影；右侧三大治理栏横贯控制面与执行面。',
-        dot: 'var(--chart-3)',
-        nodes: ['w_engine', 'bus_stream', 'm_prep', 'l2_gateway', 'l1_chat', 'l1_hitl', 'd_db', 'gov_cfg', 'gov_obs', 'gov_sec'],
-        overlay: 'tracks_gov',
-        defaultNode: 'gov_obs'
       }
     };
 
     const TRADEOFFS_HTML = `
       <div class="space-y-3">
         <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
-          <div class="text-xs font-semibold text-[var(--foreground)]">Java 微服务 ↔ Desk 速查对照（仅供理解）</div>
+          <div class="text-xs font-semibold text-[var(--foreground)]">这套架构看板如何配合看？</div>
           <div class="text-xs text-[var(--muted-foreground)] space-y-1 leading-relaxed">
-            <div><strong class="text-[var(--foreground)]">Nginx / API 网关</strong> → 预加载安全契约网关</div>
-            <div><strong class="text-[var(--foreground)]">业务微服务 1/2/3</strong> → 主控进程服务群（唯一写库）</div>
-            <div><strong class="text-[var(--foreground)]">独立 AI 计算节点</strong> → 独立 Agent Worker（无状态）</div>
-            <div><strong class="text-[var(--foreground)]">内存 MQ / 事件总线</strong> → 第 4 层进程间管道</div>
-            <div><strong class="text-[var(--foreground)]">Nacos / 监控中心</strong> → 配置与指纹 / 观测与指标栏</div>
-            <div><strong class="text-[var(--foreground)]">MySQL</strong> → 本地关系数据库（仅主控读写）</div>
+            <div><strong class="text-[var(--foreground)]">图 1（本图）：</strong>看全局 3 进程边界、模块归属与唯一写库红线（静态拓扑）。</div>
+            <div><strong class="text-[var(--foreground)]">图 3（时序图）：</strong>看一次完整对话与 ReAct 工具循环的通用 15 步流程。</div>
+            <div><strong class="text-[var(--foreground)]">会话 101（实战）：</strong>跟着真实提问看 IPC / postMessage / SQLite 通信原语落地。</div>
           </div>
         </div>
         <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
-          <div class="text-xs font-semibold text-[var(--foreground)]">为何把 Java 类比放在详情卡而非主图？</div>
-          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            既帮熟悉 Java 架构的同学一秒建立映射，又避免听众误以为本地桌面端真的部署了 Nginx、Nacos 或 RocketMQ 等外部中间件。
-          </p>
+          <div class="text-xs font-semibold text-[var(--foreground)]">Java 微服务 ↔ Desk 速查对照（仅供理解）</div>
+          <div class="text-xs text-[var(--muted-foreground)] space-y-1 leading-relaxed">
+            <div><strong class="text-[var(--foreground)]">Nginx / API 网关</strong> → Preload 白名单网关</div>
+            <div><strong class="text-[var(--foreground)]">业务微服务 + 配置/监控</strong> → 主进程（唯一写库）</div>
+            <div><strong class="text-[var(--foreground)]">独立 AI 计算节点</strong> → Agent Worker（无状态）</div>
+            <div><strong class="text-[var(--foreground)]">内存 MQ / 事件总线</strong> → 跨进程消息管道（图中带标签连线）</div>
+            <div><strong class="text-[var(--foreground)]">MySQL</strong> → SQLite 本地库（仅主进程可读写）</div>
+          </div>
         </div>
         <div class="pt-2 border-t border-[var(--card-border)] space-y-2">
           <div class="text-xs font-semibold text-[var(--warning)]">三处必讲精准口径</div>
           <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc pl-4 leading-relaxed">
-            <li><strong class="text-[var(--foreground)]">上下文两段拼装：</strong>主控备料与裁剪历史，Worker 追加工具说明并多轮演进。</li>
-            <li><strong class="text-[var(--foreground)]">HITL 跨三层分工：</strong>Worker 拦与挂、主控管与分、前端显与答。</li>
+            <li><strong class="text-[var(--foreground)]">上下文两段拼装：</strong>主进程备料和裁剪历史，Worker 追加工具说明并维护多轮消息。</li>
+            <li><strong class="text-[var(--foreground)]">HITL 三进程分工：</strong>Worker 执行前拦截并暂停、主进程决定问人还是按策略自动处理、界面展示审批卡片并回传决定。</li>
             <li><strong class="text-[var(--foreground)]">1:N:1 异步并发：</strong>1 个 Worker 进程托管 N 个隔离实例，跨会话并行、单会话串行。</li>
           </ul>
-        </div>
-        <div class="pt-2 border-t border-[var(--card-border)] space-y-1">
-          <div class="text-xs font-semibold text-[var(--muted-foreground)]">对照旧版说明</div>
-          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            旧版三进程拓扑图已保留为 <code>desk_arch_diagram_1.html</code>，本版 v2 改用经典五层主干 + 默认极简主干线，更适合对外分享一屏定调。
-          </p>
         </div>
       </div>
     `;
 
-    let state = { flow: 'all', selectedNode: 'w_engine', tab: 'detail', scale: 1, tx: 0, ty: 0 };
+    let state = { flow: 'all', selectedNode: 'm_core', tab: 'detail', scale: 1, tx: 0, ty: 0 };
 
     const archSvg = document.getElementById('arch-svg');
     const panZoomLayer = document.getElementById('pan-zoom-layer');
-    const baseEdgesLayer = document.getElementById('base-edges-layer');
     const viewport = document.getElementById('canvas-viewport');
     const inspectorBody = document.getElementById('inspector-body');
     const mobileSheet = document.getElementById('mobile-sheet');
@@ -956,7 +859,7 @@
 
     function copyText(text) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => showToast('Mermaid 源码已复制')).catch(() => fallbackCopy(text));
+        navigator.clipboard.writeText(text).then(() => showToast('已复制到剪贴板')).catch(() => fallbackCopy(text));
       } else {
         fallbackCopy(text);
       }
@@ -969,49 +872,44 @@
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand('copy'); showToast('Mermaid 源码已复制'); }
-      catch (e) { showToast('复制失败，请手动选中复制'); }
+      try { document.execCommand('copy'); showToast('已复制到剪贴板'); } catch (e) { showToast('复制失败，请手动选取'); }
       document.body.removeChild(ta);
     }
 
     function escapeHtml(str) {
-      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
     function renderNodeDetailHtml(nodeId) {
-      const d = NODE_DATA[nodeId] || NODE_DATA.w_engine;
+      const d = NODE_DATA[nodeId] || NODE_DATA.m_core;
       const listHtml = d.responsibilities.map(item => `<li class="leading-relaxed">${escapeHtml(item)}</li>`).join('');
       return `
         <div class="space-y-3">
-          <div class="space-y-1.5">
-            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--content)] border border-[var(--card-border)] text-[var(--muted-foreground)]">
+          <div>
+            <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs bg-[var(--content)] border border-[var(--card-border)] text-[var(--muted-foreground)]">
               <span class="w-2 h-2 rounded-full" style="background:${d.layerColor}"></span>
               ${escapeHtml(d.layer)}
-            </span>
-            <h2 class="text-base font-semibold text-[var(--foreground)]">${escapeHtml(d.title)}</h2>
-            <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs border" style="background: color-mix(in srgb, var(--primary) 8%, var(--card)); border-color: color-mix(in srgb, var(--primary) 30%, var(--border));">
-              <span class="font-semibold text-[var(--link)]">Java 类比：</span>
+            </div>
+            <h2 class="text-base font-semibold text-[var(--foreground)] mt-2">${escapeHtml(d.title)}</h2>
+            <div class="mt-2 px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--card-border)] text-xs flex items-center gap-1.5">
+              <span class="text-[var(--primary)] font-semibold shrink-0">Java 类比：</span>
               <span class="text-[var(--foreground)]">${escapeHtml(d.javaAnalogy)}</span>
             </div>
           </div>
-
-          <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
+          <div class="space-y-1.5">
             <div class="text-xs font-semibold text-[var(--foreground)]">核心职责</div>
-            <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc pl-4">${listHtml}</ul>
+            <ul class="text-xs text-[var(--muted-foreground)] list-disc pl-4 space-y-1">${listHtml}</ul>
           </div>
-
-          <div class="p-3 rounded-lg border space-y-1" style="background: color-mix(in srgb, var(--error) 8%, var(--card)); border-color: color-mix(in srgb, var(--error) 35%, var(--border));">
+          <div class="p-3 rounded-lg border border-[color-mix(in_srgb,var(--error)_45%,var(--border))] bg-[color-mix(in_srgb,var(--error)_7%,var(--card))] space-y-1">
             <div class="text-xs font-semibold text-[var(--error)]">架构红线</div>
             <p class="text-xs text-[var(--foreground)] leading-relaxed">${escapeHtml(d.redline)}</p>
           </div>
-
           <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1">
             <div class="text-xs font-semibold text-[var(--foreground)]">设计取舍（Why）</div>
             <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(d.why)}</p>
           </div>
-
-          <div class="p-3 rounded-lg border space-y-1" style="background: color-mix(in srgb, var(--primary) 8%, var(--card)); border-color: color-mix(in srgb, var(--primary) 32%, var(--border));">
-            <div class="text-xs font-semibold text-[var(--link)]">分享讲稿金句</div>
+          <div class="p-3 rounded-lg bg-[color-mix(in_srgb,var(--warning)_10%,var(--card))] border border-[color-mix(in_srgb,var(--warning)_35%,var(--border))] space-y-1">
+            <div class="text-xs font-semibold text-[var(--warning)]">分享讲稿金句</div>
             <p class="text-xs text-[var(--foreground)] leading-relaxed">“${escapeHtml(d.pitch)}”</p>
           </div>
         </div>
@@ -1020,14 +918,14 @@
 
     function renderMermaidHtml() {
       return `
-        <div class="space-y-3">
+        <div class="space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <p class="text-xs text-[var(--muted-foreground)]">1:1 对应本图标准 flowchart TB，无 HTML 标签</p>
-            <button type="button" data-copy-mermaid="1" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition">
+            <button type="button" data-copy-mermaid="1" class="shrink-0 px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition">
               复制源码
             </button>
           </div>
-          <pre class="p-3 rounded-lg bg-[var(--content)] border border-[var(--border)] text-xs font-mono leading-relaxed text-[var(--code-foreground)] overflow-x-auto whitespace-pre">${escapeHtml(MERMAID_SOURCE)}</pre>
+          <pre class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] text-xs font-mono text-[var(--code-foreground)] overflow-x-auto leading-relaxed whitespace-pre">${escapeHtml(MERMAID_SOURCE)}</pre>
         </div>
       `;
     }
@@ -1048,7 +946,7 @@
       document.querySelectorAll('.inspector-tab').forEach(btn => {
         const active = btn.dataset.tab === state.tab;
         btn.classList.toggle('border-[var(--primary)]', active);
-        btn.classList.toggle('text-[var(--foreground)]', active);
+        btn.classList.toggle('text-[var(--primary)]', active);
         btn.classList.toggle('bg-[var(--card)]', active);
         btn.classList.toggle('border-transparent', !active);
         btn.classList.toggle('text-[var(--muted-foreground)]', !active);
@@ -1058,8 +956,8 @@
 
       document.querySelectorAll('.m-tab').forEach(btn => {
         const active = btn.dataset.mtab === state.tab;
-        btn.classList.toggle('bg-[var(--accent)]', active);
-        btn.classList.toggle('text-[var(--foreground)]', active);
+        btn.classList.toggle('bg-[var(--primary)]', active);
+        btn.classList.toggle('text-[var(--primary-foreground)]', active);
         btn.classList.toggle('text-[var(--muted-foreground)]', !active);
       });
       mobileSheetBody.innerHTML = getPanelContent(state.tab);
@@ -1082,17 +980,19 @@
         btn.classList.toggle('border-[var(--border)]', !active);
       });
 
-      // 默认全景显示清爽主干线；切换具体视角时淡出主干线并浮现精准细流线
-      baseEdgesLayer.style.opacity = preset.overlay ? '0.09' : '1';
-      document.querySelectorAll('.overlay-group').forEach(g => {
-        g.classList.toggle('is-active', g.dataset.overlay === preset.overlay);
-      });
-
       const activeNodes = preset.nodes ? new Set(preset.nodes) : null;
       document.querySelectorAll('.arch-node').forEach(el => {
         const id = el.dataset.node;
         el.classList.toggle('is-dimmed', activeNodes ? !activeNodes.has(id) : false);
         el.classList.toggle('is-selected', id === state.selectedNode);
+      });
+
+      const activeEdges = preset.edges ? new Set(preset.edges) : null;
+      document.querySelectorAll('.arch-edge').forEach(el => {
+        const id = el.dataset.edge;
+        const hit = activeEdges ? activeEdges.has(id) : false;
+        el.classList.toggle('is-dimmed', activeEdges ? !hit : false);
+        el.classList.toggle('is-active', activeEdges ? hit : false);
       });
     }
 
@@ -1108,7 +1008,7 @@
       const prev = state.scale;
       const next = clampScale(prev + delta);
       const ratio = next / prev;
-      const cx = 640, cy = 430;
+      const cx = 620, cy = 405;
       state.tx = cx - (cx - state.tx) * ratio;
       state.ty = cy - (cy - state.ty) * ratio;
       state.scale = next;
@@ -1183,7 +1083,7 @@
       if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
       if (!dragMoved) return;
       const rect = archSvg.getBoundingClientRect();
-      const factor = rect.width > 0 ? 1280 / rect.width : 1;
+      const factor = rect.width > 0 ? 1240 / rect.width : 1;
       state.tx = originTx + dx * factor;
       state.ty = originTy + dy * factor;
       applyTransform();

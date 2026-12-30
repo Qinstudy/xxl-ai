@@ -1,6 +1,7 @@
 # 01 · XXL-AI Agent 架构与 RAG 底层机制学习答疑复盘
 
-> **学习周期**：`2026-12-24 ~ 2026-12-27`
+> **学习周期**：`2026-12-24 ~ 2026-12-30`
+> **最近更新**：`2026-12-30 17:11`（当前版本 `v1.3`）
 > **涵盖范围**：`xxl-ai-api`（云版） · `xxl-ai-desk`（桌面版） · `refs/aiagentdemo`（参考实验 Demo）
 > **关联文档**：[XXL-AI-Desk全景复盘_已确认_已探讨_已纠偏汇总.md](../desk/XXL-AI-Desk全景复盘_已确认_已探讨_已纠偏汇总.md) · [XXL-AI全景复盘_已确认_已探讨_已纠偏汇总.md](../ref/XXL-AI全景复盘_已确认_已探讨_已纠偏汇总.md)
 > **组织维度**：按 **「Q&A 追踪索引 · 已纠偏 · 已确认 · 已探讨」** 梳理，便于后续在 `docs/qa/` 下持续沉淀 `02-...` / `03-...`。
@@ -25,10 +26,16 @@
 | **Q8** | SQLite 支持 `ALTER TABLE ADD COLUMN`，为何桌面端加字段还要迁移？微信/WorkBuddy 怎么升级？ | `ADD COLUMN` 解决不了意图丢失、语义回填、跨版本幂等、约束限制与原子防裂脑；成熟端用 `user_version` 增量迁移或 WCDB 渐进迁移。 | 一#8 · 2.6 · 3.4 |
 | **Q9** | Desk 端 RAG 为何不用 SQLite 向量库而用 `BLOB(Float32)`？编解码怎么理解？是不是无向量索引？ | 零原生扩展打包坑、万块内性能足够、多维度混存、同库 ACID；`Float32Array` 相当于 Java `float[]`；无向量索引，`sqlite-vec` 默认同样无 HNSW。 | 一#9 · 2.5 · 3.3 |
 | **Q10** | `refs/aiagentdemo` 里的 RAG 没有数据库是怎么实现的？与 `xxl-ai-desk` 有哪些本质区别？ | 已复核真实源码：纯内存 `ArrayList<DocumentWithVector>` 存 `double[]`（重启重算），但实现了三路召回 RRF + LLM Rerank + Agentic Tool；与 Desk 互补。 | 一#10 · 2.5.6 |
+| **Q11** | Desk 端状态机归属谁？事件为何分为增量、控制（`turn-start / status / done / error / aborted`）等 6 类？ | 状态机归属会话 `desk_session.status`（非 Agent 模板/内存对象）；事件为跨三进程直播流（增量吐字 + 控制管起止状态灯 + 工具/用量/快照/交互）。 | 一#11 · 2.7 |
+| **Q12** | 「允许一次/本会话允许/拒绝」与「2~20 业务选项」都属 `ask_user` 吗？选项是谁返回的？3 按钮是否写死？ | 仅 2~20 业务选项属 `ask_user`（模型作为入参动态传，返回用户所选文本）；3 个审批按钮由系统沙箱触发且代码写死在 `ApprovalPanel.vue`。 | 一#12 · 2.3 |
+| **Q13** | 为什么把状态机绑在 `desk_session`？有何取舍？有绑在任务上的设计吗？ | 贴合单会话单并发、侧栏零 JOIN 与 `sessionId` 统一路由；复杂多阶段/跨会话编排需上升为任务级（如本仓 `desk_bot_task` 与业界 Run/Task 范式）。 | 3.5 |
+| **Q14** | `runId` 和 `turnId` 是同一个概念吗？ | 不是：`turnId` 为对话轮次视角，`runId` 为引擎执行调度视角；`xxl-ai-desk` 因单会话 1:1 重合做了降维合并（仅留 `sessionId → turnId → stepNo`）。 | 一#13 · 2.7 |
+| **Q15** | 对话、翻译、Bot 如何使用“同一套 Worker”？同时使用会起 3 个进程吗？ | 不是挤在同一个进程，而是「3 个独立 `utilityProcess`（按域单例封顶 3 个，Bot/翻译懒启动）+ 复用 `@modules/harness/worker` 的 4 个 Pi 模型适配函数」。 | 一#14 · 2.8 |
+| **Q16** | 第 1 轮选「仅可查看」、第 2 轮切「工作区内修改」，会造成提示词缓存（KV Cache）失效吗？ | **会失效**：切换权限同时改变顶层 `tools` 数组与 System Prompt 第 6/10 段，触发该轮首次请求前缀失效；但属低频操作，紧接着后续步数与轮次即恢复命中，且换取了工具洁净与防越权。 | 3.6 |
 
 ---
 
-## 一、已纠偏清单（10 条，含人机双向纠偏）
+## 一、已纠偏清单（14 条，含人机双向纠偏）
 
 | 序号 | 之前的直觉 / 模糊点 | 纠偏后的准确理解 |
 |---|---|---|
@@ -42,10 +49,14 @@
 | **8** | “SQLite 支持 `ALTER TABLE ADD COLUMN`，为何桌面端加字段还要做迁移？” | `CREATE TABLE IF NOT EXISTS` 对已存在表会直接跳过；裸 `ADD COLUMN` 解决不了：① 终态 DDL 丢失变更意图（改名 vs 删旧建新、旧版无默认必填列）；② 存量数据业务语义回填（DML）；③ 桌面端跨版本幂等追踪（SQLite 不支持 `ADD COLUMN IF NOT EXISTS`）；④ SQLite `ALTER` 硬限制（不能加 `PRIMARY KEY`/`UNIQUE`、改列类型或约束、动态默认值）；⑤ 原子化与崩溃防“裂脑半残库”。 |
 | **9** | “桌面端 RAG 存 `BLOB(Float32)` + 内存算余弦是‘偷懒’吗？用 `sqlite-vec` 就会有向量索引吗？” | **不是偷懒，而是精准算账后的克制取舍**：`desk_knowledge_chunk` 确实无向量索引（只有 `base_id` / `doc_id` 普通 B-Tree 索引），属于内存中 Flat 精确检索。同时行业常见误区是以为 `sqlite-vec` 默认就有 HNSW 索引——**其实 `sqlite-vec` 默认 `vec0` 底层也是暴力全扫**（只是下沉到 C + SIMD 执行），真正带 ANN 图/聚类索引（HNSW / IVF）的是 Milvus / Redis HNSW / pgvector / LanceDB / `sqlite-vss`。 |
 | **10** | **【AI 自我纠偏 / 源码复核】** 上一轮答疑误判“当前工作区没有 AI Agent demo 子项目，仅按 `SimpleVectorStore` 类推” | **仓库根目录实际存在 `refs/aiagentdemo/`**。核对真实源码后确认：`refs/aiagentdemo` 并非 Spring AI 内置 `SimpleVectorStore`，而是手写的纯内存 `VectorStore`（`ArrayList<DocumentWithVector>` 存 **`double[]`** 向量，启动时逐条嵌入、无持久化），但在召回漏斗上实现了三路召回 RRF + LLM Rerank + Function Tool 触发（Agentic RAG），与 `xxl-ai-desk` 形成鲜明互补。 |
+| **11** | “状态机是 Agent 实例（内存对象或配置模板）的吗？” | **归属会话（`desk_session.status`）**：`desk_agent` 是无状态静态模板，Worker 里的 Pi `Agent` 对象会随指纹重建或退出销毁；真正的持久化状态机唯一出口在主进程 `status.ts`，应用冷启动会把遗留的 `running / waiting-confirm` 统一结算为 `failed` 以防侧边栏僵尸转圈。 |
+| **12** | “允许一次/本会话允许/拒绝、以及 2~20 业务选项都属 `ask_user` 吗？选项是工具返回的吗？” | **严格拆成两类**：仅 `type: 'question'`（2~20 业务选项）属 `ask_user`，且选项是**大模型调用时传入的动态入参**，工具最终返回的是**用户选择后的文本**；而「允许一次 / 本会话全部允许 / 拒绝」属 `type: 'approval'`，由**系统路径沙箱强制触发**、100% 写死在 `ApprovalPanel.vue`，关掉人机交互开关依然生效。 |
+| **13** | “`runId` 和 `turnId` 是同一个概念吗？” | **不是同一个概念**：`turnId` 是业务对话轮次视角（一问一答），`runId` 是运行时调度视角（一次执行过程）。在重新生成、跨重启续跑、并发子 Agent、无用户提问的后台触发场景下必须拆离；`xxl-ai-desk` 因单会话单并发 1:1 重合，按 KISS 降维合并，直接复用 `user` 消息 ID 作为 `turnId`。 |
+| **14** | “对话、翻译、Bot 共用同一个运行的 Worker 进程吗？” | **不是挤在同一个进程里**，而是 **「进程物理隔离 + 模型适配代码复用」**：三者分别运行在独立的 `utilityProcess`（按域模块级单例，三者都用过时系统并存**最多 3 个**进程，Bot/翻译懒启动），仅通过 `@modules/harness/worker` 公共出口复用 4 个 Pi 模型适配函数。 |
 
 ---
 
-## 二、已确认的核心原理与源码铁律（6 大专题）
+## 二、已确认的核心原理与源码铁律（8 大专题）
 
 ### 2.1 云端 MCP（`stdio` vs `Streamable HTTP`）与 MySQL 三跳链路
 
@@ -162,6 +173,16 @@
 | **进程** | ❌ 常驻不回收 | `utilityProcess` 还要服务其他会话与 MCP 连接 |
 | **内存** | ❌ 刻意保留现场 | 闭包与 `pending` Map 强引用待唤醒；由 [hitl.ts](../../xxl-ai-desk/src/modules/harness/worker/runtime/hitl.ts#L41-L103) 的 `AbortSignal` / `cancelSessionInteractions` / `cancelAllInteractions` 在停止/删除/退出时清理防泄漏 |
 
+- **共用 HITL 管道的两类独立交互对比**（契约见 [interaction.ts](../../xxl-ai-desk/src/modules/harness/shared/interaction.ts#L22-L44)）：
+
+| 对比维度 | 业务选项提问（`type: 'question'`） | 权限审批（`type: 'approval'`） |
+|---|---|---|
+| **是否属于 `ask_user` 工具** | **✅ 是**（模型主动发起） | **❌ 不是**（大模型无权主动发起，由沙箱强制触发） |
+| **选项 / 按钮来源** | **动态入参**：模型根据业务传入 1~10 题、每题 2~20 选项（可多选 + 「其他」自由填） | **代码写死**：[ApprovalPanel.vue](../../xxl-ai-desk/src/modules/chat/renderer/components/interaction/ApprovalPanel.vue#L59-L73) 固定 3 个按钮（允许本次 / 本会话全部允许 / 拒绝） |
+| **返回结果** | 格式化文本回传模型（见 [zh.json](../../xxl-ai-desk/src/modules/common/shared/i18n/locales/zh.json#L373-L377)）：`"用户选择：..."` / `"用户已拒绝。"` / 取消 / 无人值守自决 | `{ status: 'allowed', remember }` 或 `{ status: 'declined' }`（`remember: true` 加入 `sessionTrusted` 集合） |
+| **关掉「人机交互」开关后** | `ask_user` 不装配，不再弹业务选择题 | **依然生效**（沙箱安全不受工具开关影响） |
+| **无人值守模式（`autonomous`）** | 返回 `{ status: 'autonomous' }`，交回模型自决 | 返回 `{ status: 'declined' }`，自动拒绝越界写入 |
+
 ---
 
 ### 2.4 Harness 六大“马具”体系、错误驱动自愈与实时 Checkpoint
@@ -264,7 +285,76 @@ Float32Array [0.5, -0.25, 1.0]
 
 ---
 
-## 三、已探讨的工程权衡与演进路线（4 大对照）
+### 2.7 会话状态机、6 类跨进程事件流与四级执行模型
+
+#### 1. 会话状态机（唯一归属 `desk_session.status`）
+定义在 [session.ts](../../xxl-ai-desk/src/modules/harness/shared/session.ts#L40-L50)，唯一写入出口在主进程 [status.ts](../../xxl-ai-desk/src/modules/harness/main/session/status.ts#L22-L36)（`setSessionStatus` 同步完成：落 SQLite + 推 `{ type: 'status' }` 给渲染层 + 通知主进程订阅者）：
+
+```text
+新建会话（未发过消息）
+  idle ──(发消息 runTurn)──▶ running ──(正常完成落库)────────▶ completed
+                               ▲  │
+                               │  ├──(报错 / 重试5次失败)───▶ failed
+                               │  ├──(用户主动点停止)───────▶ aborted
+                               │  └──(审批或 ask_user 入队)─▶ waiting-confirm
+                               └─────────(全部交互结算完)───────────┘
+```
+
+- **崩溃兜底**：应用冷启动时把库里遗留的 `running / waiting-confirm` 结算为 `failed`，防止闪退/断电后侧边栏永久卡在转圈态。
+
+#### 2. 6 类跨进程事件流（契约见 [event.ts](../../xxl-ai-desk/src/modules/harness/shared/event.ts#L1-L38)）
+> **核心理解**：状态机是**静态结果**（当前阶段，落库可查）；事件是**动态信令与内容流**（三进程间传递增量、驱动状态灯、刷盘存档）。
+
+| 分类 | 具体事件 | 流向 | 一句话职责 |
+|---|---|---|---|
+| **增量** | `delta` / `thinking` | Worker → Main → UI | **内容流**：打字机逐段吐思考与正文（[stream.ts](../../xxl-ai-desk/src/modules/chat/renderer/store/stream.ts#L158-L169) 80ms 节流刷新） |
+| **控制** | `turn-start` / `status` / `done` / `error` / `aborted` | Worker/Main → UI/Observer | **信令流**：`turn-start` 让后台触发的轮次通知前端补建气泡；`status` 同步状态灯；`done`/`error` 关流式态；`aborted` 供定时任务区分“正常结束”与“被手动强停”（[turn.ts](../../xxl-ai-desk/src/modules/harness/main/loop/turn.ts#L611-L616)） |
+| **工具** | `tool_start` / `tool_end` | Worker → Main → UI | **动作流**：插入工具卡片、将此前正文标为过程文本、回填结果与耗时 |
+| **用量** | `usage` | Worker → Main → UI | **计量流**：更新上下文用量与三分项 Token，触发会话摘要判定 |
+| **快照** | `checkpoint` | **仅 Worker → Main（不下发 UI）** | **存档流**：每条 `message_end` 回传快照覆盖写 SQLite 防崩溃丢数据 |
+| **交互** | `interaction-request` / `interaction-cancel` | Worker ⇄ Main ⇄ UI | **中断流**：驱动审批 / `ask_user` 卡片弹出与撤回，联动状态机进出 `waiting-confirm` |
+
+#### 3. 标准四级执行模型与 `xxl-ai-desk` 降维映射
+```text
+Session（会话：上下文与权限的边界容器）
+  └── Turn（轮次：用户一问 + 助手一答，对话/UI 粒度）
+        └── Run（运行：引擎的一次调度执行，重试/取消/并发/追踪粒度）
+              └── Step（步骤：一轮内发给大模型的第 N 次请求 + 该次触发的工具调用）
+```
+- `xxl-ai-desk` 对话层因「单会话单并发、发一问跑一次」，`Turn` 与 `Run` 1:1 重合，按 KISS 原则砍掉了 `Run` 层，只留 **`sessionId → turnId（= 本轮 user message.id）→ stepNo`** 三级（见 [protocol.ts](../../xxl-ai-desk/src/modules/harness/shared/protocol.ts#L45-L47)）。
+
+---
+
+### 2.8 三类独立 `utilityProcess` Worker 拓扑（进程隔离 × 代码复用）
+
+对话、Bot、翻译**不是**共用同一个运行的 Worker 进程，而是 **3 个独立 OS 子进程（按域模块级单例，三者都使用过时系统并存最多 3 个，不随会话数增长）+ 共用底层 Pi 模型适配代码**：
+
+```text
+                           [ Main 主进程（IPC + SQLite 唯一出口） ]
+                             /                |                 \
+              utilityProcess/   utilityProcess|    utilityProcess\
+                           ▼                  ▼                   ▼
+             ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐
+             │  Harness Worker  │  │    Bot Worker    │  │ Translate Worker │
+             │ xxl-ai-desk-agent│  │xxl-ai-desk-bot   │  │xxl-ai-desk-trans │
+             │                  │  │  [按需懒启动]     │  │   [按需懒启动]    │
+             ├──────────────────┤  ├──────────────────┤  ├──────────────────┤
+ 【各自独立】 │ • 完整 Agent Loop│  │ • 规划/验收/对话  │  │ • 极简单轮流式    │
+             │ • 工具/沙箱/HITL │  │ • 委派项目干活时  │  │ • 2次800ms轻重试 │
+             │ • MCP / SKILL    │  │   再调 Harness   │  │ • 无工具/不建会话│
+             ├──────────────────┴──┴──────────────────┴──┴──────────────────┤
+ 【真正共用】 │ 1. 同一架构约束：纯 Node utilityProcess（无 Chromium），禁碰 DB   │
+             │ 2. 唯一公共出口 @modules/harness/worker（仅 4 个模型适配函数）： │
+             │    buildModels / resolveModel / completeText / textOf          │
+             └────────────────────────────────────────────────────────────────┘
+```
+
+- **源码实证**：[harness/worker/index.ts](../../xxl-ai-desk/src/modules/harness/worker/index.ts#L1-L8) 仅导出 4 个模型适配函数，由 [bot/worker/generate.ts](../../xxl-ai-desk/src/modules/appCenter/apps/bot/worker/generate.ts#L6) 与 [translate/worker/loop.ts](../../xxl-ai-desk/src/modules/appCenter/apps/translate/worker/loop.ts#L6) 直接复用；三处单例托管分别在 [host.ts](../../xxl-ai-desk/src/modules/harness/main/runtime/host.ts#L86-L87)、[bot/main/runtime.ts](../../xxl-ai-desk/src/modules/appCenter/apps/bot/main/runtime.ts#L38-L45) 与 [translate/main/runtime.ts](../../xxl-ai-desk/src/modules/appCenter/apps/translate/main/runtime.ts#L37-L44)，退出时各自发 `shutdown` 优雅回收（`stdio` MCP / 终端等外部子进程不计入这 3 个业务 Worker）。
+- **设计收益**：① DRY——BaseURL 归一化、本地免 Key、推理/多模态开关与 2 分钟默认超时改一处三端生效；② 故障隔离 + 懒启动省内存；③ KISS——拒绝往 Harness `runTurn` 里硬塞 `if (isTranslate)` 特判分支。
+
+---
+
+## 三、已探讨的工程权衡与演进路线（6 大对照）
 
 ### 3.1 MCP 全串行 vs 只读并行
 - **现状**：启动连接多 MCP 服务拉取工具定义是 `Promise.all` **并行**的；但运行时调用全部标记 `executionMode: 'sequential'`（同批 `tool_calls` 只要有一个串行，整批退化为串行）。
@@ -298,3 +388,35 @@ Float32Array [0.5, -0.25, 1.0]
 | **版本升级策略** | 不兼容即备份重建 + 抢救供应商配置 | **`PRAGMA user_version` 事务化增量 Migration** | ORM 自动补列 + `ATTACH + TEMP VIEW` 后台渐进迁移 + 跨代迁移器 |
 
 - **给 `xxl-ai-desk` 正式发版的轻量演进 3 步法**：① 用原生 `PRAGMA user_version` 管版本号；② 维护有序迁移脚本列表 `v1 → v2 → ...`，升级前备份 `.db`、单事务内按序执行（纯加列跑 `ADD COLUMN`，复杂变更跑回填或影子表重建）；③ 保留现有 `describeMismatch` 仅作不可恢复损坏时的最终容灾兜底。
+
+### 3.5 状态机绑定「Session」vs「Task / Run」的架构取舍
+
+| 范式 | 状态机绑定对象 | 典型代表 | 核心收益与代价 |
+|---|---|---|---|
+| **Session 级状态机** | 会话（`desk_session.status`） | **`xxl-ai-desk` Chat**、Claude Code CLI、常规对话客户端 | **收益**：单会话单并发 1:1 映射、侧栏 0 `JOIN` 直出、`sessionId` 跨进程唯一锚点、冷启动一行 SQL 收口（每轮成败另存 `desk_message.status`）。<br>**代价**：同会话不能并发跑多任务、状态只反映最后一轮、难表达跨会话/可重规划目标。 |
+| **Task / Run 级状态机** | 独立任务（Task）或单次执行（Run） | **本仓 `desk_bot_task.status`**（[bot/main/schema.ts](../../xxl-ai-desk/src/modules/appCenter/apps/bot/main/schema.ts#L42-L57)）、OpenAI Assistants（`Thread`/`Run` 拆离）、Google A2A `Task`、LangGraph / Temporal | **收益**：支持同会话并发派生子任务、跨会话委派多项目、独立超时/重试/验收与重规划（`replanCount`）。<br>**代价**：多一张状态表，需维护 `Task ↔ Run ↔ Session` 跨表同步与调度复杂度。 |
+
+- **选型规律**：人与单 Agent 一轮一轮聊的对话工作台 → 绑 **Session**（简单高效）；多步骤、跨会话、并发子任务、验收重规划的目标编排引擎 → 必须抽象出独立的 **Task / Run** 一等公民。
+
+### 3.6 权限切换与 KV Prompt Cache 失效的工程权衡
+- **切换权限为何必然打破缓存前缀**（以 `read-only` → `workspace-write` 为例）：
+  1. **顶层 `tools` 数组变了（最致命）**：新增 `write / edit / bash / browser_operate` 及非只读 MCP 工具（多数推理引擎将 `tools` 编排在序列最开头，增删即从头 miss）；
+  2. **System Prompt 第 6 段变了**：[prompt.ts](../../xxl-ai-desk/src/modules/harness/main/content/prompt.ts#L90-L101) 的 `resourcePermissionSection` 权限说明文本变更；
+  3. **System Prompt 第 10 段变了**：[registry.ts](../../xxl-ai-desk/src/modules/harness/worker/tool/registry.ts#L79-L101) 生成的 `builtin.guide` 清单多出 4 行写工具；
+  - 本地进程侧也因 `runtimeFingerprint` 变更重建 Pi `Agent`（历史消息继续注入）。
+- **为什么值得承受这一次失效**：
+  - 切换权限属极低频操作，**仅切换后的第 1 次请求重建缓存**，紧接着该轮后续工具调用步及往后轮次立刻恢复 100% 缓存命中；
+  - 硬裁剪写工具可避免模型误调 `write` 被拦后白烧多步重试 Token 并污染上下文；
+  - 真正每轮必变的内容（RAG 知识库检索结果）已刻意拼在本轮 `user` 消息正前方（[index.ts](../../xxl-ai-desk/src/modules/harness/worker/loop/index.ts#L285-L290)），确保整段前缀缓存稳稳命中。
+- **业界对照**：部分 CLI Agent 为保切换瞬间 0 失效，会保持 `tools` 与 `System Prompt` 一字不改，改用 `<system-reminder>` 追加进最新 `user` 消息并由执行层硬拦截——代价是只读态也常驻写工具 Schema Token 且模型偶尔误调被拒。
+
+---
+
+## 四、文档变更履历
+
+| 版本 | 变更时间 | 变更内容摘要 |
+|---|---|---|
+| `v1.0` | `2026-12-25 21:45` | 初版成稿：整理云端 MCP（MySQL `stdio`/`Streamable HTTP`）、Desk 工具/SKILL/上下文落位、人机交互异步挂起、Harness 六大马具、SQLite 迁移对比及桌面端 RAG（`BLOB Float32` 编解码与无索引检索）。 |
+| `v1.1` | `2026-12-27 09:52` | 落盘至 `docs/qa/`；新增「零、学习过程与疑惑追踪索引（Q1–Q10）」；源码复核 `refs/aiagentdemo`，补充纠偏 #10 及 2.5.6 三端 RAG 实证对照。 |
+| `v1.2` | `2026-12-30 16:49` | 补充会话状态机、6 类跨进程事件流、`ask_user` vs 沙箱审批、`runId` vs `turnId`、三类独立 `utilityProcess` Worker 拓扑及 Session vs Task/Run 取舍（新增 Q11–Q15、纠偏 #11–#14、专题 2.7/2.8、权衡 3.5）。 |
+| `v1.3` | `2026-12-30 17:11` | 新增 Q16 与 3.6「权限切换与 KV Prompt Cache 失效的工程权衡」；补充文档头最近更新时间与文档变更履历表。 |
