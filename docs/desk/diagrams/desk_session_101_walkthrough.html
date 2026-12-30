@@ -1,0 +1,1548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XXL-AI-Desk 会话 101 实战双视图联动看板</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --content: #f1f5f9;
+      --card: #ffffff;
+      --sidebar: #f8fafc;
+      --border: #cbd5e1;
+      --card-border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --placeholder: #64748b;
+      --code-foreground: #1e293b;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #e2e8f0;
+      --secondary-foreground: #0f172a;
+      --accent: #e2e8f0;
+      --link: #2563eb;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+      --chart-1: #3b82f6;
+      --chart-2: #6366f1;
+      --chart-3: #0891b2;
+      --chart-4: #10b981;
+      --chart-5: #8b5cf6;
+      --chart-6: #ec4899;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --content: #111827;
+        --card: #1e293b;
+        --sidebar: #0f172a;
+        --border: #334155;
+        --card-border: #334155;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --placeholder: #64748b;
+        --code-foreground: #e2e8f0;
+        --primary: #60a5fa;
+        --primary-foreground: #0f172a;
+        --secondary: #334155;
+        --secondary-foreground: #f1f5f9;
+        --accent: #334155;
+        --link: #60a5fa;
+        --success: #4ade80;
+        --warning: #fbbf24;
+        --error: #f87171;
+        --chart-1: #60a5fa;
+        --chart-2: #818cf8;
+        --chart-3: #22d3ee;
+        --chart-4: #34d399;
+        --chart-5: #a78bfa;
+        --chart-6: #f472b6;
+      }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+    }
+    * { box-sizing: border-box; }
+    .arch-node, .seq-step { cursor: pointer; transition: opacity 0.2s ease, filter 0.2s ease; }
+    .arch-node:hover .node-rect { filter: brightness(1.06); stroke-width: 2.3; }
+    .arch-node.is-dimmed, .seq-step.is-dimmed { opacity: 0.2; }
+    .arch-node.is-selected .node-rect { stroke-width: 2.9; }
+    .arch-edge { transition: opacity 0.2s ease; }
+    .arch-edge.is-dimmed { opacity: 0.12; }
+    .arch-edge.is-animated .edge-path,
+    .seq-step.is-animated .edge-path {
+      animation: dash-flow 1.2s linear infinite;
+    }
+    .arch-edge.is-animated-solid .edge-path,
+    .seq-step.is-animated-solid .edge-path {
+      stroke-dasharray: 8 5;
+      animation: dash-flow 1.1s linear infinite;
+    }
+    @keyframes dash-flow {
+      from { stroke-dashoffset: 26; }
+      to { stroke-dashoffset: 0; }
+    }
+    .seq-step .step-row-bg {
+      fill: transparent;
+      stroke: transparent;
+      transition: fill 0.18s ease, stroke 0.18s ease;
+    }
+    .seq-step:hover .step-row-bg { fill: color-mix(in srgb, var(--foreground) 5%, transparent); }
+    .seq-step.is-selected .step-row-bg {
+      fill: color-mix(in srgb, var(--primary) 11%, transparent);
+      stroke: color-mix(in srgb, var(--primary) 42%, transparent);
+    }
+    .badge-circle { fill: var(--card); stroke: var(--border); }
+    .seq-step.is-selected .badge-circle { fill: var(--primary); stroke: var(--primary); }
+    .seq-step.is-selected .badge-text { fill: var(--primary-foreground); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .canvas-grab { cursor: grab; }
+    .canvas-grab:active { cursor: grabbing; }
+
+    .proc-p1 { fill: color-mix(in srgb, var(--chart-1) 8%, var(--card)); stroke: color-mix(in srgb, var(--chart-1) 52%, var(--border)); }
+    .proc-p2 { fill: color-mix(in srgb, var(--chart-2) 8%, var(--card)); stroke: color-mix(in srgb, var(--chart-2) 55%, var(--border)); }
+    .proc-p3 { fill: color-mix(in srgb, var(--warning) 8%, var(--card)); stroke: color-mix(in srgb, var(--warning) 78%, var(--border)); }
+    .proc-ext { fill: color-mix(in srgb, var(--chart-4) 8%, var(--card)); stroke: color-mix(in srgb, var(--chart-4) 48%, var(--border)); }
+
+    .node-p1 { fill: var(--card); stroke: color-mix(in srgb, var(--chart-1) 70%, var(--border)); }
+    .node-preload { fill: color-mix(in srgb, var(--muted-foreground) 8%, var(--card)); stroke: color-mix(in srgb, var(--muted-foreground) 72%, var(--border)); }
+    .node-p2 { fill: var(--card); stroke: color-mix(in srgb, var(--chart-2) 68%, var(--border)); }
+    .node-p3 { fill: var(--card); stroke: color-mix(in srgb, var(--warning) 80%, var(--border)); }
+    .node-p3-model { fill: var(--card); stroke: color-mix(in srgb, var(--chart-3) 76%, var(--border)); }
+    .node-ext { fill: var(--card); stroke: color-mix(in srgb, var(--chart-4) 70%, var(--border)); }
+
+    .lane-vue { fill: color-mix(in srgb, var(--chart-1) 12%, var(--card)); stroke: color-mix(in srgb, var(--chart-1) 62%, var(--border)); }
+    .lane-pre { fill: color-mix(in srgb, var(--muted-foreground) 12%, var(--card)); stroke: color-mix(in srgb, var(--muted-foreground) 62%, var(--border)); }
+    .lane-main { fill: color-mix(in srgb, var(--chart-2) 12%, var(--card)); stroke: color-mix(in srgb, var(--chart-2) 62%, var(--border)); }
+    .lane-db { fill: color-mix(in srgb, var(--chart-4) 12%, var(--card)); stroke: color-mix(in srgb, var(--chart-4) 62%, var(--border)); }
+    .lane-w { fill: color-mix(in srgb, var(--warning) 14%, var(--card)); stroke: color-mix(in srgb, var(--warning) 72%, var(--border)); }
+    .lane-ext { fill: color-mix(in srgb, var(--chart-3) 12%, var(--card)); stroke: color-mix(in srgb, var(--chart-3) 62%, var(--border)); }
+
+    .band-1 { fill: color-mix(in srgb, var(--chart-2) 7%, var(--card)); stroke: color-mix(in srgb, var(--chart-2) 32%, var(--border)); }
+    .band-2 { fill: color-mix(in srgb, var(--warning) 7%, var(--card)); stroke: color-mix(in srgb, var(--warning) 36%, var(--border)); }
+    .band-3 { fill: color-mix(in srgb, var(--chart-3) 7%, var(--card)); stroke: color-mix(in srgb, var(--chart-3) 36%, var(--border)); }
+    .band-4 { fill: color-mix(in srgb, var(--chart-4) 7%, var(--card)); stroke: color-mix(in srgb, var(--chart-4) 36%, var(--border)); }
+    .lifeline { stroke: color-mix(in srgb, var(--muted-foreground) 34%, transparent); }
+
+    .pill-bg { fill: var(--card); stroke: var(--border); }
+    .pill-stream-bg { fill: color-mix(in srgb, var(--chart-3) 12%, var(--card)); stroke: color-mix(in srgb, var(--chart-3) 56%, var(--border)); }
+    .pill-red-bg { fill: color-mix(in srgb, var(--error) 12%, var(--card)); stroke: color-mix(in srgb, var(--error) 64%, var(--border)); }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="w-full max-w-[1660px] mx-auto px-3 sm:px-5 py-3 sm:py-4 space-y-3 min-w-0">
+    <!-- 顶部标题栏 + 双视图切换 + 共享 10 步联动步进条 -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 flex flex-col gap-3 min-w-0">
+      <div class="flex flex-wrap items-start justify-between gap-2 min-w-0">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--accent)] text-[var(--foreground)] border border-[var(--card-border)]">
+              实战案例 · 会话 101
+            </span>
+            <h1 class="text-base sm:text-lg font-semibold tracking-tight text-[var(--foreground)]">
+              「帮我查一下 docs/ 目录」双视图联动看板
+            </h1>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1">
+            显式标注 <code class="font-mono text-[var(--code-foreground)]">contextBridge / ipcRenderer / ipcMain / webContents.send / postMessage / parentPort / SQLite</code>
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <!-- 双视图切换 Segmented -->
+          <div class="flex items-center bg-[var(--content)] border border-[var(--border)] rounded-lg p-1" role="tablist" aria-label="双视图切换">
+            <button type="button" data-view="arch" class="view-btn px-2.5 sm:px-3 py-1 rounded-md text-xs font-medium transition">
+              视图 A · 通信架构图
+            </button>
+            <button type="button" data-view="seq" class="view-btn px-2.5 sm:px-3 py-1 rounded-md text-xs font-medium transition">
+              视图 B · 端到端时序图
+            </button>
+          </div>
+
+          <button id="btn-legend-toggle" type="button" class="sm:hidden px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)]">
+            缩放
+          </button>
+
+          <div class="hidden sm:flex items-center gap-1 bg-[var(--content)] border border-[var(--border)] rounded-lg p-1">
+            <button id="btn-zoom-out" type="button" title="缩小" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">－</button>
+            <span id="zoom-readout" class="text-xs font-mono tabular-nums px-1.5 text-[var(--muted-foreground)] min-w-[46px] text-center">100%</span>
+            <button id="btn-zoom-in" type="button" title="放大" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">＋</button>
+            <div class="w-px h-4 bg-[var(--border)] mx-0.5"></div>
+            <button id="btn-zoom-reset" type="button" title="重置视图" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">重置</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 共享 10 步联动步进条 -->
+      <div class="flex flex-wrap items-center gap-2 min-w-0">
+        <div class="flex items-center gap-1 bg-[var(--content)] border border-[var(--border)] rounded-lg p-1 shrink-0">
+          <button id="btn-step-all" type="button" class="px-2 py-1 rounded text-xs font-medium transition">全景</button>
+          <button id="btn-step-prev" type="button" title="上一步（←）" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">上一步</button>
+          <span id="step-readout" class="text-xs font-mono tabular-nums px-1.5 text-[var(--muted-foreground)] min-w-[54px] text-center">全景</span>
+          <button id="btn-step-next" type="button" title="下一步（→）" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">下一步</button>
+        </div>
+        <div id="step-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1"></div>
+      </div>
+    </header>
+
+    <!-- 当前步骤导语条 -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+      <div class="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+        <span id="banner-dot" class="w-2.5 h-2.5 rounded-full shrink-0 mt-1 sm:mt-0 bg-[var(--primary)]"></span>
+        <p class="text-[var(--foreground)] leading-relaxed min-w-0">
+          <strong id="banner-title" class="font-semibold">全景总览：</strong>
+          <span id="banner-desc" class="text-[var(--muted-foreground)]">点击任意步骤（01~10），视图 A 自动点亮走过的进程与通信原语线，视图 B 同步停在该行；按 V 键可快速切换双视图。</span>
+        </p>
+      </div>
+      <div id="banner-proto" class="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono text-xs bg-[var(--content)] border border-[var(--card-border)] text-[var(--code-foreground)] shrink-0">
+        3 进程 · IPC + postMessage
+      </div>
+      <div id="mobile-controls" class="hidden w-full pt-2 mt-1 border-t border-[var(--card-border)] flex items-center justify-between gap-2">
+        <span class="text-xs text-[var(--muted-foreground)]">拖拽平移画布</span>
+        <div class="flex items-center gap-1 bg-[var(--content)] border border-[var(--border)] rounded-lg p-1">
+          <button id="btn-m-zoom-out" type="button" class="px-2 py-0.5 rounded text-xs text-[var(--foreground)]">－</button>
+          <span id="m-zoom-readout" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)] px-1">100%</span>
+          <button id="btn-m-zoom-in" type="button" class="px-2 py-0.5 rounded text-xs text-[var(--foreground)]">＋</button>
+          <button id="btn-m-zoom-reset" type="button" class="px-2 py-0.5 rounded text-xs text-[var(--foreground)] border-l border-[var(--border)] ml-1 pl-2">重置</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 主内容双栏：左双视图画布 + 右侧三 Tab 检视面板 -->
+    <main class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-3 items-start min-w-0">
+      <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden flex flex-col min-w-0">
+        <!-- 图例栏 -->
+        <div class="hidden sm:flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2 border-b border-[var(--card-border)] text-xs text-[var(--muted-foreground)]">
+          <div class="flex flex-wrap items-center gap-4">
+            <span class="inline-flex items-center gap-1.5"><span class="inline-block w-6 border-t-2 border-[var(--chart-2)]"></span>实线：请求 / 指令 / 唯一读写库</span>
+            <span class="inline-flex items-center gap-1.5"><span class="inline-block w-6 border-t-2 border-dashed border-[var(--chart-3)]"></span>青虚线：流式回推 / 旁路回传</span>
+            <span class="inline-flex items-center gap-1.5"><span class="inline-block w-6 border-t-2 border-dashed border-[var(--error)]"></span>红叉虚线：严禁 Worker 直连 SQLite</span>
+          </div>
+          <span class="text-[var(--placeholder)]">←/→ 步进 · V 切视图 · 点击节点/行检视</span>
+        </div>
+
+        <!-- 画布视口 -->
+        <div id="canvas-viewport" class="relative w-full overflow-hidden bg-[var(--content)] canvas-grab min-h-[400px] sm:min-h-[580px] lg:min-h-[670px] flex items-center justify-center select-none">
+          <!-- ==================== 视图 A：物理进程与通信协议架构图 ==================== -->
+          <svg id="svg-arch" viewBox="0 0 1240 800" class="w-full h-auto block" role="img" aria-label="会话 101 物理进程与通信协议架构图">
+            <defs>
+              <marker id="a-ui" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-1)"></path>
+              </marker>
+              <marker id="a-main" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-2)"></path>
+              </marker>
+              <marker id="a-stream" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-3)"></path>
+              </marker>
+              <marker id="a-ext" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-4)"></path>
+              </marker>
+              <marker id="a-warn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--warning)"></path>
+              </marker>
+            </defs>
+
+            <g id="pan-zoom-arch">
+              <!-- 进程 1：渲染进程（含 Preload 隔离上下文） -->
+              <rect x="32" y="18" width="844" height="168" rx="14" class="proc-p1" stroke-width="1.6"></rect>
+              <text x="54" y="41" font-size="13" font-weight="600" fill="var(--foreground)">进程 1 · 渲染进程（Renderer Process · 零系统权限）</text>
+              <text x="854" y="41" text-anchor="end" font-size="12" fill="var(--muted-foreground)">Preload 与 Vue 同属渲染进程，但上下文物理隔离</text>
+
+              <!-- 进程 2：Main 主控进程 -->
+              <rect x="32" y="248" width="844" height="228" rx="14" class="proc-p2" stroke-width="1.7"></rect>
+              <text x="54" y="271" font-size="13" font-weight="600" fill="var(--foreground)">进程 2 · Main 主控进程（唯一状态真相与中枢 · 唯一写 SQLite）</text>
+
+              <!-- 进程 3：Agent Worker 进程 -->
+              <rect x="32" y="544" width="844" height="236" rx="14" class="proc-p3" stroke-width="2.2"></rect>
+              <text x="54" y="567" font-size="13" font-weight="700" fill="var(--foreground)">进程 3 · Agent Worker 进程（utilityProcess · 无状态执行器）</text>
+
+              <!-- 右侧外部与存储边界 -->
+              <rect x="916" y="248" width="296" height="228" rx="14" class="proc-ext" stroke-width="1.4" stroke-dasharray="6 4"></rect>
+              <text x="1064" y="271" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">本地持久化边界</text>
+
+              <rect x="916" y="544" width="296" height="236" rx="14" class="proc-ext" stroke-width="1.4" stroke-dasharray="6 4"></rect>
+              <text x="1064" y="567" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">外部算力与本地目录</text>
+
+              <!-- ========== 19 条物理通信连线 ========== -->
+              <g id="arch-edges-layer">
+                <!-- P1 内部：contextBridge -->
+                <g class="arch-edge" data-edge="e_bridge">
+                  <path class="edge-path" d="M 436 108 L 496 108" fill="none" stroke="var(--chart-1)" stroke-width="2.2" marker-start="url(#a-ui)" marker-end="url(#a-ui)"></path>
+                  <rect x="404" y="75" width="124" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="466" y="89" text-anchor="middle" font-size="12" fill="var(--foreground)">contextBridge</text>
+                </g>
+
+                <!-- P1 <-> P2：Electron IPC -->
+                <g class="arch-edge" data-edge="e_ipc_up">
+                  <path class="edge-path" d="M 592 166 L 592 282" fill="none" stroke="var(--chart-2)" stroke-width="2.3" marker-end="url(#a-main)"></path>
+                  <rect x="514" y="206" width="156" height="22" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="592" y="221" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--foreground)">ipcRenderer.invoke</text>
+                </g>
+                <g class="arch-edge" data-edge="e_ipc_down">
+                  <path class="edge-path" d="M 762 282 L 762 166" fill="none" stroke="var(--chart-3)" stroke-width="2.3" stroke-dasharray="6 4" marker-end="url(#a-stream)"></path>
+                  <rect x="684" y="206" width="156" height="22" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="762" y="221" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--foreground)">webContents.send</text>
+                </g>
+
+                <!-- P2 内部 -->
+                <g class="arch-edge" data-edge="e_m_ipc_orch">
+                  <path class="edge-path" d="M 492 322 L 448 322" fill="none" stroke="var(--chart-2)" stroke-width="2.1" marker-start="url(#a-main)" marker-end="url(#a-main)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_m_orch_side">
+                  <path class="edge-path" d="M 252 362 L 252 386" fill="none" stroke="var(--chart-2)" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#a-main)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_m_orch_host">
+                  <path class="edge-path" d="M 448 348 L 470 348 L 470 408 L 492 408" fill="none" stroke="var(--chart-2)" stroke-width="2.1" marker-start="url(#a-main)" marker-end="url(#a-main)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_m_side_host">
+                  <path class="edge-path" d="M 448 430 L 492 430" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="5 4" marker-start="url(#a-stream)" marker-end="url(#a-stream)"></path>
+                </g>
+
+                <!-- P2 <-> SQLite（唯一读写通道） -->
+                <g class="arch-edge" data-edge="e_m_orch_db">
+                  <path class="edge-path" d="M 448 298 L 470 298 L 470 264 L 896 264 L 896 340 L 940 340" fill="none" stroke="var(--chart-4)" stroke-width="2.2" marker-start="url(#a-ext)" marker-end="url(#a-ext)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_m_side_db">
+                  <path class="edge-path" d="M 448 450 L 470 450 L 470 468 L 896 468 L 896 406 L 940 406" fill="none" stroke="var(--chart-4)" stroke-width="2" stroke-dasharray="5 4" marker-start="url(#a-ext)" marker-end="url(#a-ext)"></path>
+                </g>
+
+                <!-- P2 <-> P3：utilityProcess.postMessage / process.parentPort -->
+                <g class="arch-edge" data-edge="e_pipe_down">
+                  <path class="edge-path" d="M 592 460 L 592 576" fill="none" stroke="var(--warning)" stroke-width="2.4" marker-end="url(#a-warn)"></path>
+                  <rect x="502" y="498" width="180" height="22" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="592" y="513" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--foreground)">worker.postMessage</text>
+                </g>
+                <g class="arch-edge" data-edge="e_pipe_up">
+                  <path class="edge-path" d="M 762 576 L 762 460" fill="none" stroke="var(--chart-3)" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#a-stream)"></path>
+                  <rect x="692" y="498" width="166" height="22" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="775" y="513" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--foreground)">parentPort.postMessage</text>
+                </g>
+
+                <!-- P3 内部 -->
+                <g class="arch-edge" data-edge="e_w_port_inst">
+                  <path class="edge-path" d="M 492 615 L 444 615" fill="none" stroke="var(--warning)" stroke-width="2.1" marker-start="url(#a-warn)" marker-end="url(#a-warn)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_w_port_side">
+                  <path class="edge-path" d="M 526 654 L 526 663 L 178 663 L 178 678" fill="none" stroke="var(--chart-3)" stroke-width="2" stroke-dasharray="5 4" marker-start="url(#a-stream)" marker-end="url(#a-stream)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_w_inst_model">
+                  <path class="edge-path" d="M 380 654 L 380 678" fill="none" stroke="var(--warning)" stroke-width="2.1" marker-start="url(#a-warn)" marker-end="url(#a-warn)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_w_inst_tool">
+                  <path class="edge-path" d="M 426 654 L 426 671 L 680 671 L 680 678" fill="none" stroke="var(--warning)" stroke-width="2.1" marker-start="url(#a-warn)" marker-end="url(#a-warn)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_w_side_model">
+                  <path class="edge-path" d="M 300 721 L 326 721" fill="none" stroke="var(--chart-3)" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#a-stream)"></path>
+                </g>
+
+                <!-- P3 -> 外部 -->
+                <g class="arch-edge" data-edge="e_model_llm">
+                  <path class="edge-path" d="M 453 764 L 453 773 L 896 773 L 896 618 L 940 618" fill="none" stroke="var(--chart-4)" stroke-width="2.2" marker-start="url(#a-ext)" marker-end="url(#a-ext)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_tool_fs">
+                  <path class="edge-path" d="M 852 722 L 940 722" fill="none" stroke="var(--chart-4)" stroke-width="2.2" marker-start="url(#a-ext)" marker-end="url(#a-ext)"></path>
+                </g>
+
+                <!-- 隔离红线：严禁 Worker 直连 SQLite -->
+                <g class="arch-edge" data-edge="e_red_db">
+                  <path class="edge-path" d="M 876 560 L 1064 560 L 1064 476" fill="none" stroke="var(--error)" stroke-width="2.2" stroke-dasharray="6 4"></path>
+                  <g transform="translate(1064, 514)">
+                    <circle r="9" fill="var(--card)" stroke="var(--error)" stroke-width="1.8"></circle>
+                    <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" stroke="var(--error)" stroke-width="2" stroke-linecap="round"></path>
+                  </g>
+                  <rect x="898" y="502" width="150" height="22" rx="6" class="pill-red-bg" stroke-width="1"></rect>
+                  <text x="973" y="517" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)">严禁直连 SQLite</text>
+                </g>
+              </g>
+
+              <!-- ========== 14 个核心节点 ========== -->
+              <g id="arch-nodes-layer">
+                <!-- P1 -->
+                <g class="arch-node" data-node="r_vue" tabindex="0">
+                  <rect class="node-rect node-p1" x="56" y="56" width="380" height="104" rx="10" stroke-width="1.7"></rect>
+                  <text x="246" y="88" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">Vue 对话前端（会话 101）</text>
+                  <text x="246" y="112" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">占位气泡 · 单会话排队队列</text>
+                  <text x="246" y="134" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">80ms 节流打字机 · 过程步骤投影</text>
+                </g>
+                <g class="arch-node" data-node="r_preload" tabindex="0">
+                  <rect class="node-rect node-preload" x="496" y="56" width="356" height="104" rx="10" stroke-width="1.8" stroke-dasharray="5 3"></rect>
+                  <text x="674" y="88" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">Preload 隔离上下文（无状态薄代理）</text>
+                  <text x="674" y="112" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">contextIsolation: true · 暴露 window.desk</text>
+                  <text x="674" y="134" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">ipcRenderer.invoke / on（剥离 _event）</text>
+                </g>
+
+                <!-- P2 -->
+                <g class="arch-node" data-node="m_orch" tabindex="0">
+                  <rect class="node-rect node-p2" x="56" y="282" width="392" height="80" rx="10" stroke-width="1.7"></rect>
+                  <text x="252" y="311" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">会话 101 编排与备料</text>
+                  <text x="252" y="335" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">互斥 · 备料 · 指纹 · 3s 草稿 / 检查点落库</text>
+                </g>
+                <g class="arch-node" data-node="m_ipc" tabindex="0">
+                  <rect class="node-rect node-p2" x="492" y="282" width="360" height="80" rx="10" stroke-width="1.7"></rect>
+                  <text x="672" y="311" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">IPC 接入与推送层</text>
+                  <text x="672" y="335" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">ipcMain.handle 接单 · webContents.send 推流</text>
+                </g>
+                <g class="arch-node" data-node="m_side" tabindex="0">
+                  <rect class="node-rect node-p2" x="56" y="386" width="392" height="74" rx="10" stroke-width="1.7"></rect>
+                  <text x="252" y="415" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">轮后事件驱动旁路判定（非定时扫描）</text>
+                  <text x="252" y="439" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">摘要（20轮/80%）· 长期记忆（5分钟冷却）</text>
+                </g>
+                <g class="arch-node" data-node="m_host" tabindex="0">
+                  <rect class="node-rect node-p2" x="492" y="386" width="360" height="74" rx="10" stroke-width="1.7"></rect>
+                  <text x="672" y="415" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">Worker 托管网关</text>
+                  <text x="672" y="439" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">worker.postMessage / worker.on('message')</text>
+                </g>
+
+                <!-- P3 -->
+                <g class="arch-node" data-node="w_inst" tabindex="0">
+                  <rect class="node-rect node-p3" x="56" y="576" width="388" height="78" rx="10" stroke-width="1.9"></rect>
+                  <text x="250" y="605" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">会话 101 运行时实例（内存池复用）</text>
+                  <text x="250" y="629" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">指纹校验 · 追加工具说明 · ReAct 双轮循环</text>
+                </g>
+                <g class="arch-node" data-node="w_port" tabindex="0">
+                  <rect class="node-rect node-p3" x="492" y="576" width="360" height="78" rx="10" stroke-width="1.8"></rect>
+                  <text x="672" y="605" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">process.parentPort 收发口</text>
+                  <text x="672" y="629" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">40ms 微批合并 · 结构事件前强冲刷保序</text>
+                </g>
+                <g class="arch-node" data-node="w_side" tabindex="0">
+                  <rect class="node-rect node-p3" x="56" y="678" width="244" height="86" rx="10" stroke-width="1.7"></rect>
+                  <text x="178" y="709" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">旁路一次性补全通道</text>
+                  <text x="178" y="733" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">无工具轻补全：摘要/记忆</text>
+                  <text x="178" y="751" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">失败静默不阻断对话</text>
+                </g>
+                <g class="arch-node" data-node="w_model" tabindex="0">
+                  <rect class="node-rect node-p3-model" x="326" y="678" width="254" height="86" rx="10" stroke-width="1.7"></rect>
+                  <text x="453" y="709" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">模型统一客户端</text>
+                  <text x="453" y="733" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">多供应商归一 · 默认超时</text>
+                  <text x="453" y="751" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">请求追踪先进先出配对</text>
+                </g>
+                <g class="arch-node" data-node="w_tool" tabindex="0">
+                  <rect class="node-rect node-p3" x="608" y="678" width="244" height="86" rx="10" stroke-width="1.7"></rect>
+                  <text x="730" y="709" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">bash / read + 本地护栏</text>
+                  <text x="730" y="733" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">纯读无越界写入零 IPC 直放</text>
+                  <text x="730" y="751" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">统一输出长度截断保护</text>
+                </g>
+
+                <!-- 右侧外部 -->
+                <g class="arch-node" data-node="ext_db" tabindex="0">
+                  <rect class="node-rect node-ext" x="940" y="302" width="248" height="136" rx="10" stroke-width="1.8"></rect>
+                  <g transform="translate(972, 370)">
+                    <ellipse cx="0" cy="-10" rx="12" ry="4.5" fill="none" stroke="var(--chart-4)" stroke-width="1.7"></ellipse>
+                    <path d="M -12 -10 L -12 10 A 12 4.5 0 0 0 12 10 L 12 -10" fill="none" stroke="var(--chart-4)" stroke-width="1.7"></path>
+                  </g>
+                  <text x="1080" y="352" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">SQLite 本地唯一主库</text>
+                  <text x="1080" y="376" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">仅 Main 主控进程读写</text>
+                  <text x="1080" y="398" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">消息 · 事件 · 摘要 · 记忆</text>
+                </g>
+                <g class="arch-node" data-node="ext_llm" tabindex="0">
+                  <rect class="node-rect node-ext" x="940" y="578" width="248" height="78" rx="10" stroke-width="1.7"></rect>
+                  <text x="1064" y="610" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">外部大模型 API</text>
+                  <text x="1064" y="633" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">决策调工具 · 总结 · 旁路补全</text>
+                </g>
+                <g class="arch-node" data-node="ext_fs" tabindex="0">
+                  <rect class="node-rect node-ext" x="940" y="680" width="248" height="84" rx="10" stroke-width="1.7"></rect>
+                  <text x="1064" y="713" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">本地 docs/ 工作目录</text>
+                  <text x="1064" y="737" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">执行 ls -la docs 读取真实清单</text>
+                </g>
+              </g>
+            </g>
+          </svg>
+
+          <!-- ==================== 视图 B：6 泳道 10 步端到端时序图 ==================== -->
+          <svg id="svg-seq" viewBox="0 0 1320 980" class="w-full h-auto hidden" role="img" aria-label="会话 101 端到端 6 泳道 10 步时序图">
+            <defs>
+              <marker id="s-ui" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-1)"></path>
+              </marker>
+              <marker id="s-main" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-2)"></path>
+              </marker>
+              <marker id="s-stream" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-3)"></path>
+              </marker>
+              <marker id="s-ext" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-4)"></path>
+              </marker>
+              <marker id="s-warn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--warning)"></path>
+              </marker>
+            </defs>
+
+            <g id="pan-zoom-seq">
+              <!-- 4 阶段背景带 -->
+              <rect x="24" y="92" width="1272" height="218" rx="12" class="band-1" stroke-width="1.2"></rect>
+              <rect x="38" y="100" width="248" height="22" rx="6" class="pill-bg" stroke-width="1"></rect>
+              <text x="50" y="115" font-size="12" font-weight="600" fill="var(--foreground)">阶段 1｜入站、开单备料与下发 Worker</text>
+
+              <rect x="24" y="324" width="1272" height="240" rx="12" class="band-2" stroke-width="1.2"></rect>
+              <rect x="38" y="332" width="286" height="22" rx="6" class="pill-bg" stroke-width="1"></rect>
+              <text x="50" y="347" font-size="12" font-weight="600" fill="var(--foreground)">阶段 2｜ReAct 双轮循环查询 docs/ 目录</text>
+
+              <rect x="24" y="578" width="1272" height="154" rx="12" class="band-3" stroke-width="1.2"></rect>
+              <rect x="38" y="586" width="246" height="22" rx="6" class="pill-bg" stroke-width="1"></rect>
+              <text x="50" y="601" font-size="12" font-weight="600" fill="var(--foreground)">阶段 3｜轨 1 实时流与轨 2 持久化</text>
+
+              <rect x="24" y="746" width="1272" height="154" rx="12" class="band-4" stroke-width="1.2"></rect>
+              <rect x="38" y="754" width="292" height="22" rx="6" class="pill-bg" stroke-width="1"></rect>
+              <text x="50" y="769" font-size="12" font-weight="600" fill="var(--foreground)">阶段 4｜轮后事件驱动旁路与轨 3 按需观测</text>
+
+              <!-- 6 条纵向生命线 -->
+              <line x1="135" y1="74" x2="135" y2="914" class="lifeline" stroke-width="1.5" stroke-dasharray="5 5"></line>
+              <line x1="345" y1="74" x2="345" y2="914" class="lifeline" stroke-width="1.5" stroke-dasharray="5 5"></line>
+              <line x1="555" y1="74" x2="555" y2="914" class="lifeline" stroke-width="1.5" stroke-dasharray="5 5"></line>
+              <line x1="765" y1="74" x2="765" y2="914" class="lifeline" stroke-width="1.5" stroke-dasharray="5 5"></line>
+              <line x1="975" y1="74" x2="975" y2="914" class="lifeline" stroke-width="1.5" stroke-dasharray="5 5"></line>
+              <line x1="1185" y1="74" x2="1185" y2="914" class="lifeline" stroke-width="1.5" stroke-dasharray="5 5"></line>
+
+              <!-- 顶部泳道头 -->
+              <rect x="44" y="16" width="182" height="58" rx="10" class="lane-vue" stroke-width="1.6"></rect>
+              <text x="135" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">Vue 前端</text>
+              <text x="135" y="61" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">渲染进程页面</text>
+
+              <rect x="254" y="16" width="182" height="58" rx="10" class="lane-pre" stroke-width="1.6" stroke-dasharray="5 3"></rect>
+              <text x="345" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">Preload 隔离上下文</text>
+              <text x="345" y="61" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">同进程 · 薄代理</text>
+
+              <rect x="464" y="16" width="182" height="58" rx="10" class="lane-main" stroke-width="1.6"></rect>
+              <text x="555" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">Main 主进程</text>
+              <text x="555" y="61" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">编排与唯一写库</text>
+
+              <rect x="674" y="16" width="182" height="58" rx="10" class="lane-db" stroke-width="1.6"></rect>
+              <text x="765" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">SQLite</text>
+              <text x="765" y="61" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">本地唯一主库</text>
+
+              <rect x="884" y="16" width="182" height="58" rx="10" class="lane-w" stroke-width="1.8"></rect>
+              <text x="975" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Worker (101 实例)</text>
+              <text x="975" y="61" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">parentPort · 无状态</text>
+
+              <rect x="1094" y="16" width="182" height="58" rx="10" class="lane-ext" stroke-width="1.6"></rect>
+              <text x="1185" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">本地目录 &amp; 大模型</text>
+              <text x="1185" y="61" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">docs/ · 外部 API</text>
+
+              <!-- ========== 10 行可点击步骤 ========== -->
+              <g id="seq-steps-layer">
+                <!-- s1 -->
+                <g class="seq-step" data-step="s1" tabindex="0">
+                  <rect class="step-row-bg" x="30" y="128" width="1260" height="52" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="48" cy="154" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="48" y="158" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">01</text>
+                  <path class="edge-path" d="M 135 162 L 341 162" fill="none" stroke="var(--chart-1)" stroke-width="2.2" marker-end="url(#s-ui)"></path>
+                  <path class="edge-path" d="M 345 162 L 551 162" fill="none" stroke="var(--chart-2)" stroke-width="2.2" marker-end="url(#s-main)"></path>
+                  <rect x="150" y="138" width="180" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="240" y="152" text-anchor="middle" font-size="12" fill="var(--foreground)">contextBridge · chat.send</text>
+                  <rect x="358" y="138" width="184" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="450" y="152" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--foreground)">invoke → ipcMain.handle</text>
+                  <text x="576" y="162" font-size="12" fill="var(--muted-foreground)">校验 101 队列并先画占位气泡</text>
+                </g>
+
+                <!-- s2 -->
+                <g class="seq-step" data-step="s2" tabindex="0">
+                  <rect class="step-row-bg" x="30" y="188" width="1260" height="54" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="48" cy="215" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="48" y="219" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">02</text>
+                  <path class="edge-path" d="M 555 212 L 761 212" fill="none" stroke="var(--chart-4)" stroke-width="2.2" marker-start="url(#s-ext)" marker-end="url(#s-ext)"></path>
+                  <path class="edge-path" d="M 555 230 L 139 230" fill="none" stroke="var(--chart-3)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#s-stream)"></path>
+                  <rect x="570" y="191" width="180" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="660" y="205" text-anchor="middle" font-size="12" fill="var(--foreground)">写占位 · 读库备料算指纹</text>
+                  <rect x="238" y="210" width="212" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="344" y="224" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--foreground)">webContents.send 广播开始</text>
+                </g>
+
+                <!-- s3 -->
+                <g class="seq-step" data-step="s3" tabindex="0">
+                  <rect class="step-row-bg" x="30" y="248" width="1260" height="52" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="48" cy="274" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="48" y="278" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">03</text>
+                  <path class="edge-path" d="M 555 280 L 971 280" fill="none" stroke="var(--warning)" stroke-width="2.3" marker-end="url(#s-warn)"></path>
+                  <rect x="598" y="256" width="332" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="764" y="270" text-anchor="middle" font-size="12" fill="var(--foreground)">worker.postMessage → parentPort · 复用/新建 101 实例</text>
+                </g>
+
+                <!-- s4 -->
+                <g class="seq-step" data-step="s4" tabindex="0">
+                  <rect class="step-row-bg" x="30" y="362" width="1260" height="62" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="48" cy="393" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="48" y="397" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">04</text>
+                  <path class="edge-path" d="M 975 384 L 1181 384" fill="none" stroke="var(--warning)" stroke-width="2.3" marker-end="url(#s-warn)"></path>
+                  <path class="edge-path" d="M 1185 406 L 979 406" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#s-stream)"></path>
+                  <path class="edge-path" d="M 975 406 L 559 406" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#s-stream)"></path>
+                  <path class="edge-path" d="M 555 406 L 139 406" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#s-stream)"></path>
+                  <rect x="990" y="363" width="180" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="1080" y="377" text-anchor="middle" font-size="12" fill="var(--foreground)">第 1 次调外部大模型</text>
+                  <rect x="990" y="395" width="180" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="1080" y="409" text-anchor="middle" font-size="12" fill="var(--foreground)">返回 bash: ls -la docs</text>
+                  <rect x="614" y="384" width="298" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="763" y="398" text-anchor="middle" font-size="12" fill="var(--foreground)">先强冲刷缓冲 → parentPort 推 tool_start</text>
+                  <rect x="242" y="384" width="204" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="344" y="398" text-anchor="middle" font-size="12" fill="var(--foreground)">send → on 展示工具卡片</text>
+                </g>
+
+                <!-- s5 -->
+                <g class="seq-step" data-step="s5" tabindex="0">
+                  <rect class="step-row-bg" x="30" y="432" width="1260" height="58" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="48" cy="461" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="48" y="465" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">05</text>
+                  <path class="edge-path" d="M 975 454 L 1181 454" fill="none" stroke="var(--chart-4)" stroke-width="2.3" marker-start="url(#s-ext)" marker-end="url(#s-ext)"></path>
+                  <path class="edge-path" d="M 975 476 L 559 476" fill="none" stroke="var(--chart-3)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#s-stream)"></path>
+                  <rect x="984" y="433" width="192" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="1080" y="447" text-anchor="middle" font-size="12" fill="var(--foreground)">护栏直放 → 查 docs/ 清单</text>
+                  <rect x="650" y="454" width="228" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="764" y="468" text-anchor="middle" font-size="12" fill="var(--foreground)">结果截断回填 · 推 tool_end</text>
+                  <text x="136" y="466" font-size="12" fill="var(--muted-foreground)">纯读无越界写入，零跨进程弹窗直放</text>
+                </g>
+
+                <!-- s6 -->
+                <g class="seq-step" data-step="s6" tabindex="0">
+                  <rect class="step-row-bg" x="30" y="498" width="1260" height="54" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="48" cy="525" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="48" y="529" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">06</text>
+                  <path class="edge-path" d="M 975 524 L 1181 524" fill="none" stroke="var(--warning)" stroke-width="2.3" marker-end="url(#s-warn)"></path>
+                  <path class="edge-path" d="M 1185 542 L 979 542" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#s-stream)"></path>
+                  <rect x="984" y="502" width="192" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="1080" y="516" text-anchor="middle" font-size="12" fill="var(--foreground)">第 2 次调大模型（带清单）</text>
+                  <text x="556" y="531" font-size="12" fill="var(--muted-foreground)">流式输出中文总结直至正常结束（stop）</text>
+                </g>
+
+                <!-- s7 -->
+                <g class="seq-step" data-step="s7" tabindex="0">
+                  <rect class="step-row-bg" x="30" y="614" width="1260" height="50" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="48" cy="639" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="48" y="643" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">07</text>
+                  <path class="edge-path" d="M 975 645 L 559 645" fill="none" stroke="var(--chart-3)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#s-stream)"></path>
+                  <path class="edge-path" d="M 555 645 L 349 645" fill="none" stroke="var(--chart-3)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#s-stream)"></path>
+                  <path class="edge-path" d="M 345 645 L 139 645" fill="none" stroke="var(--chart-3)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#s-stream)"></path>
+                  <rect x="644" y="622" width="242" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="765" y="636" text-anchor="middle" font-size="12" fill="var(--foreground)">轨1 40ms 微批 → parentPort 回推</text>
+                  <rect x="368" y="622" width="164" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="450" y="636" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--foreground)">webContents.send</text>
+                  <rect x="150" y="622" width="180" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="240" y="636" text-anchor="middle" font-size="12" fill="var(--foreground)">on 剥壳 → 80ms 节流渲染</text>
+                </g>
+
+                <!-- s8 -->
+                <g class="seq-step" data-step="s8" tabindex="0">
+                  <rect class="step-row-bg" x="30" y="672" width="1260" height="52" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="48" cy="698" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="48" y="702" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">08</text>
+                  <path class="edge-path" d="M 975 696 L 559 696" fill="none" stroke="var(--chart-2)" stroke-width="2.1" marker-end="url(#s-main)"></path>
+                  <path class="edge-path" d="M 555 712 L 761 712" fill="none" stroke="var(--chart-4)" stroke-width="2.3" marker-end="url(#s-ext)"></path>
+                  <path class="edge-path" d="M 555 712 L 139 712" fill="none" stroke="var(--chart-3)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#s-stream)"></path>
+                  <rect x="652" y="675" width="228" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="766" y="689" text-anchor="middle" font-size="12" fill="var(--foreground)">回传 checkpoint 快照与终态</text>
+                  <rect x="570" y="698" width="180" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="660" y="712" text-anchor="middle" font-size="12" fill="var(--foreground)">轨2 3s 草稿 / 事务落库</text>
+                  <rect x="242" y="692" width="204" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="344" y="706" text-anchor="middle" font-size="12" fill="var(--foreground)">广播终态 · 消费 101 队列</text>
+                </g>
+
+                <!-- s9 -->
+                <g class="seq-step" data-step="s9" tabindex="0">
+                  <rect class="step-row-bg" x="30" y="782" width="1260" height="58" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="48" cy="811" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="48" y="815" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">09</text>
+                  <path class="edge-path" d="M 555 802 L 761 802" fill="none" stroke="var(--chart-4)" stroke-width="2" marker-start="url(#s-ext)" marker-end="url(#s-ext)"></path>
+                  <path class="edge-path" d="M 555 824 L 971 824" fill="none" stroke="var(--warning)" stroke-width="2.1" stroke-dasharray="6 4" marker-start="url(#s-warn)" marker-end="url(#s-warn)"></path>
+                  <path class="edge-path" d="M 975 824 L 1181 824" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-start="url(#s-stream)" marker-end="url(#s-stream)"></path>
+                  <rect x="572" y="782" width="176" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="660" y="796" text-anchor="middle" font-size="12" fill="var(--foreground)">读转录 · 写新摘要/记忆</text>
+                  <rect x="612" y="809" width="308" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="766" y="823" text-anchor="middle" font-size="12" fill="var(--foreground)">事件驱动旁路：postMessage ↔ parentPort</text>
+                  <rect x="984" y="802" width="192" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="1080" y="816" text-anchor="middle" font-size="12" fill="var(--foreground)">无工具轻补全（20轮/5min）</text>
+                  <text x="136" y="816" font-size="12" fill="var(--muted-foreground)">非定时扫描，失败不阻断对话</text>
+                </g>
+
+                <!-- s10 -->
+                <g class="seq-step" data-step="s10" tabindex="0">
+                  <rect class="step-row-bg" x="30" y="846" width="1260" height="46" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="48" cy="869" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="48" y="873" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">10</text>
+                  <path class="edge-path" d="M 135 875 L 341 875" fill="none" stroke="var(--chart-1)" stroke-width="2.1" marker-start="url(#s-ui)" marker-end="url(#s-ui)"></path>
+                  <path class="edge-path" d="M 345 875 L 551 875" fill="none" stroke="var(--chart-2)" stroke-width="2.1" marker-start="url(#s-main)" marker-end="url(#s-main)"></path>
+                  <path class="edge-path" d="M 555 875 L 761 875" fill="none" stroke="var(--chart-4)" stroke-width="2.1" marker-start="url(#s-ext)" marker-end="url(#s-ext)"></path>
+                  <rect x="148" y="852" width="184" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="240" y="866" text-anchor="middle" font-size="12" fill="var(--foreground)">点开过程 · 投影步骤明细</text>
+                  <rect x="358" y="852" width="184" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="450" y="866" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--foreground)">invoke messageEvents</text>
+                  <rect x="570" y="852" width="180" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="660" y="866" text-anchor="middle" font-size="12" fill="var(--foreground)">轨3 按单条消息查事件</text>
+                </g>
+              </g>
+
+              <!-- 底部泳道头 -->
+              <rect x="44" y="914" width="182" height="50" rx="10" class="lane-vue" stroke-width="1.4"></rect>
+              <text x="135" y="944" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">Vue 前端</text>
+              <rect x="254" y="914" width="182" height="50" rx="10" class="lane-pre" stroke-width="1.4" stroke-dasharray="5 3"></rect>
+              <text x="345" y="944" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">Preload 隔离上下文</text>
+              <rect x="464" y="914" width="182" height="50" rx="10" class="lane-main" stroke-width="1.4"></rect>
+              <text x="555" y="944" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">Main 主进程</text>
+              <rect x="674" y="914" width="182" height="50" rx="10" class="lane-db" stroke-width="1.4"></rect>
+              <text x="765" y="944" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">SQLite</text>
+              <rect x="884" y="914" width="182" height="50" rx="10" class="lane-w" stroke-width="1.7"></rect>
+              <text x="975" y="944" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Worker (101 实例)</text>
+              <rect x="1094" y="914" width="182" height="50" rx="10" class="lane-ext" stroke-width="1.4"></rect>
+              <text x="1185" y="944" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">本地目录 &amp; 大模型</text>
+            </g>
+          </svg>
+        </div>
+      </section>
+
+      <!-- 右侧：三 Tab 检视面板 -->
+      <aside class="hidden lg:flex flex-col bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden min-w-0">
+        <div class="flex border-b border-[var(--card-border)] bg-[var(--content)] text-xs font-medium" role="tablist">
+          <button type="button" data-tab="detail" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">步骤 / 节点详情</button>
+          <button type="button" data-tab="proto" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">通信协议速查</button>
+          <button type="button" data-tab="mermaid" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">Mermaid 源码</button>
+        </div>
+        <div id="inspector-body" class="p-4 space-y-4 overflow-y-auto max-h-[680px]"></div>
+      </aside>
+    </main>
+
+    <!-- 窄屏底部补充入口 -->
+    <section class="lg:hidden grid grid-cols-2 gap-2">
+      <button id="btn-m-open-proto" type="button" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2.5 text-xs font-medium text-[var(--foreground)]">
+        通信协议速查
+      </button>
+      <button id="btn-m-open-mermaid" type="button" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2.5 text-xs font-medium text-[var(--foreground)]">
+        Mermaid 源码
+      </button>
+    </section>
+  </div>
+
+  <!-- 窄屏底部抽屉 -->
+  <div id="mobile-sheet" class="lg:hidden fixed inset-0 z-50 hidden">
+    <div id="mobile-sheet-backdrop" class="absolute inset-0 bg-[var(--foreground)]/35"></div>
+    <div class="absolute inset-x-0 bottom-0 max-h-[82%] bg-[var(--card)] border-t border-[var(--border)] rounded-t-2xl flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[var(--card-border)]">
+        <div class="flex items-center gap-2">
+          <button type="button" data-mtab="detail" class="m-tab px-2.5 py-1 rounded-md text-xs font-medium">详情</button>
+          <button type="button" data-mtab="proto" class="m-tab px-2.5 py-1 rounded-md text-xs font-medium">协议速查</button>
+          <button type="button" data-mtab="mermaid" class="m-tab px-2.5 py-1 rounded-md text-xs font-medium">Mermaid</button>
+        </div>
+        <button id="btn-m-close" type="button" class="px-2.5 py-1 rounded-md text-xs border border-[var(--border)] text-[var(--foreground)]">关闭</button>
+      </div>
+      <div id="mobile-sheet-body" class="p-4 space-y-4 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 hidden px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--foreground)] text-[var(--background)] shadow-lg">
+    已复制到剪贴板
+  </div>
+
+  <script>
+    const MERMAID_ARCH = `flowchart TB
+  subgraph P1["进程 1 · 渲染进程（Renderer Process · 零系统权限）"]
+    R_VUE["Vue 对话前端（101 气泡 / 排队 / 80ms 节流 / 过程投影）"]
+    R_PRELOAD["Preload 隔离上下文（contextIsolation: true · contextBridge 暴露 window.desk）"]
+  end
+
+  subgraph P2["进程 2 · Main 主控进程（唯一状态真相与中枢）"]
+    M_IPC["IPC 接入与推送层（ipcMain.handle / webContents.send）"]
+    M_ORCH["会话 101 编排与备料（互斥 / 备料 / 指纹 / 3s 草稿 / 检查点）"]
+    M_SIDE["轮后事件驱动旁路判定（非定时扫描 · 摘要 20轮或80% · 记忆 5分钟冷却）"]
+    M_HOST["Worker 托管网关（worker.postMessage / worker.on message）"]
+  end
+
+  subgraph P3["进程 3 · Agent Worker 进程（无状态执行进程）"]
+    W_PORT["parentPort 收发口与 40ms 微批冲刷（process.parentPort）"]
+    W_INST["会话 101 运行时实例（指纹复用 / 追加工具说明 / ReAct 双轮循环）"]
+    W_TOOL["bash 与 read 工具及本地护栏（纯读无越界写入零 IPC 直放）"]
+    W_MODEL["模型统一客户端（多供应商归一 / 默认超时 / 请求追踪）"]
+    W_SIDE["旁路一次性补全通道（无工具轻补全：摘要 / 长期记忆）"]
+  end
+
+  subgraph EXT["存储与外部资源边界"]
+    E_DB[("SQLite 本地唯一主库（仅 Main 读写）")]
+    E_FS["本地 docs 目录（项目工作区）"]
+    E_LLM["外部大模型 API（工具决策 / 总结 / 旁路补全）"]
+  end
+
+  R_VUE <-->|"同进程 contextBridge"| R_PRELOAD
+  R_PRELOAD -->|"Electron IPC · ipcRenderer.invoke"| M_IPC
+  M_IPC -.->|"Electron IPC · webContents.send -> ipcRenderer.on"| R_PRELOAD
+
+  M_IPC <--> M_ORCH
+  M_ORCH <-->|"唯一读写：占位 / 备料 / 草稿 / 检查点 / 事件查询"| E_DB
+  M_ORCH -->|"终态后事件驱动异步触发"| M_SIDE
+  M_SIDE <-->|"读增量转录 / 写新摘要与记忆"| E_DB
+  M_ORCH <--> M_HOST
+  M_SIDE <--> M_HOST
+
+  M_HOST -->|"utilityProcess · worker.postMessage -> parentPort.on"| W_PORT
+  W_PORT -.->|"utilityProcess · parentPort.postMessage -> worker.on"| M_HOST
+
+  W_PORT <--> W_INST
+  W_PORT <--> W_SIDE
+  W_INST <--> W_TOOL
+  W_INST <--> W_MODEL
+  W_SIDE --> W_MODEL
+
+  W_TOOL <-->|"执行 ls -la docs 读取清单"| E_FS
+  W_MODEL <-->|"流式推理与一次性补全"| E_LLM
+  W_INST -.-|"严禁 Worker 直连 SQLite"| E_DB
+
+  style P1 fill:#eef6ff,stroke:#3b82f6,stroke-width:1.5px
+  style P2 fill:#eef2ff,stroke:#6366f1,stroke-width:1.6px
+  style P3 fill:#fffbeb,stroke:#d97706,stroke-width:2.3px
+  style EXT fill:#ecfdf5,stroke:#10b981,stroke-width:1.4px,stroke-dasharray:6 4
+  linkStyle 18 stroke:#dc2626,stroke-width:2.2px,stroke-dasharray:6 4`;
+
+    const MERMAID_SEQ = `sequenceDiagram
+  autonumber
+  participant VUE as Vue 前端
+  participant PRE as Preload 隔离上下文
+  participant MAIN as Main 主进程
+  participant DB as SQLite
+  participant W101 as Worker (101 实例)
+  participant EXT as 本地目录与外部大模型
+
+  rect rgba(59, 130, 246, 0.08)
+    Note over VUE,W101: 阶段 1｜入站、开单备料与下发 Worker
+    VUE->>PRE: 01 校验 101 队列并画占位，经 contextBridge 调 window.desk.chat.send
+    PRE->>MAIN: ipcRenderer.invoke -> ipcMain.handle 接单
+    MAIN->>DB: 02 单会话互斥后写提问与运行中占位，再读库备料并算配置指纹
+    MAIN-->>PRE: webContents.send 广播轮次开始
+    MAIN->>W101: 03 worker.postMessage 下发备料 -> process.parentPort 接收，复用或新建 101 实例
+  end
+
+  rect rgba(245, 158, 11, 0.08)
+    Note over W101,EXT: 阶段 2｜ReAct 双轮循环查询本地 docs 目录
+    W101->>EXT: 04 第 1 次调外部大模型 API（已装填历史与工具说明）
+    EXT-->>W101: 模型返回工具调用指令 bash: ls -la docs
+    W101-->>MAIN: 先强冲刷流式缓冲，经 parentPort.postMessage 推 tool_start
+    MAIN-->>VUE: 经 webContents.send -> ipcRenderer.on 展示工具执行卡片
+    W101->>EXT: 05 过本地护栏（纯读无越界直放），查本地 docs 目录拿到文件清单
+    EXT-->>W101: 清单经输出截断后塞回 101 上下文并推 tool_end
+    W101->>EXT: 06 第 2 次调外部大模型 API（携带真实目录清单）
+    EXT-->>W101: 模型流式输出中文总结直至正常结束 stop
+  end
+
+  rect rgba(6, 182, 212, 0.08)
+    Note over VUE,W101: 阶段 3｜轨 1 实时流与轨 2 持久化落库
+    W101-->>MAIN: 07 轨1 实时流：40ms 微批合并经 parentPort.postMessage 回推
+    MAIN-->>PRE: webContents.send 实时透传
+    PRE-->>VUE: ipcRenderer.on 剥壳回调，80ms 节流打字机渲染
+    MAIN->>DB: 08 轨2 持久化：生成中每 3s 落草稿
+    W101-->>MAIN: 每步结束回传 checkpoint 快照与终态结果
+    MAIN->>DB: 事务写入模型事件、bash 事件与指标，更新终态
+    MAIN-->>VUE: 广播完成态，驱动前端消费 101 待发队列
+  end
+
+  rect rgba(16, 185, 129, 0.08)
+    Note over VUE,EXT: 阶段 4｜轮后事件驱动旁路与轨 3 按需观测
+    MAIN->>DB: 09 终态后事件驱动判定摘要(20轮/80%)与长期记忆(5分钟冷却)，读增量转录
+    MAIN->>W101: worker.postMessage 派发旁路补全 -> parentPort 接收
+    W101->>EXT: 旁路通道调外部大模型做无工具一次性补全
+    W101-->>MAIN: parentPort.postMessage 回传摘要或记忆文本
+    MAIN->>DB: 唯一写回 SQLite（失败保留旧值，不阻断对话）
+    VUE->>PRE: 10 轨3 按需观测：点开工具过程调 session.messageEvents
+    PRE->>MAIN: ipcRenderer.invoke 查询单条消息事件
+    MAIN->>DB: 仅查询该条消息关联的过程事件
+    DB-->>VUE: 经 Main 与 Preload 返回事件，前端实时投影步骤明细
+  end`;
+
+    const NODE_DATA = {
+      r_vue: {
+        layer: '进程 1 · 渲染进程（页面上下文）', layerColor: 'var(--chart-1)',
+        title: 'Vue 对话前端（会话 101）', javaAnalogy: '浏览器里的 Vue3 单页应用',
+        proto: '仅调 window.desk（contextBridge 暴露）',
+        responsibilities: ['维护会话 101 消息气泡、本地待发 FIFO 队列与草稿。', '对实时流做 80ms 节流打字机渲染，降低高频 DOM 重排。', '仅在用户点开过程时按单条消息懒加载事件并投影步骤。'],
+        redline: '拿不到 ipcRenderer、Node、本地文件与 SQLite 句柄。',
+        pitch: 'Vue 页面的能力菜单完全受限，只认 Preload 暴露的白名单。'
+      },
+      r_preload: {
+        layer: '进程 1 · 渲染进程（隔离上下文）', layerColor: 'var(--muted-foreground)',
+        title: 'Preload 隔离上下文（无状态薄代理）', javaAnalogy: '内嵌客户端的薄 RPC Client Stub',
+        proto: 'contextBridge + ipcRenderer.invoke / ipcRenderer.on',
+        responsibilities: ['物理上跑在渲染进程内部，但开启 contextIsolation 与页面隔离。', '通过 contextBridge.exposeInMainWorld 暴露 window.desk 白名单。', '下行监听时剥离 Electron 内部 _event 对象，只把干净 payload 交给 Vue。'],
+        redline: '不在 Main 进程中，也不是第 4 个独立进程；严禁夹带业务逻辑。',
+        pitch: 'Preload 是渲染进程里的“白名单传话筒”，零状态、零业务。'
+      },
+      m_ipc: {
+        layer: '进程 2 · Main 主控进程', layerColor: 'var(--chart-2)',
+        title: 'IPC 接入与推送层', javaAnalogy: 'Spring Controller + SSE/WS 推送出口',
+        proto: 'ipcMain.handle / webContents.send',
+        responsibilities: ['注册白名单通道接收前端 invoke 请求并转发业务编排。', '把实时流、工具卡片状态、终态和指标变更通过 webContents.send 推送至渲染进程。', '是渲染进程与主控进程之间的唯一双向通信口。'],
+        redline: '只做注册与转发，不在 IPC 注册文件里堆业务规则或 SQL。',
+        pitch: '所有前端调用进 Main 的第一站，也是流式结果出 Main 的最后一站。'
+      },
+      m_orch: {
+        layer: '进程 2 · Main 主控进程', layerColor: 'var(--chart-2)',
+        title: '会话 101 编排与备料', javaAnalogy: '核心业务 Service（聚合编排 + 记账）',
+        proto: 'SQLite 唯一读写 + 派发 postMessage',
+        responsibilities: ['做会话 101 单会话互斥检查，开轮立刻写入用户提问与运行中占位。', '读 SQLite 备料（提示主体 / 长期记忆 / 摘要 / 裁剪历史 / 模型配置）并算配置指纹。', '生成途中每 3s 落草稿，每步结束随检查点事务写入事件与指标，终态后触发旁路判定。'],
+        redline: '严禁在主进程运行长耗时模型推理循环。',
+        pitch: 'Main 是管家兼账房：一进一出独占读写 SQLite。'
+      },
+      m_side: {
+        layer: '进程 2 · Main 主控进程', layerColor: 'var(--chart-2)',
+        title: '轮后事件驱动旁路判定', javaAnalogy: '领域事件监听器（@Async EventListener）',
+        proto: '终态事件驱动（非 5 分钟定时轮询）',
+        responsibilities: ['每轮刚落完终态时异步触发（fire-and-forget），不阻断下一轮对话。', '短期摘要：无摘要 / 距上次 ≥ 20 轮 / 上下文 ≥ 80% 时触发压缩。', '长期记忆：开关开启、记忆为空或距上次超 5 分钟冷却期且有新消息时触发。'],
+        redline: '没有“每 5 分钟扫库”的定时任务；失败只记日志、保留旧值。',
+        pitch: '5 分钟是长期记忆的冷却节流阀，真正的触发器是“每轮对话结束”。'
+      },
+      m_host: {
+        layer: '进程 2 · Main 主控进程', layerColor: 'var(--chart-2)',
+        title: 'Worker 托管网关', javaAnalogy: '进程池托管代理 + RPC Client',
+        proto: "worker.postMessage / worker.on('message')",
+        responsibilities: ['按需懒启动唯一的 Agent Worker 子进程（utilityProcess.fork）。', '通过 worker.postMessage 下发运行输入、急停、旁路补全任务。', '通过 worker.on("message") 按 sessionId / requestId 路由回传事件与崩溃统一结算。'],
+        redline: '不走 ipcRenderer/ipcMain，必须走 utilityProcess 原生结构化消息通道。',
+        pitch: 'Renderer 与 Worker 永不直连，全部由 Main 居中转接。'
+      },
+      w_port: {
+        layer: '进程 3 · Agent Worker 进程', layerColor: 'var(--warning)',
+        title: 'process.parentPort 收发口', javaAnalogy: 'MQ Consumer / Producer + 微批冲刷器',
+        proto: 'process.parentPort.on / postMessage',
+        responsibilities: ['监听 Main 发来的指令并分发至对应会话实例或旁路补全通道。', '把高频文字/思考碎片按会话做 40ms 微批合并后回推 Main。', '发射 tool_start / tool_end / checkpoint / done 等结构事件前强制先冲刷缓冲。'],
+        redline: '禁止让工具开始事件“超车”尚未冲刷的前置正文碎片。',
+        pitch: 'Worker 这侧对接 postMessage 的端口叫 process.parentPort。'
+      },
+      w_inst: {
+        layer: '进程 3 · Agent Worker 进程', layerColor: 'var(--warning)',
+        title: '会话 101 运行时实例', javaAnalogy: '按租户/会话隔离的热态内存实例',
+        proto: '内存池按 sessionId=101 缓存复用',
+        responsibilities: ['首次或指纹变化时新建实例，追加实际工具使用说明书并装填历史对话。', '驱动 ReAct 双轮循环：第 1 次问大模型 → 调 bash 查目录 → 第 2 次喂回清单总结。', '指纹未变时下次追问直接复用内存热实例，零冷启动。'],
+        redline: '严禁直连 SQLite；异常重试在同一上下文续写，不重放已完成工具。',
+        pitch: '1 个 Worker 进程内按 sessionId 隔离维护 N 个实例，并行不串味。'
+      },
+      w_tool: {
+        layer: '进程 3 · Agent Worker 进程', layerColor: 'var(--warning)',
+        title: 'bash / read + 本地护栏', javaAnalogy: '本地执行器 + AOP 安全拦截器',
+        proto: '子进程 exec（项目根目录，输出上限截断）',
+        responsibilities: ['本例中 read 专读单文件，列目录由模型选择 bash 执行 ls -la docs。', '执行前过贴身护栏：无高危命令、无越界写入 → 零跨进程直接放行，不弹审批。', '拿到真实文件清单后经长度截断保护回填给 101 实例上下文。'],
+        redline: '若改成删桌面文件，才会在 Worker 内原地挂起反向回调 Main 管控审批。',
+        pitch: '纯查项目目录这种安全操作在 Worker 本地直接放行，毫不打扰用户。'
+      },
+      w_model: {
+        layer: '进程 3 · Agent Worker 进程', layerColor: 'var(--chart-3)',
+        title: '模型统一客户端', javaAnalogy: 'Feign 统一 AI 调用客户端',
+        proto: 'OpenAI 兼容流式与一次性补全 HTTP',
+        responsibilities: ['统一屏蔽多供应商差异，注入默认 2min 超时、多模态声明与请求追踪拦截。', '同时服务 101 实例的流式 ReAct 推理与旁路通道的一次性补全。', '异常时清理未消费追踪记录，防止与后续响应错位配对。'],
+        redline: '禁止在业务分支散落零散 HTTP 模型请求。',
+        pitch: '不管主对话还是后台总结记忆，统统走这一扇门调外部大模型。'
+      },
+      w_side: {
+        layer: '进程 3 · Agent Worker 进程', layerColor: 'var(--warning)',
+        title: '旁路一次性补全通道', javaAnalogy: '@Async 无状态后台计算任务',
+        proto: 'parentPort 接收 summary/memory-generate',
+        responsibilities: ['接收 Main 派发的会话摘要或长期记忆转录文本。', '调用模型统一客户端做一次不带工具的轻补全，不碰 101 主对话上下文。', '将生成结果经 parentPort.postMessage 原样回传给 Main 写库。'],
+        redline: '失败仅回传错误消息，绝不触发工具调用或阻断主对话。',
+        pitch: '摘要和记忆是 Worker 替 Main 干的“一次性文字压缩外包活”。'
+      },
+      ext_db: {
+        layer: '本地持久化边界', layerColor: 'var(--chart-4)',
+        title: 'SQLite 本地唯一主库', javaAnalogy: 'MySQL（唯一权威主库）',
+        proto: '仅 Main 主控进程独占读写',
+        responsibilities: ['存储会话、用户/助手消息正文、模型与 bash 过程事件、摘要与长期记忆。', '保存 3s 定时草稿与每步检查点，支撑崩溃恢复与轨 3 按需查看过程。', '原始模型响应与工具结果永久保留，作为重建历史的唯一真相源。'],
+        redline: '严禁 Agent Worker 与渲染进程直连 SQLite。',
+        pitch: '把写权限锁死在 Main 一个进程里，彻底杜绝本地并发锁冲突。'
+      },
+      ext_llm: {
+        layer: '外部算力边界', layerColor: 'var(--chart-3)',
+        title: '外部大模型 API', javaAnalogy: '第三方云端推理服务集群',
+        proto: 'HTTPS SSE 流式 / 非流式补全',
+        responsibilities: ['第 1 次推理：判断自己摸不到硬盘，返回 bash: ls -la docs 工具指令。', '第 2 次推理：读取回喂的真实文件清单，流式生成中文总结答案。', '旁路补全：按需提炼短期会话摘要或项目长期记忆。'],
+        redline: '密钥不落日志明文；敏感配置仅经 Main 下发给 Worker 使用。',
+        pitch: '大模型只是云端“大脑”，看不到本地硬盘，全靠 Worker 手脚代查。'
+      },
+      ext_fs: {
+        layer: '本地文件系统边界', layerColor: 'var(--chart-4)',
+        title: '本地 docs/ 工作目录', javaAnalogy: '项目受控工作目录',
+        proto: 'Worker 内 bash 子进程（cwd=项目根目录）',
+        responsibilities: ['承接会话 101 的只读目录列举 ls -la docs，返回真实文件列表。', '属于项目信任工作区范围，读操作直接放行。', '核心系统目录与用户凭证目录即使完全访问也硬禁写。'],
+        redline: '所有写入类动作必须经过路径与命令护栏校验。',
+        pitch: '真正触碰你电脑硬盘的不是大模型，也不是 Main，而是 Worker 的工具。'
+      }
+    };
+
+    const STEP_DATA = {
+      s1: {
+        num: '01', phase: '阶段 1 · 入站与业务备料', color: 'var(--chart-2)',
+        title: '接单入站（Vue → Preload → Main）',
+        proto: 'contextBridge → ipcRenderer.invoke → ipcMain.handle',
+        desc: 'Vue 校验会话 101 队列并先画占位气泡，经 Preload 白名单代理通过 Electron IPC 把请求交给 Main 主进程。',
+        actions: ['Vue 判断 101 空闲则立即发请求，正忙则进 101 内存 FIFO 队列等待。', 'Preload 隔离上下文把 window.desk.chat.send 转成 ipcRenderer.invoke("desk:chat:send")。', 'Main 的 ipcMain.handle 接单并校验证件附件合法性后交给编排层。'],
+        why: 'Preload 隔离了底层权限，Vue 页面无法直接碰 IPC 和 Node。',
+        pitch: '点完发送的第一关不是进 Worker，而是先过渲染进程里的 Preload 白名单安检门。',
+        archNodes: ['r_vue', 'r_preload', 'm_ipc'],
+        archEdges: ['e_bridge', 'e_ipc_up']
+      },
+      s2: {
+        num: '02', phase: '阶段 1 · 入站与业务备料', color: 'var(--chart-2)',
+        title: '开单落占位 + 读 SQLite 备料算指纹',
+        proto: 'Main ↔ SQLite + webContents.send',
+        desc: 'Main 做单会话互斥，先往 SQLite 写入提问和运行中占位，再读库拼好系统提示主体/裁剪历史并算出配置指纹。',
+        actions: ['确认 101 没有在途轮次后，立即在 SQLite 插入用户消息和 running 状态助手占位。', '读库装配提示主体（指令/记忆/摘要/索引/权限）、历史对话与模型配置，计算配置装配指纹。', '经 webContents.send 广播轮次开始事件给前端。'],
+        why: '提问落盘先于调模型，断电不丢问题；业务级备料收口 Main 让 Worker 保持无状态。',
+        pitch: '这一步 Worker 还没出场——Main 已经把记账和后厨备料全干完了。',
+        archNodes: ['m_ipc', 'm_orch', 'ext_db', 'r_preload', 'r_vue'],
+        archEdges: ['e_m_ipc_orch', 'e_m_orch_db', 'e_ipc_down', 'e_bridge']
+      },
+      s3: {
+        num: '03', phase: '阶段 1 · 入站与业务备料', color: 'var(--warning)',
+        title: 'postMessage 下发 Worker，复用/建 101 实例',
+        proto: 'worker.postMessage → process.parentPort.on',
+        desc: 'Main 经 utilityProcess 双向通道把纯数据备料发给 Worker，Worker 按 sessionId=101 和指纹复用或新建实例。',
+        actions: ['Main 调用 worker.postMessage({ type: "run", input }) 跨进程投递。', 'Worker 的 process.parentPort 收到消息，去内存池 runtimes.get(101) 比对指纹。', '指纹一致直接复用热实例；首次或变了则新建，并在提示末尾追加工具说明、装填历史。'],
+        why: 'Main ↔ Worker 走独立的 utilityProcess 消息管道，避免堵塞 Electron UI 主循环。',
+        pitch: '这就是两段式拼装的第二段：101 号厨师拿到备料后，把工具说明书和历史装上案板。',
+        archNodes: ['m_orch', 'm_host', 'w_port', 'w_inst'],
+        archEdges: ['e_m_orch_host', 'e_pipe_down', 'e_w_port_inst']
+      },
+      s4: {
+        num: '04', phase: '阶段 2 · ReAct 双轮查询目录', color: 'var(--warning)',
+        title: '第 1 次调外部大模型 → 返回 bash: ls -la docs',
+        proto: 'HTTPS SSE + parentPort.postMessage(tool_start)',
+        desc: '模型在云端看不到硬盘，决定返回工具调用指令 bash: ls -la docs；Worker 先强冲刷缓冲再推 tool_start。',
+        actions: ['101 实例经模型统一客户端发起第 1 次流式请求（附带工具定义清单）。', '大模型识别“查目录”意图，返回结构化调用 bash({ command: "ls -la docs" })。', 'Worker 先强冲刷前置思考缓冲，再经 parentPort 推 tool_start → Main → 前端展示工具卡片。'],
+        why: '必须先强冲刷再发 tool_start，避免思考文本和工具卡片穿插乱序。',
+        pitch: '第一次问大模型并不是让它“回答”，而是让大脑下达“去查哪个目录”的指令。',
+        archNodes: ['w_inst', 'w_model', 'ext_llm', 'w_port', 'm_host', 'm_ipc', 'r_preload', 'r_vue'],
+        archEdges: ['e_w_inst_model', 'e_model_llm', 'e_w_port_inst', 'e_pipe_up', 'e_m_orch_host', 'e_m_ipc_orch', 'e_ipc_down', 'e_bridge']
+      },
+      s5: {
+        num: '05', phase: '阶段 2 · ReAct 双轮查询目录', color: 'var(--chart-4)',
+        title: '本地护栏零 IPC 直放 → 查本地 docs/ 目录',
+        proto: 'Worker 本地护栏 + exec(ls -la docs) + tool_end',
+        desc: 'bash 工具过本地高危与路径护栏（纯读无越界写入 → 零跨进程直放），读取 docs/ 真实清单并回填给 101 实例。',
+        actions: ['静态检测无危险命令、无越界写入目标，直接在 Worker 本地放行（不弹窗、不惊动 Main）。', '在项目工作目录下执行 ls -la docs，获取真实文件清单并做统一长度截断保护。', '经 parentPort 推 tool_end 通知界面完成，并把清单作为 toolResult 塞回 101 内存上下文。'],
+        why: '安全闸门贴紧工具执行点，正常读操作零 IPC 延迟；截断防止大目录打穿上下文。',
+        pitch: '如果这句是“删掉桌面文件”，护栏才会原地挂起走反向回调找 Main 弹窗审批。',
+        archNodes: ['w_inst', 'w_tool', 'ext_fs', 'w_port', 'm_host'],
+        archEdges: ['e_w_inst_tool', 'e_tool_fs', 'e_w_port_inst', 'e_pipe_up']
+      },
+      s6: {
+        num: '06', phase: '阶段 2 · ReAct 双轮查询目录', color: 'var(--warning)',
+        title: '第 2 次调外部大模型（带清单流式总结）',
+        proto: 'ReAct 循环 → 模型统一客户端 → HTTPS SSE',
+        desc: '101 实例携带刚才拿到的真实目录清单再次请求外部大模型，模型流式吐出最终中文总结直至 stop。',
+        actions: ['ReAct 内层循环自动把 toolResult 追加进上下文，发起第 2 次大模型请求。', '大模型读懂真实文件清单，开始流式输出中文回复（如目录分两组、共多少篇）。', '直至返回 stopReason="stop"，若还想看某篇文件正文则继续循环。'],
+        why: '内层循环留在 Worker 内闭环完成，不必每调一次工具就跨进程全量重传历史。',
+        pitch: '查完本地目录再喂回大脑，大模型才真正写出不靠瞎编的准确回答。',
+        archNodes: ['w_inst', 'w_model', 'ext_llm'],
+        archEdges: ['e_w_inst_model', 'e_model_llm']
+      },
+      s7: {
+        num: '07', phase: '阶段 3 · 双轨实时回流与落库', color: 'var(--chart-3)',
+        title: '【轨 1 实时流】40ms 微批 → 80ms 节流打字机',
+        proto: 'parentPort.postMessage → webContents.send → ipcRenderer.on',
+        desc: '推理流式碎片先在 Worker 按 40ms 微批合并，经 Main 不写库透传给 Preload 剥壳，Vue 80ms 节流渲染。',
+        actions: ['Worker 的 parentPort 收发口把高频 token 按会话做 40ms 微批合并，降低 IPC 开销。', 'Main 收到后不逐字写库，直接经 webContents.send 透传至渲染进程。', 'Preload 的 ipcRenderer.on 剥掉内部 _event 后回调 Vue，按 80ms 节流顺滑展示。'],
+        why: '双级微批/节流减震，彻底避免逐 token 跨进程和写库卡死桌面 UI。',
+        pitch: '流畅打字机的秘密：Worker 合一批、Main 不落库直转、Vue 节流刷。',
+        archNodes: ['w_port', 'm_host', 'm_ipc', 'r_preload', 'r_vue'],
+        archEdges: ['e_pipe_up', 'e_m_orch_host', 'e_m_ipc_orch', 'e_ipc_down', 'e_bridge']
+      },
+      s8: {
+        num: '08', phase: '阶段 3 · 双轨实时回流与落库', color: 'var(--chart-2)',
+        title: '【轨 2 持久化】3s 草稿 + 检查点事务写 SQLite',
+        proto: 'checkpoint → Main 事务写 SQLite → 终态出队',
+        desc: '生成中 Main 每 3s 落草稿；每步结束 Worker 回传 checkpoint，Main 事务写入模型/bash 事件与终态，前端消费队列。',
+        actions: ['长回复途中 Main 每 3 秒写一次草稿到运行中记录，防止突然断电全丢。', '每步模型结束 Worker 回传 checkpoint 快照，Main 单事务幂等写入事件、正文和 Token 指标。', '终态落盘后广播完成事件给前端；若 101 待发队列里还有下一句，自动顺序发送。'],
+        why: 'Worker 全程严禁碰 SQLite，由 Main 唯一写库消灭并发锁冲突与脏写。',
+        pitch: '一边像流一样飞快展示，一边像账本一样稳稳按事务写进 SQLite。',
+        archNodes: ['w_inst', 'w_port', 'm_host', 'm_orch', 'ext_db', 'm_ipc', 'r_preload', 'r_vue'],
+        archEdges: ['e_w_port_inst', 'e_pipe_up', 'e_m_orch_host', 'e_m_orch_db', 'e_m_ipc_orch', 'e_ipc_down', 'e_bridge']
+      },
+      s9: {
+        num: '09', phase: '阶段 4 · 轮后旁路与按需观测', color: 'var(--chart-4)',
+        title: '轮后事件驱动旁路：摘要与长期记忆更新',
+        proto: '终态事件触发 → postMessage ↔ parentPort → 旁路补全',
+        desc: '非 5 分钟定时扫！每轮刚落完终态时 Main 异步判定摘要（20轮/80%）和记忆（5min 冷却），派 Worker 调大模型再写库。',
+        actions: ['终态后 Main fire-and-forget 触发判定：摘要（无/≥20轮/≥80%）或记忆（空/距上次超 5 分钟且有新消息）。', 'Main 读 SQLite 拼 ≤6 万字转录，经 worker.postMessage 派给 Worker 旁路补全通道。', 'Worker 调外部大模型做无工具轻补全并经 parentPort 回传，由 Main 写 SQLite（失败保留旧值）。'],
+        why: '不聊天零后台空转；聊完立刻按条件判定；5 分钟冷却防连续发消息刷爆 Token。',
+        pitch: '没有每 5 分钟扫库的定时任务——5 分钟只是长期记忆的冷却节流阀。',
+        archNodes: ['m_orch', 'm_side', 'ext_db', 'm_host', 'w_port', 'w_side', 'w_model', 'ext_llm'],
+        archEdges: ['e_m_orch_side', 'e_m_side_db', 'e_m_side_host', 'e_pipe_down', 'e_w_port_side', 'e_w_side_model', 'e_model_llm', 'e_pipe_up']
+      },
+      s10: {
+        num: '10', phase: '阶段 4 · 轮后旁路与按需观测', color: 'var(--chart-1)',
+        title: '【轨 3 按需观测】展开工具卡片惰性查 SQLite',
+        proto: 'window.desk.session.messageEvents → invoke → SQLite',
+        desc: '事后点开 101 某条消息的“工具过程”，经 Preload/IPC 只查该条消息关联的过程事件，前端实时投影步骤明细。',
+        actions: ['打开会话默认只加载用户和助手正文，首屏完全不拉取庞大的工具输出明细。', '用户主动点开过程时，Vue 调 session.messageEvents(101, messageId)。', 'Preload 经 ipcRenderer.invoke 转发 Main 查 SQLite，返回事件后前端投影出刚才的 bash 调用详情。'],
+        why: '不建冗余步骤表，存明细按需查，兼顾长会话秒开和深度可观测。',
+        pitch: '点开哪条消息，才去查那一条的 bash 过程事件。',
+        archNodes: ['r_vue', 'r_preload', 'm_ipc', 'm_orch', 'ext_db'],
+        archEdges: ['e_bridge', 'e_ipc_up', 'e_m_ipc_orch', 'e_m_orch_db', 'e_ipc_down']
+      }
+    };
+
+    const PROTO_CHEAT_HTML = `
+      <div class="space-y-3">
+        <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
+          <div class="text-xs font-semibold text-[var(--foreground)]">上半段｜渲染进程 ↔ Main 主进程</div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Preload <strong class="text-[var(--foreground)]">物理在渲染进程内</strong>（开启上下文隔离），通过 <code class="font-mono text-[var(--code-foreground)]">contextBridge</code> 暴露白名单菜单；真正跨进程靠 Electron IPC：
+          </p>
+          <ul class="text-xs text-[var(--muted-foreground)] list-disc pl-4 space-y-1">
+            <li>请求/响应：<code class="font-mono text-[var(--code-foreground)]">ipcRenderer.invoke</code> → <code class="font-mono text-[var(--code-foreground)]">ipcMain.handle</code></li>
+            <li>主动推流：<code class="font-mono text-[var(--code-foreground)]">webContents.send</code> → <code class="font-mono text-[var(--code-foreground)]">ipcRenderer.on</code></li>
+          </ul>
+        </div>
+        <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
+          <div class="text-xs font-semibold text-[var(--foreground)]">下半段｜Main 主进程 ↔ Agent Worker</div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            不走 ipcRenderer/ipcMain，走 Electron <code class="font-mono text-[var(--code-foreground)]">utilityProcess</code> 原生双向消息管道：
+          </p>
+          <ul class="text-xs text-[var(--muted-foreground)] list-disc pl-4 space-y-1">
+            <li>Main 发：<code class="font-mono text-[var(--code-foreground)]">worker.postMessage(...)</code></li>
+            <li>Worker 收/发：<code class="font-mono text-[var(--code-foreground)]">process.parentPort.on / postMessage</code></li>
+            <li>Main 收：<code class="font-mono text-[var(--code-foreground)]">worker.on('message', ...)</code></li>
+          </ul>
+        </div>
+        <div class="p-3 rounded-lg border space-y-1" style="background: color-mix(in srgb, var(--error) 8%, var(--card)); border-color: color-mix(in srgb, var(--error) 35%, var(--border));">
+          <div class="text-xs font-semibold text-[var(--error)]">两条物理红线</div>
+          <p class="text-xs text-[var(--foreground)] leading-relaxed">
+            1. 渲染进程与 Worker 永不直连，必须以 Main 为唯一中转枢纽；<br />
+            2. Worker 严禁直连 SQLite，所有写库与读库均收口在 Main。
+          </p>
+        </div>
+        <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1">
+          <div class="text-xs font-semibold text-[var(--foreground)]">本例摘要 / 记忆触发速记</div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            不是“5 分钟定时任务扫描”，而是每轮对话终态后<strong class="text-[var(--foreground)]">事件驱动异步判定</strong>；5 分钟是长期记忆的冷却节流阀，摘要按「空 / ≥20轮 / ≥80%」触发。
+          </p>
+        </div>
+      </div>
+    `;
+
+    const stepKeys = Object.keys(STEP_DATA);
+    const nodeKeys = Object.keys(NODE_DATA);
+
+    let state = {
+      view: 'arch',          // 'arch' | 'seq'
+      activeStep: null,      // null (全景) | 's1'..'s10'
+      selectedNode: 'r_preload',
+      tab: 'detail',         // 'detail' | 'proto' | 'mermaid'
+      mermaidTab: 'arch',    // 'arch' | 'seq'
+      scale: 1, tx: 0, ty: 0
+    };
+
+    const svgArch = document.getElementById('svg-arch');
+    const svgSeq = document.getElementById('svg-seq');
+    const pzArch = document.getElementById('pan-zoom-arch');
+    const pzSeq = document.getElementById('pan-zoom-seq');
+    const viewport = document.getElementById('canvas-viewport');
+    const stepPills = document.getElementById('step-pills');
+    const stepReadout = document.getElementById('step-readout');
+    const btnStepAll = document.getElementById('btn-step-all');
+    const bannerDot = document.getElementById('banner-dot');
+    const bannerTitle = document.getElementById('banner-title');
+    const bannerDesc = document.getElementById('banner-desc');
+    const bannerProto = document.getElementById('banner-proto');
+    const inspectorBody = document.getElementById('inspector-body');
+    const mobileSheet = document.getElementById('mobile-sheet');
+    const mobileSheetBody = document.getElementById('mobile-sheet-body');
+    const zoomReadout = document.getElementById('zoom-readout');
+    const mZoomReadout = document.getElementById('m-zoom-readout');
+    const toast = document.getElementById('toast');
+
+    // 初始化 10 步胶囊
+    stepKeys.forEach(k => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.pill = k;
+      btn.className = 'step-pill shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-mono border transition';
+      btn.textContent = STEP_DATA[k].num;
+      btn.title = STEP_DATA[k].title;
+      btn.addEventListener('click', () => {
+        state.activeStep = k;
+        state.tab = 'detail';
+        renderAll();
+      });
+      stepPills.appendChild(btn);
+    });
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.add('hidden'), 1800);
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast('Mermaid 源码已复制')).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); showToast('Mermaid 源码已复制'); }
+      catch (e) { showToast('复制失败，请手动选中复制'); }
+      document.body.removeChild(ta);
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function renderDetailHtml() {
+      if (state.activeStep) {
+        const s = STEP_DATA[state.activeStep];
+        const jumpTarget = state.view === 'arch' ? 'seq' : 'arch';
+        const jumpLabel = state.view === 'arch' ? '切到时序图看这一行' : '切到架构图看高亮通道';
+        return `
+          <div class="space-y-3">
+            <div class="space-y-1.5">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">步骤 ${escapeHtml(s.num)} / 10</span>
+                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs bg-[var(--content)] border border-[var(--card-border)] text-[var(--muted-foreground)]">
+                  <span class="w-2 h-2 rounded-full" style="background:${s.color}"></span>${escapeHtml(s.phase)}
+                </span>
+              </div>
+              <h2 class="text-base font-semibold text-[var(--foreground)]">${escapeHtml(s.title)}</h2>
+              <div class="px-2 py-1 rounded-md text-xs font-mono bg-[var(--content)] border border-[var(--card-border)] text-[var(--code-foreground)] break-words">
+                ${escapeHtml(s.proto)}
+              </div>
+            </div>
+            <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
+              <div class="text-xs font-semibold text-[var(--foreground)]">这一步发生了什么</div>
+              <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc pl-4">
+                ${s.actions.map(a => `<li class="leading-relaxed">${escapeHtml(a)}</li>`).join('')}
+              </ul>
+            </div>
+            <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1">
+              <div class="text-xs font-semibold text-[var(--foreground)]">为什么这样设计</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(s.why)}</p>
+            </div>
+            <div class="p-3 rounded-lg border space-y-1" style="background: color-mix(in srgb, var(--primary) 8%, var(--card)); border-color: color-mix(in srgb, var(--primary) 32%, var(--border));">
+              <div class="text-xs font-semibold text-[var(--link)]">分享讲稿金句</div>
+              <p class="text-xs text-[var(--foreground)] leading-relaxed">“${escapeHtml(s.pitch)}”</p>
+            </div>
+            <button type="button" data-jump-view="${jumpTarget}" class="w-full py-2 px-3 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] hover:bg-[var(--accent)] transition">
+              ${jumpLabel} →
+            </button>
+          </div>
+        `;
+      }
+      const d = NODE_DATA[state.selectedNode] || NODE_DATA.r_preload;
+      return `
+        <div class="space-y-3">
+          <div class="space-y-1.5">
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--content)] border border-[var(--card-border)] text-[var(--muted-foreground)]">
+              <span class="w-2 h-2 rounded-full" style="background:${d.layerColor}"></span>${escapeHtml(d.layer)}
+            </span>
+            <h2 class="text-base font-semibold text-[var(--foreground)]">${escapeHtml(d.title)}</h2>
+            <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs border" style="background: color-mix(in srgb, var(--primary) 8%, var(--card)); border-color: color-mix(in srgb, var(--primary) 30%, var(--border));">
+              <span class="font-semibold text-[var(--link)]">Java 类比：</span>
+              <span class="text-[var(--foreground)]">${escapeHtml(d.javaAnalogy)}</span>
+            </div>
+            <div class="px-2 py-1 rounded-md text-xs font-mono bg-[var(--content)] border border-[var(--card-border)] text-[var(--code-foreground)]">
+              ${escapeHtml(d.proto)}
+            </div>
+          </div>
+          <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
+            <div class="text-xs font-semibold text-[var(--foreground)]">在 101 会话里的职责</div>
+            <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc pl-4">
+              ${d.responsibilities.map(r => `<li class="leading-relaxed">${escapeHtml(r)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="p-3 rounded-lg border space-y-1" style="background: color-mix(in srgb, var(--error) 8%, var(--card)); border-color: color-mix(in srgb, var(--error) 35%, var(--border));">
+            <div class="text-xs font-semibold text-[var(--error)]">边界红线</div>
+            <p class="text-xs text-[var(--foreground)] leading-relaxed">${escapeHtml(d.redline)}</p>
+          </div>
+          <div class="p-3 rounded-lg border space-y-1" style="background: color-mix(in srgb, var(--primary) 8%, var(--card)); border-color: color-mix(in srgb, var(--primary) 32%, var(--border));">
+            <div class="text-xs font-semibold text-[var(--link)]">分享讲稿金句</div>
+            <p class="text-xs text-[var(--foreground)] leading-relaxed">“${escapeHtml(d.pitch)}”</p>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMermaidHtml() {
+      const code = state.mermaidTab === 'seq' ? MERMAID_SEQ : MERMAID_ARCH;
+      const label = state.mermaidTab === 'seq' ? 'sequenceDiagram · 6 泳道 10 步' : 'flowchart TB · 物理进程与通信协议';
+      return `
+        <div class="space-y-3">
+          <div class="flex items-center gap-1 bg-[var(--content)] border border-[var(--border)] rounded-lg p-1">
+            <button type="button" data-mt="arch" class="flex-1 py-1 rounded text-xs font-medium ${state.mermaidTab === 'arch' ? 'bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)]' : 'text-[var(--muted-foreground)]'}">视图 A 源码</button>
+            <button type="button" data-mt="seq" class="flex-1 py-1 rounded text-xs font-medium ${state.mermaidTab === 'seq' ? 'bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)]' : 'text-[var(--muted-foreground)]'}">视图 B 源码</button>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs text-[var(--muted-foreground)]">${label}</p>
+            <button type="button" data-copy-mermaid="1" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition">复制源码</button>
+          </div>
+          <pre class="p-3 rounded-lg bg-[var(--content)] border border-[var(--border)] text-xs font-mono leading-relaxed text-[var(--code-foreground)] overflow-x-auto whitespace-pre">${escapeHtml(code)}</pre>
+        </div>
+      `;
+    }
+
+    function getPanelContent() {
+      if (state.tab === 'proto') return PROTO_CHEAT_HTML;
+      if (state.tab === 'mermaid') return renderMermaidHtml();
+      return renderDetailHtml();
+    }
+
+    function bindDynamicHandlers(container) {
+      container.querySelectorAll('[data-copy-mermaid]').forEach(btn => {
+        btn.addEventListener('click', () => copyText(state.mermaidTab === 'seq' ? MERMAID_SEQ : MERMAID_ARCH));
+      });
+      container.querySelectorAll('[data-mt]').forEach(btn => {
+        btn.addEventListener('click', () => { state.mermaidTab = btn.dataset.mt; renderInspector(); });
+      });
+      container.querySelectorAll('[data-jump-view]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.view = btn.dataset.jumpView;
+          state.mermaidTab = state.view;
+          resetView();
+          renderAll();
+        });
+      });
+    }
+
+    function renderInspector() {
+      document.querySelectorAll('.inspector-tab').forEach(btn => {
+        const active = btn.dataset.tab === state.tab;
+        btn.classList.toggle('border-[var(--primary)]', active);
+        btn.classList.toggle('text-[var(--foreground)]', active);
+        btn.classList.toggle('bg-[var(--card)]', active);
+        btn.classList.toggle('border-transparent', !active);
+        btn.classList.toggle('text-[var(--muted-foreground)]', !active);
+      });
+      inspectorBody.innerHTML = getPanelContent();
+      bindDynamicHandlers(inspectorBody);
+
+      document.querySelectorAll('.m-tab').forEach(btn => {
+        const active = btn.dataset.mtab === state.tab;
+        btn.classList.toggle('bg-[var(--accent)]', active);
+        btn.classList.toggle('text-[var(--foreground)]', active);
+        btn.classList.toggle('text-[var(--muted-foreground)]', !active);
+      });
+      mobileSheetBody.innerHTML = getPanelContent();
+      bindDynamicHandlers(mobileSheetBody);
+    }
+
+    function renderAll() {
+      // 双视图切换
+      document.querySelectorAll('.view-btn').forEach(btn => {
+        const active = btn.dataset.view === state.view;
+        btn.classList.toggle('bg-[var(--primary)]', active);
+        btn.classList.toggle('text-[var(--primary-foreground)]', active);
+        btn.classList.toggle('text-[var(--muted-foreground)]', !active);
+      });
+      svgArch.classList.toggle('hidden', state.view !== 'arch');
+      svgSeq.classList.toggle('hidden', state.view !== 'seq');
+
+      // 步进条状态
+      const isAll = state.activeStep === null;
+      btnStepAll.classList.toggle('bg-[var(--primary)]', isAll);
+      btnStepAll.classList.toggle('text-[var(--primary-foreground)]', isAll);
+      btnStepAll.classList.toggle('text-[var(--foreground)]', !isAll);
+      stepReadout.textContent = isAll ? '全景' : `${STEP_DATA[state.activeStep].num} / 10`;
+
+      document.querySelectorAll('.step-pill').forEach(btn => {
+        const active = btn.dataset.pill === state.activeStep;
+        btn.classList.toggle('bg-[var(--primary)]', active);
+        btn.classList.toggle('text-[var(--primary-foreground)]', active);
+        btn.classList.toggle('border-[var(--primary)]', active);
+        btn.classList.toggle('bg-[var(--content)]', !active);
+        btn.classList.toggle('text-[var(--foreground)]', !active);
+        btn.classList.toggle('border-[var(--border)]', !active);
+      });
+
+      // 导语栏
+      if (isAll) {
+        bannerDot.style.background = 'var(--primary)';
+        bannerTitle.textContent = '全景总览：';
+        bannerDesc.textContent = '点击任意步骤（01~10），视图 A 自动点亮走过的进程与通信原语线，视图 B 同步停在该行；按 V 键可快速切换双视图。';
+        bannerProto.textContent = '3 进程 · IPC + postMessage';
+      } else {
+        const s = STEP_DATA[state.activeStep];
+        bannerDot.style.background = s.color;
+        bannerTitle.textContent = `步骤 ${s.num}｜${s.title}：`;
+        bannerDesc.textContent = s.desc;
+        bannerProto.textContent = s.proto;
+      }
+
+      // 视图 A 高亮
+      const activeNodes = isAll ? null : new Set(STEP_DATA[state.activeStep].archNodes);
+      const activeEdges = isAll ? null : new Set(STEP_DATA[state.activeStep].archEdges);
+      document.querySelectorAll('#svg-arch .arch-node').forEach(el => {
+        const id = el.dataset.node;
+        el.classList.toggle('is-dimmed', activeNodes ? !activeNodes.has(id) : false);
+        el.classList.toggle('is-selected', isAll && id === state.selectedNode);
+      });
+      document.querySelectorAll('#svg-arch .arch-edge').forEach(el => {
+        const id = el.dataset.edge;
+        const dim = activeEdges ? !activeEdges.has(id) : false;
+        const path = el.querySelector('.edge-path');
+        const isDashed = path && path.hasAttribute('stroke-dasharray');
+        el.classList.toggle('is-dimmed', dim);
+        el.classList.toggle('is-animated', !dim && !isAll && isDashed);
+        el.classList.toggle('is-animated-solid', !dim && !isAll && !isDashed);
+      });
+
+      // 视图 B 高亮
+      document.querySelectorAll('#svg-seq .seq-step').forEach(el => {
+        const id = el.dataset.step;
+        const selected = id === state.activeStep;
+        const dim = !isAll && !selected;
+        const hasDashed = Array.from(el.querySelectorAll('.edge-path')).some(p => p.hasAttribute('stroke-dasharray'));
+        el.classList.toggle('is-dimmed', dim);
+        el.classList.toggle('is-selected', selected);
+        el.classList.toggle('is-animated', selected && hasDashed);
+        el.classList.toggle('is-animated-solid', selected && !hasDashed);
+      });
+
+      renderInspector();
+    }
+
+    function stepMove(delta) {
+      if (state.activeStep === null) {
+        state.activeStep = delta > 0 ? stepKeys[0] : stepKeys[stepKeys.length - 1];
+      } else {
+        const idx = stepKeys.indexOf(state.activeStep);
+        state.activeStep = stepKeys[(idx + delta + stepKeys.length) % stepKeys.length];
+      }
+      state.tab = 'detail';
+      renderAll();
+    }
+
+    function activeLayer() { return state.view === 'arch' ? pzArch : pzSeq; }
+    function activeCenter() { return state.view === 'arch' ? [620, 400] : [660, 490]; }
+    function activeWidth() { return state.view === 'arch' ? 1240 : 1320; }
+    function activeSvg() { return state.view === 'arch' ? svgArch : svgSeq; }
+
+    function applyTransform() {
+      const t = `translate(${state.tx}, ${state.ty}) scale(${state.scale})`;
+      pzArch.setAttribute('transform', state.view === 'arch' ? t : 'translate(0,0) scale(1)');
+      pzSeq.setAttribute('transform', state.view === 'seq' ? t : 'translate(0,0) scale(1)');
+      const pct = `${Math.round(state.scale * 100)}%`;
+      zoomReadout.textContent = pct;
+      mZoomReadout.textContent = pct;
+    }
+
+    function clampScale(s) { return Math.min(2.2, Math.max(0.65, Number(s.toFixed(2)))); }
+    function zoomBy(delta) {
+      const prev = state.scale;
+      const next = clampScale(prev + delta);
+      const ratio = next / prev;
+      const [cx, cy] = activeCenter();
+      state.tx = cx - (cx - state.tx) * ratio;
+      state.ty = cy - (cy - state.ty) * ratio;
+      state.scale = next;
+      applyTransform();
+    }
+    function resetView() { state.scale = 1; state.tx = 0; state.ty = 0; applyTransform(); }
+    function openMobileSheet(tab) { state.tab = tab; renderInspector(); mobileSheet.classList.remove('hidden'); }
+    function closeMobileSheet() { mobileSheet.classList.add('hidden'); }
+
+    // 视图切换
+    document.querySelectorAll('.view-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.view = btn.dataset.view;
+        state.mermaidTab = state.view;
+        resetView();
+        renderAll();
+      });
+    });
+
+    // 共享步进按钮
+    btnStepAll.addEventListener('click', () => { state.activeStep = null; renderAll(); });
+    document.getElementById('btn-step-prev').addEventListener('click', () => stepMove(-1));
+    document.getElementById('btn-step-next').addEventListener('click', () => stepMove(1));
+
+    // 点击架构节点
+    document.querySelectorAll('#svg-arch .arch-node').forEach(el => {
+      el.addEventListener('click', e => {
+        if (dragMoved) return;
+        e.stopPropagation();
+        state.activeStep = null;
+        state.selectedNode = el.dataset.node;
+        state.tab = 'detail';
+        renderAll();
+        if (window.innerWidth < 1024) openMobileSheet('detail');
+      });
+    });
+
+    // 点击时序行
+    document.querySelectorAll('#svg-seq .seq-step').forEach(el => {
+      el.addEventListener('click', e => {
+        if (dragMoved) return;
+        e.stopPropagation();
+        state.activeStep = el.dataset.step;
+        state.tab = 'detail';
+        renderAll();
+        if (window.innerWidth < 1024) openMobileSheet('detail');
+      });
+    });
+
+    // 右侧 / 移动端 Tab
+    document.querySelectorAll('.inspector-tab').forEach(btn => {
+      btn.addEventListener('click', () => { state.tab = btn.dataset.tab; renderInspector(); });
+    });
+    document.querySelectorAll('.m-tab').forEach(btn => {
+      btn.addEventListener('click', () => { state.tab = btn.dataset.mtab; renderInspector(); });
+    });
+    document.getElementById('btn-m-open-proto').addEventListener('click', () => openMobileSheet('proto'));
+    document.getElementById('btn-m-open-mermaid').addEventListener('click', () => openMobileSheet('mermaid'));
+    document.getElementById('btn-m-close').addEventListener('click', closeMobileSheet);
+    document.getElementById('mobile-sheet-backdrop').addEventListener('click', closeMobileSheet);
+    document.getElementById('btn-legend-toggle').addEventListener('click', () => {
+      document.getElementById('mobile-controls').classList.toggle('hidden');
+    });
+
+    // 缩放
+    document.getElementById('btn-zoom-in').addEventListener('click', () => zoomBy(0.15));
+    document.getElementById('btn-zoom-out').addEventListener('click', () => zoomBy(-0.15));
+    document.getElementById('btn-zoom-reset').addEventListener('click', resetView);
+    document.getElementById('btn-m-zoom-in').addEventListener('click', () => zoomBy(0.15));
+    document.getElementById('btn-m-zoom-out').addEventListener('click', () => zoomBy(-0.15));
+    document.getElementById('btn-m-zoom-reset').addEventListener('click', resetView);
+
+    // 拖拽平移
+    let dragging = false, dragMoved = false, startX = 0, startY = 0, originTx = 0, originTy = 0;
+    viewport.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      dragging = true; dragMoved = false; startX = e.clientX; startY = e.clientY; originTx = state.tx; originTy = state.ty;
+    });
+    window.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dx = e.clientX - startX, dy = e.clientY - startY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
+      if (!dragMoved) return;
+      const rect = activeSvg().getBoundingClientRect();
+      const factor = rect.width > 0 ? activeWidth() / rect.width : 1;
+      state.tx = originTx + dx * factor;
+      state.ty = originTy + dy * factor;
+      applyTransform();
+    });
+    window.addEventListener('pointerup', () => { dragging = false; setTimeout(() => { dragMoved = false; }, 0); });
+    viewport.addEventListener('wheel', e => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 0.12 : -0.12);
+    }, { passive: false });
+
+    // 键盘快捷
+    window.addEventListener('keydown', e => {
+      if (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      if (e.key === 'Escape') closeMobileSheet();
+      else if (e.key === 'ArrowRight') stepMove(1);
+      else if (e.key === 'ArrowLeft') stepMove(-1);
+      else if (e.key === 'v' || e.key === 'V') {
+        state.view = state.view === 'arch' ? 'seq' : 'arch';
+        state.mermaidTab = state.view;
+        resetView();
+        renderAll();
+      }
+    });
+
+    renderAll();
+    applyTransform();
+  </script>
+</body>
+</html>
