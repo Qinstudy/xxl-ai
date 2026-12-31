@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XXL-AI-Desk 图 5｜双层推理控制环、容错重试与异常生命周期图</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --content: #f1f5f9;
+      --card: #ffffff;
+      --sidebar: #f8fafc;
+      --border: #cbd5e1;
+      --card-border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --placeholder: #64748b;
+      --code-foreground: #1e293b;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #e2e8f0;
+      --secondary-foreground: #0f172a;
+      --accent: #e2e8f0;
+      --link: #2563eb;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+      --chart-1: #3b82f6;
+      --chart-2: #6366f1;
+      --chart-3: #0891b2;
+      --chart-4: #10b981;
+      --chart-5: #8b5cf6;
+      --chart-6: #ec4899;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --content: #111827;
+        --card: #1e293b;
+        --sidebar: #0f172a;
+        --border: #334155;
+        --card-border: #334155;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --placeholder: #64748b;
+        --code-foreground: #e2e8f0;
+        --primary: #60a5fa;
+        --primary-foreground: #0f172a;
+        --secondary: #334155;
+        --secondary-foreground: #f1f5f9;
+        --accent: #334155;
+        --link: #60a5fa;
+        --success: #4ade80;
+        --warning: #fbbf24;
+        --error: #f87171;
+        --chart-1: #60a5fa;
+        --chart-2: #818cf8;
+        --chart-3: #22d3ee;
+        --chart-4: #34d399;
+        --chart-5: #a78bfa;
+        --chart-6: #f472b6;
+      }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+    }
+    * { box-sizing: border-box; }
+    .arch-node {
+      cursor: pointer;
+      transition: opacity 0.2s ease, filter 0.2s ease;
+    }
+    .arch-node:hover .node-rect {
+      filter: brightness(1.06);
+      stroke-width: 2.2;
+    }
+    .arch-node.is-dimmed { opacity: 0.16; }
+    .arch-node.is-selected .node-rect { stroke-width: 2.8; }
+    .arch-edge { transition: opacity 0.2s ease; }
+    .arch-edge.is-dimmed { opacity: 0.14; }
+    .arch-edge.is-active .edge-path {
+      stroke-width: 2.8;
+      stroke-dasharray: 8 5;
+      animation: dash-flow 1.15s linear infinite;
+    }
+    @keyframes dash-flow {
+      from { stroke-dashoffset: 26; }
+      to { stroke-dashoffset: 0; }
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .canvas-grab { cursor: grab; }
+    .canvas-grab:active { cursor: grabbing; }
+
+    .zone-outer {
+      fill: color-mix(in srgb, var(--chart-2) 6%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-2) 55%, var(--border));
+    }
+    .zone-inner {
+      fill: color-mix(in srgb, var(--warning) 8%, var(--card));
+      stroke: color-mix(in srgb, var(--warning) 72%, var(--border));
+    }
+    .zone-abort {
+      fill: color-mix(in srgb, var(--chart-5) 6%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-5) 58%, var(--border));
+    }
+    .zone-crash {
+      fill: color-mix(in srgb, var(--chart-4) 6%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-4) 52%, var(--border));
+    }
+
+    .node-core { fill: var(--card); stroke: color-mix(in srgb, var(--warning) 78%, var(--border)); }
+    .node-judge { fill: var(--card); stroke: color-mix(in srgb, var(--chart-2) 72%, var(--border)); }
+    .node-done {
+      fill: color-mix(in srgb, var(--chart-4) 10%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-4) 76%, var(--border));
+    }
+    .node-trunc {
+      fill: color-mix(in srgb, var(--chart-3) 10%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-3) 76%, var(--border));
+    }
+    .node-retry {
+      fill: color-mix(in srgb, var(--warning) 10%, var(--card));
+      stroke: color-mix(in srgb, var(--warning) 82%, var(--border));
+    }
+    .node-error {
+      fill: color-mix(in srgb, var(--error) 9%, var(--card));
+      stroke: color-mix(in srgb, var(--error) 78%, var(--border));
+    }
+    .node-abort { fill: var(--card); stroke: color-mix(in srgb, var(--chart-5) 72%, var(--border)); }
+    .node-crash { fill: var(--card); stroke: color-mix(in srgb, var(--chart-4) 68%, var(--border)); }
+
+    .pill-bg { fill: var(--card); stroke: var(--border); }
+    .pill-red-bg {
+      fill: color-mix(in srgb, var(--error) 12%, var(--card));
+      stroke: color-mix(in srgb, var(--error) 64%, var(--border));
+    }
+    .pill-rev-bg {
+      fill: color-mix(in srgb, var(--chart-5) 12%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-5) 58%, var(--border));
+    }
+    .pill-stream-bg {
+      fill: color-mix(in srgb, var(--chart-3) 12%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-3) 56%, var(--border));
+    }
+    .pill-green-bg {
+      fill: color-mix(in srgb, var(--chart-4) 12%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-4) 58%, var(--border));
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="w-full max-w-[1640px] mx-auto px-3 sm:px-5 py-3 sm:py-4 space-y-3 min-w-0">
+    <!-- 顶部标题栏 -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 flex flex-col gap-3 min-w-0">
+      <div class="flex flex-wrap items-start justify-between gap-2 min-w-0">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--accent)] text-[var(--foreground)] border border-[var(--card-border)]">
+              图 5 · 容错与异常生命线
+            </span>
+            <h1 class="text-base sm:text-lg font-semibold tracking-tight text-[var(--foreground)]">
+              双层推理控制环、容错重试与异常生命周期图
+            </h1>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1">
+            内层 ReAct 工具闭环 + 外层截断续写与 5 次退避重试（不重放已完成工具）+ 主动急停与 Worker 崩溃自愈
+          </p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-legend-toggle" type="button" class="sm:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] hover:bg-[var(--accent)] transition">
+            图例与缩放
+          </button>
+          <div id="canvas-controls" class="hidden sm:flex items-center gap-1 bg-[var(--content)] border border-[var(--border)] rounded-lg p-1">
+            <button id="btn-zoom-out" type="button" title="缩小" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">－</button>
+            <span id="zoom-readout" class="text-xs font-mono tabular-nums px-1.5 text-[var(--muted-foreground)] min-w-[46px] text-center">100%</span>
+            <button id="btn-zoom-in" type="button" title="放大" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">＋</button>
+            <div class="w-px h-4 bg-[var(--border)] mx-0.5"></div>
+            <button id="btn-zoom-reset" type="button" title="重置视图" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">重置</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5 个剧本胶囊 -->
+      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" id="flow-tabs" role="tablist" aria-label="容错与异常推演剧本">
+        <button type="button" data-flow="all" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
+          全景状态流
+        </button>
+        <button type="button" data-flow="trunc_continue" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
+          剧本 1：截断自动续写
+        </button>
+        <button type="button" data-flow="retry_recover" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
+          剧本 2：抖动 3s 重试
+        </button>
+        <button type="button" data-flow="fuse_stop" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
+          剧本 3：5 次失败熔断
+        </button>
+        <button type="button" data-flow="abort_crash" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
+          剧本 4：急停与崩溃自愈
+        </button>
+      </div>
+    </header>
+
+    <!-- 导语条 + 关键变量实时徽章 -->
+    <section id="flow-banner" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+      <div class="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+        <span id="flow-dot" class="w-2.5 h-2.5 rounded-full shrink-0 mt-1 sm:mt-0 bg-[var(--primary)]"></span>
+        <p class="text-[var(--foreground)] leading-relaxed min-w-0">
+          <strong id="flow-title" class="font-semibold">全景状态流：</strong>
+          <span id="flow-desc" class="text-[var(--muted-foreground)]">内层循环驱动模型与工具交互；外层循环处理长度截断（清零计数续写）与网络异常（等 3s 续写、上限 5 次熔断）；右侧与底部展示急停和崩溃自愈两类外部打断。</span>
+        </p>
+      </div>
+      <div id="state-badges" class="flex flex-wrap items-center gap-1.5 shrink-0 font-mono text-[11px]"></div>
+      <div id="mobile-controls" class="hidden w-full pt-2 mt-1 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
+          <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-[var(--warning)]"></span>推理/重试</span>
+          <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-dashed border-[var(--chart-3)]"></span>截断续写/落库</span>
+          <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-dashed border-[var(--chart-5)]"></span>主动急停</span>
+          <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-dashed border-[var(--error)]"></span>熔断/崩溃</span>
+        </div>
+        <div class="flex items-center gap-1 bg-[var(--content)] border border-[var(--border)] rounded-lg p-1">
+          <button id="btn-m-zoom-out" type="button" class="px-2 py-0.5 rounded text-xs text-[var(--foreground)]">－</button>
+          <span id="m-zoom-readout" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)] px-1">100%</span>
+          <button id="btn-m-zoom-in" type="button" class="px-2 py-0.5 rounded text-xs text-[var(--foreground)]">＋</button>
+          <button id="btn-m-zoom-reset" type="button" class="px-2 py-0.5 rounded text-xs text-[var(--foreground)] border-l border-[var(--border)] ml-1 pl-2">重置</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 主内容双栏 -->
+    <main class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-3 items-start min-w-0">
+      <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden flex flex-col min-w-0">
+        <!-- 图例条 -->
+        <div class="hidden sm:flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2 border-b border-[var(--card-border)] text-xs text-[var(--muted-foreground)]">
+          <div class="flex flex-wrap items-center gap-4">
+            <span class="inline-flex items-center gap-1.5"><span class="inline-block w-6 border-t-2 border-[var(--warning)]"></span>橙色：内层 ReAct / 退避重试</span>
+            <span class="inline-flex items-center gap-1.5"><span class="inline-block w-6 border-t-2 border-dashed border-[var(--chart-3)]"></span>青虚线：截断续写 / 双兜底落库</span>
+            <span class="inline-flex items-center gap-1.5"><span class="inline-block w-6 border-t-2 border-dashed border-[var(--chart-5)]"></span>紫虚线：主动急停传播链</span>
+            <span class="inline-flex items-center gap-1.5"><span class="inline-block w-6 border-t-2 border-dashed border-[var(--error)]"></span>红虚线：失败熔断 / 崩溃触发</span>
+          </div>
+          <span class="text-[var(--placeholder)]">拖拽平移 · Ctrl+滚轮缩放 · 点节点看详情</span>
+        </div>
+
+        <!-- SVG 画布视口 -->
+        <div id="canvas-viewport" class="relative w-full overflow-hidden bg-[var(--content)] canvas-grab min-h-[420px] sm:min-h-[600px] lg:min-h-[660px] flex items-center justify-center select-none">
+          <svg id="arch-svg" viewBox="0 0 1240 760" class="w-full h-auto block" role="img" aria-label="XXL-AI-Desk 双层推理控制环、容错重试与异常生命周期图">
+            <defs>
+              <marker id="a-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-2)"></path>
+              </marker>
+              <marker id="a-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--warning)"></path>
+              </marker>
+              <marker id="a-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-4)"></path>
+              </marker>
+              <marker id="a-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-3)"></path>
+              </marker>
+              <marker id="a-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--error)"></path>
+              </marker>
+              <marker id="a-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-5)"></path>
+              </marker>
+            </defs>
+
+            <g id="pan-zoom-layer">
+              <!-- ==================== 4 个分区容器 ==================== -->
+              <!-- 外层控制环 -->
+              <rect x="28" y="12" width="886" height="522" rx="14" class="zone-outer" stroke-width="1.8" stroke-dasharray="7 4"></rect>
+              <text x="48" y="34" font-size="13" font-weight="600" fill="var(--foreground)">外层控制环 · Worker runPrompt（截断续写 + 5 次重试）</text>
+
+              <!-- 内层 ReAct 闭环 -->
+              <rect x="52" y="134" width="496" height="202" rx="12" class="zone-inner" stroke-width="1.8"></rect>
+              <text x="532" y="156" text-anchor="end" font-size="12.5" font-weight="700" fill="var(--foreground)">内层闭环 · ReAct 推理与工具调用</text>
+
+              <!-- 主动急停传播链 -->
+              <rect x="942" y="12" width="274" height="522" rx="14" class="zone-abort" stroke-width="1.7" stroke-dasharray="6 4"></rect>
+              <text x="962" y="34" font-size="13" font-weight="600" fill="var(--foreground)">外部打断 1 · 主动急停传播链</text>
+
+              <!-- 崩溃自愈底栏 -->
+              <rect x="28" y="560" width="1188" height="184" rx="14" class="zone-crash" stroke-width="1.7"></rect>
+              <text x="1192" y="584" text-anchor="end" font-size="13" font-weight="600" fill="var(--foreground)">外部打断 2 · Worker 崩溃自愈与优雅停机</text>
+              <text x="52" y="728" font-size="11.5" fill="var(--muted-foreground)">正常退出应用：主进程 disposeRuntime 等待 6s 优雅停机，超时强杀子进程树（taskkill /T /F 或 SIGKILL），防止 MCP 孤儿进程残留</text>
+
+              <!-- ==================== 18 条零交叉正交连线（所有 pill 均在旁侧不压线） ==================== -->
+              <g id="edges-layer">
+                <!-- entry -> invoke -->
+                <g class="arch-edge" data-edge="e_entry_invoke">
+                  <path class="edge-path" d="M 176 112 L 176 170" fill="none" stroke="var(--warning)" stroke-width="2.2" marker-end="url(#a-orange)"></path>
+                </g>
+
+                <!-- invoke -> tool_exec -->
+                <g class="arch-edge" data-edge="e_react_call">
+                  <path class="edge-path" d="M 276 201 L 328 201" fill="none" stroke="var(--warning)" stroke-width="2.2" marker-end="url(#a-orange)"></path>
+                  <rect x="278" y="176" width="48" height="16" rx="4" class="pill-bg" stroke-width="1"></rect>
+                  <text x="302" y="188" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--foreground)">toolCall</text>
+                </g>
+
+                <!-- tool_exec -> append -->
+                <g class="arch-edge" data-edge="e_react_res">
+                  <path class="edge-path" d="M 498 232 L 498 289 L 470 289" fill="none" stroke="var(--warning)" stroke-width="2.1" marker-end="url(#a-orange)"></path>
+                </g>
+
+                <!-- append -> invoke -->
+                <g class="arch-edge" data-edge="e_react_next">
+                  <path class="edge-path" d="M 220 289 L 176 289 L 176 232" fill="none" stroke="var(--warning)" stroke-width="2.1" marker-end="url(#a-orange)"></path>
+                </g>
+
+                <!-- invoke -> judge -->
+                <g class="arch-edge" data-edge="e_invoke_judge">
+                  <path class="edge-path" d="M 116 232 L 116 395 L 328 395" fill="none" stroke="var(--chart-2)" stroke-width="2.2" marker-end="url(#a-blue)"></path>
+                  <rect x="136" y="368" width="116" height="18" rx="4" class="pill-bg" stroke-width="1"></rect>
+                  <text x="194" y="381" text-anchor="middle" font-size="11" fill="var(--foreground)">非工具结束 / 抛错</text>
+                </g>
+
+                <!-- judge -> done -->
+                <g class="arch-edge" data-edge="e_judge_done">
+                  <path class="edge-path" d="M 544 376 L 564 376 L 564 93 L 648 93" fill="none" stroke="var(--chart-4)" stroke-width="2.2" marker-end="url(#a-green)"></path>
+                  <rect x="572" y="66" width="68" height="18" rx="4" class="pill-green-bg" stroke-width="1"></rect>
+                  <text x="606" y="79" text-anchor="middle" font-size="11" fill="var(--foreground)">正常 stop</text>
+                </g>
+
+                <!-- judge -> trunc -->
+                <g class="arch-edge" data-edge="e_judge_trunc">
+                  <path class="edge-path" d="M 544 390 L 580 390 L 580 201 L 648 201" fill="none" stroke="var(--chart-3)" stroke-width="2.2" marker-end="url(#a-cyan)"></path>
+                  <rect x="586" y="174" width="54" height="18" rx="4" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="613" y="187" text-anchor="middle" font-size="11" font-family="monospace" fill="var(--foreground)">length</text>
+                </g>
+
+                <!-- judge -> retry -->
+                <g class="arch-edge" data-edge="e_judge_retry">
+                  <path class="edge-path" d="M 544 404 L 596 404 L 596 325 L 648 325" fill="none" stroke="var(--warning)" stroke-width="2.2" marker-end="url(#a-orange)"></path>
+                  <rect x="602" y="298" width="40" height="18" rx="4" class="pill-bg" stroke-width="1"></rect>
+                  <text x="622" y="311" text-anchor="middle" font-size="11" fill="var(--foreground)">&lt; 5次</text>
+                </g>
+
+                <!-- judge -> fuse -->
+                <g class="arch-edge" data-edge="e_judge_fuse">
+                  <path class="edge-path" d="M 544 416 L 564 416 L 564 461 L 648 461" fill="none" stroke="var(--error)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#a-red)"></path>
+                  <rect x="572" y="434" width="56" height="18" rx="4" class="pill-red-bg" stroke-width="1"></rect>
+                  <text x="600" y="447" text-anchor="middle" font-size="11" fill="var(--error)">&gt;= 5次</text>
+                </g>
+
+                <!-- 同心返回内弧：trunc -> entry -->
+                <g class="arch-edge" data-edge="e_trunc_loop">
+                  <path class="edge-path" d="M 872 201 L 886 201 L 886 38 L 496 38 L 496 58" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#a-cyan)"></path>
+                  <rect x="736" y="42" width="88" height="18" rx="4" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="780" y="55" text-anchor="middle" font-size="11" fill="var(--foreground)">清零计数续写</text>
+                </g>
+
+                <!-- 同心返回外弧：retry -> entry -->
+                <g class="arch-edge" data-edge="e_retry_loop">
+                  <path class="edge-path" d="M 872 325 L 900 325 L 900 22 L 456 22 L 456 58" fill="none" stroke="var(--warning)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#a-orange)"></path>
+                  <rect x="746" y="254" width="68" height="18" rx="4" class="pill-bg" stroke-width="1"></rect>
+                  <text x="780" y="267" text-anchor="middle" font-size="11" fill="var(--foreground)">等 3s 续写</text>
+                </g>
+
+                <!-- 主动急停传播链 -->
+                <g class="arch-edge" data-edge="e_ab_1">
+                  <path class="edge-path" d="M 1079 128 L 1079 198" fill="none" stroke="var(--chart-5)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#a-purple)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_ab_2">
+                  <path class="edge-path" d="M 1079 266 L 1079 344" fill="none" stroke="var(--chart-5)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#a-purple)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_ab_judge">
+                  <path class="edge-path" d="M 964 412 L 926 412 L 926 516 L 440 516 L 440 424" fill="none" stroke="var(--chart-5)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#a-purple)"></path>
+                  <rect x="454" y="488" width="146" height="18" rx="4" class="pill-rev-bg" stroke-width="1"></rect>
+                  <text x="527" y="501" text-anchor="middle" font-size="11" fill="var(--foreground)">优先判 isSessionAborted</text>
+                </g>
+
+                <!-- 运行期双兜底落库 -> 崩溃自愈链 -->
+                <g class="arch-edge" data-edge="e_run_persist">
+                  <path class="edge-path" d="M 366 424 L 366 480 L 176 480 L 176 614" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#a-cyan)"></path>
+                  <rect x="186" y="540" width="88" height="18" rx="4" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="230" y="553" text-anchor="middle" font-size="11" fill="var(--foreground)">草稿 + 检查点</text>
+                </g>
+                <g class="arch-edge" data-edge="e_cr_1">
+                  <path class="edge-path" d="M 302 656 L 348 656" fill="none" stroke="var(--error)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#a-red)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_cr_2">
+                  <path class="edge-path" d="M 598 656 L 644 656" fill="none" stroke="var(--chart-2)" stroke-width="2.2" marker-end="url(#a-blue)"></path>
+                </g>
+                <g class="arch-edge" data-edge="e_cr_3">
+                  <path class="edge-path" d="M 894 656 L 940 656" fill="none" stroke="var(--chart-4)" stroke-width="2.2" marker-end="url(#a-green)"></path>
+                </g>
+              </g>
+
+              <!-- ==================== 16 个核心可点击节点（0 孤儿） ==================== -->
+              <g id="nodes-layer">
+                <!-- 外层 & 内层 (9) -->
+                <g class="arch-node" data-node="n_loop_entry" tabindex="0">
+                  <rect class="node-rect node-judge" x="76" y="58" width="452" height="54" rx="9" stroke-width="1.7"></rect>
+                  <text x="302" y="81" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--foreground)">循环入口（start = messages.length, failures = 0）</text>
+                  <text x="302" y="100" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">首轮发知识库+提问+图片 · 续写发 runtime:continue</text>
+                </g>
+
+                <g class="arch-node" data-node="n_invoke" tabindex="0">
+                  <rect class="node-rect node-core" x="76" y="170" width="200" height="62" rx="9" stroke-width="1.8"></rect>
+                  <text x="176" y="196" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">发起模型流式推理</text>
+                  <text x="176" y="216" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">默认超时 120s · 请求追踪</text>
+                </g>
+
+                <g class="arch-node" data-node="n_tool_exec" tabindex="0">
+                  <rect class="node-rect node-core" x="328" y="170" width="200" height="62" rx="9" stroke-width="1.8"></rect>
+                  <text x="428" y="196" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">执行工具与输出截断</text>
+                  <text x="428" y="216" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">bash 60s 超时 · 默认截 50k</text>
+                </g>
+
+                <g class="arch-node" data-node="n_append" tabindex="0">
+                  <rect class="node-rect node-core" x="220" y="262" width="250" height="54" rx="9" stroke-width="1.7"></rect>
+                  <text x="345" y="285" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--foreground)">追加工具结果回上下文</text>
+                  <text x="345" y="304" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">继续下一轮 ReAct 推理</text>
+                </g>
+
+                <g class="arch-node" data-node="n_judge" tabindex="0">
+                  <rect class="node-rect node-judge" x="328" y="366" width="216" height="58" rx="9" stroke-width="1.8"></rect>
+                  <text x="436" y="391" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">本轮结束状态判定</text>
+                  <text x="436" y="411" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">aborted / stop / length / error</text>
+                </g>
+
+                <g class="arch-node" data-node="n_done" tabindex="0">
+                  <rect class="node-rect node-done" x="648" y="64" width="224" height="58" rx="9" stroke-width="1.8"></rect>
+                  <text x="760" y="89" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">正常收敛完成（stop）</text>
+                  <text x="760" y="109" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">滤 system 消息回传 run-done</text>
+                </g>
+
+                <g class="arch-node" data-node="n_trunc" tabindex="0">
+                  <rect class="node-rect node-trunc" x="648" y="166" width="224" height="70" rx="9" stroke-width="1.8"></rect>
+                  <text x="760" y="195" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">输出截断续写（length）</text>
+                  <text x="760" y="218" text-anchor="middle" font-size="11.5" fill="var(--foreground)">failures 清零 · 不计失败</text>
+                </g>
+
+                <g class="arch-node" data-node="n_retry" tabindex="0">
+                  <rect class="node-rect node-retry" x="648" y="288" width="224" height="74" rx="9" stroke-width="1.8"></rect>
+                  <text x="760" y="317" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">异常退避重试（&lt; 5 次）</text>
+                  <text x="760" y="340" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">等 3s 原上下文续写（不重放工具）</text>
+                </g>
+
+                <g class="arch-node" data-node="n_fuse" tabindex="0">
+                  <rect class="node-rect node-error" x="648" y="424" width="224" height="74" rx="9" stroke-width="1.8"></rect>
+                  <text x="760" y="453" text-anchor="middle" font-size="13" font-weight="600" fill="var(--error)">连续 5 次失败熔断</text>
+                  <text x="760" y="476" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">补错误提示 · 发 error 终止</text>
+                </g>
+
+                <!-- 主动急停传播链 (3) -->
+                <g class="arch-node" data-node="n_abort_ui" tabindex="0">
+                  <rect class="node-rect node-abort" x="964" y="64" width="230" height="64" rx="9" stroke-width="1.7"></rect>
+                  <text x="1079" y="92" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">前端点击停止</text>
+                  <text x="1079" y="113" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">清空当前会话待发队列</text>
+                </g>
+
+                <g class="arch-node" data-node="n_abort_main" tabindex="0">
+                  <rect class="node-rect node-abort" x="964" y="198" width="230" height="68" rx="9" stroke-width="1.7"></rect>
+                  <text x="1079" y="227" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">主进程 abortTurn</text>
+                  <text x="1079" y="249" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">置 abortRequested · 下发 abort</text>
+                </g>
+
+                <g class="arch-node" data-node="n_abort_worker" tabindex="0">
+                  <rect class="node-rect node-abort" x="964" y="344" width="230" height="94" rx="10" stroke-width="1.8"></rect>
+                  <text x="1079" y="374" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">Worker 和平退出</text>
+                  <text x="1079" y="398" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">写独立中止表 abortedSessions</text>
+                  <text x="1079" y="420" text-anchor="middle" font-size="11.5" fill="var(--foreground)">覆盖启动期竞态 · 不进重试</text>
+                </g>
+
+                <!-- 崩溃自愈链 (4) -->
+                <g class="arch-node" data-node="n_persist" tabindex="0">
+                  <rect class="node-rect node-crash" x="52" y="614" width="250" height="84" rx="10" stroke-width="1.7"></rect>
+                  <text x="177" y="648" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">运行期双兜底落库</text>
+                  <text x="177" y="672" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">每 3s 定时草稿 + 每步事务检查点</text>
+                </g>
+
+                <g class="arch-node" data-node="n_crash" tabindex="0">
+                  <rect class="node-rect node-error" x="348" y="614" width="250" height="84" rx="10" stroke-width="1.8"></rect>
+                  <text x="473" y="648" text-anchor="middle" font-size="13" font-weight="600" fill="var(--error)">Worker 意外退出（exit）</text>
+                  <text x="473" y="672" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">主进程立刻监听并清除进程引用</text>
+                </g>
+
+                <g class="arch-node" data-node="n_settle" tabindex="0">
+                  <rect class="node-rect node-judge" x="644" y="614" width="250" height="84" rx="10" stroke-width="1.7"></rect>
+                  <text x="769" y="648" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">在途结算与清场</text>
+                  <text x="769" y="672" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">刷最后草稿 · 结算请求 · 清审批</text>
+                </g>
+
+                <g class="arch-node" data-node="n_recover" tabindex="0">
+                  <rect class="node-rect node-done" x="940" y="614" width="252" height="84" rx="10" stroke-width="1.8"></rect>
+                  <text x="1066" y="648" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">下轮懒拉起自愈</text>
+                  <text x="1066" y="672" text-anchor="middle" font-size="11.5" fill="var(--muted-foreground)">重建新 Worker · 从 SQLite 恢复历史</text>
+                </g>
+              </g>
+            </g>
+          </svg>
+        </div>
+      </section>
+
+      <!-- 右侧：桌面端常驻三 Tab 检视面板 -->
+      <aside id="inspector-desktop" class="hidden lg:flex flex-col bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden min-w-0">
+        <div class="flex border-b border-[var(--card-border)] bg-[var(--content)] text-xs font-medium" role="tablist">
+          <button type="button" data-tab="detail" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">节点详情</button>
+          <button type="button" data-tab="matrix" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">剧本推演与阈值</button>
+          <button type="button" data-tab="mermaid" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">Mermaid 源码</button>
+        </div>
+        <div id="inspector-body" class="p-4 space-y-4 overflow-y-auto max-h-[680px]"></div>
+      </aside>
+    </main>
+
+    <!-- 窄屏底部补充入口 -->
+    <section class="lg:hidden grid grid-cols-2 gap-2">
+      <button id="btn-m-open-matrix" type="button" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--accent)] transition">
+        剧本推演与阈值
+      </button>
+      <button id="btn-m-open-mermaid" type="button" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--accent)] transition">
+        查看 Mermaid 源码
+      </button>
+    </section>
+  </div>
+
+  <!-- 窄屏底部抽屉 -->
+  <div id="mobile-sheet" class="lg:hidden fixed inset-0 z-50 hidden">
+    <div id="mobile-sheet-backdrop" class="absolute inset-0 bg-[var(--foreground)]/35"></div>
+    <div class="absolute inset-x-0 bottom-0 max-h-[82%] bg-[var(--card)] border-t border-[var(--border)] rounded-t-2xl flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[var(--card-border)]">
+        <div class="flex items-center gap-2">
+          <button type="button" data-mtab="detail" class="m-tab px-2.5 py-1 rounded-md text-xs font-medium">节点详情</button>
+          <button type="button" data-mtab="matrix" class="m-tab px-2.5 py-1 rounded-md text-xs font-medium">剧本与阈值</button>
+          <button type="button" data-mtab="mermaid" class="m-tab px-2.5 py-1 rounded-md text-xs font-medium">Mermaid</button>
+        </div>
+        <button id="btn-m-close" type="button" class="px-2.5 py-1 rounded-md text-xs border border-[var(--border)] text-[var(--foreground)]">关闭</button>
+      </div>
+      <div id="mobile-sheet-body" class="p-4 space-y-4 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 hidden px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--foreground)] text-[var(--background)] shadow-lg">
+    已复制到剪贴板
+  </div>
+
+  <script>
+    const MERMAID_SOURCE = `stateDiagram-v2
+  [*] --> LoopEntry: "start = messages.length, failures = 0"
+  LoopEntry --> Invoke: "first=true 发知识库+提问+图片 / 否则发 runtime:continue"
+  Invoke --> ToolExec: "toolCall"
+  ToolExec --> Append: "结果截断 (bash 60s / 默认 50k)"
+  Append --> Invoke: "继续下一轮 ReAct"
+  Invoke --> Judge: "非工具结束 / 抛错"
+  Judge --> Done: "stop (正常收敛)"
+  Judge --> TruncContinue: "length (截断续写)"
+  Judge --> RetryWait: "error 且 failures < 5"
+  Judge --> FuseStop: "error 且 failures >= 5"
+  Judge --> Aborted: "优先判 isSessionAborted"
+  TruncContinue --> LoopEntry: "failures = 0 清零计数续写"
+  RetryWait --> LoopEntry: "sleep(3000ms) 原上下文续写（不重放工具）"
+  Done --> [*]
+  FuseStop --> [*]
+  Aborted --> [*]`;
+
+    const NODE_DATA = {
+      n_loop_entry: {
+        layer: '外层控制环 · Worker runPrompt', layerColor: 'var(--chart-2)',
+        title: '循环入口', source: 'worker/loop/index.ts · retry.ts',
+        responsibilities: [
+          '开轮记录 start = messages.length，初始化连续失败计数 failures = 0、first = true。',
+          '首轮（first = true）拼装 knowledgeContext + text + images 发送给模型。',
+          '续写轮（first = false）仅发送内部续写指令（source = "runtime:continue"），不重传图片节省 Token。'
+        ],
+        boundary: '注意：当本轮带非空 RAG 片段时，若首轮异常重试校验原文本精确匹配可能触发重复注入（详设-02 DEFECT-H13a）。',
+        note: '先进入循环入口再统一判定 isSessionAborted，避免启动阶段漏拦截急停。'
+      },
+      n_invoke: {
+        layer: '内层闭环 · ReAct', layerColor: 'var(--warning)',
+        title: '发起模型流式推理', source: 'worker/model/build.ts:19 · loop/index.ts:66',
+        responsibilities: [
+          '经模型统一客户端发起流式推理，默认请求超时 120,000ms（120s）。',
+          '流式碎片按 40ms 微批合并推送给主进程，发任何结构事件前先刷出积压碎片。',
+          '在发起前记录请求追踪元信息，按先进先出与响应消息配对。'
+        ],
+        boundary: '工具审批挂起期不在本节点内，因此等审批不会触发 120s 模型超时。',
+        note: '单一模型出口保证所有超时、请求头和能力标签一致生效。'
+      },
+      n_tool_exec: {
+        layer: '内层闭环 · ReAct', layerColor: 'var(--warning)',
+        title: '执行工具与输出截断', source: 'worker/tool/toolkit.ts:53 · shell.ts:43-141',
+        responsibilities: [
+          '经 3 道安全闸门放行后执行工具；bash 命令单次超时 60,000ms（60s）、maxBuffer = 2MB。',
+          '外层统一包裹 raceAbort（中断竞态）与 clipToolResult（默认截断上限 50,000 字符；write/edit 为 4000，read_skill 为 150,000）。',
+          '防止误读大日志或失控命令一次性把上下文窗口打爆。'
+        ],
+        boundary: '写文件与命令工具按 sequential 顺序执行，避免并发互踩。',
+        note: '没有输出截断的本地工具，一次 grep 就能让整轮对话直接崩溃。'
+      },
+      n_append: {
+        layer: '内层闭环 · ReAct', layerColor: 'var(--warning)',
+        title: '追加工具结果回上下文', source: 'worker/loop/index.ts',
+        responsibilities: [
+          '把工具返回值（或安全拒绝/超时错误）作为 toolResult 追加进当前实例内存消息列表。',
+          '每步结束上报增量检查点（checkpoint）和上下文占比指标给主进程事务落库。',
+          '立即回到模型推理节点继续下一轮思考。'
+        ],
+        boundary: '工具结果已写入消息列表，因此后续网络抖动退避重试时绝不会重放已完成的工具。',
+        note: '这是生产级 Agent 循环避免重复改本地文件的核心保障。'
+      },
+      n_judge: {
+        layer: '外层控制环 · Worker runPrompt', layerColor: 'var(--chart-2)',
+        title: '本轮结束状态判定', source: 'worker/loop/index.ts:316-335',
+        responsibilities: [
+          '最先检查 isSessionAborted(sessionId)：命中立即和平退出，绝不落入失败重试。',
+          '其次检查 stopReason === "stop" → 正常收敛；stopReason === "length" → 清零 failures 并续写。',
+          '其余 thrown 或 stopReason === "error" 或未知状态，按连续失败计数器处理。'
+        ],
+        boundary: '即使报错文本里含 "aborted" 字样，只要没有 abortedSessions 标记，仍按普通网络错误重试。',
+        note: '只认明确的主动中止标记，不靠猜错误文案字符串。'
+      },
+      n_done: {
+        layer: '外层控制环 · Worker runPrompt', layerColor: 'var(--chart-4)',
+        title: '正常收敛完成（stop）', source: 'worker/entry.ts:111-184 · main/loop/turn.ts:579',
+        responsibilities: [
+          '过滤掉 role === "system" 的内部消息后，通过 run-done 把最终消息快照回传主进程。',
+          '主进程终态执行 replaceTurnMessages、将状态更新为 completed 并广播给前端。',
+          '同时异步（fire-and-forget）触发会话摘要与项目长期记忆的门控判定。'
+        ],
+        boundary: '严禁把 Worker 内存引用直接传出进程，只传递可序列化的纯数据快照。',
+        note: '终态落库后前端自动消费该会话的待发消息队列。'
+      },
+      n_trunc: {
+        layer: '外层控制环 · Worker runPrompt', layerColor: 'var(--chart-3)',
+        title: '输出截断续写（length）', source: 'worker/loop/index.ts',
+        responsibilities: [
+          '模型单次输出达到最大长度上限（stopReason === "length"）并非服务故障。',
+          '将 failures 重置清零，保留 truncated 标记，并立即发起下一轮续写。',
+          '续写轮发送内部指令 runtime.continuePrompt 且不重传图片附件。'
+        ],
+        boundary: '截断不占用 5 次失败熔断额度，哪怕超长文档连写多次也能平稳收尾。',
+        note: '只要模型还在正常吐字只是被长度切了一刀，就不该计入失败重试。'
+      },
+      n_retry: {
+        layer: '外层控制环 · Worker runPrompt', layerColor: 'var(--warning)',
+        title: '异常退避重试（< 5 次）', source: 'worker/loop/retry.ts:8-16',
+        responsibilities: [
+          'failures + 1 < 5 时向前端发出 retry 提示事件，await sleep(3000) 后回到循环入口。',
+          '若异常发生时用户提问尚未入栈，复位 first = true 重发原提问与图片。',
+          '若提问和工具结果已入栈，则保持 first = false 原上下文续写，绝不重放已完成工具。'
+        ],
+        boundary: 'MAX_CONSECUTIVE_FAILURES = 5，RETRY_DELAY_MS = 3000ms。',
+        note: '网络抖动一下就重跑整轮写文件操作，是工程里最可怕的隐患之一。'
+      },
+      n_fuse: {
+        layer: '外层控制环 · Worker runPrompt', layerColor: 'var(--error)',
+        title: '连续 5 次失败熔断', source: 'worker/loop/index.ts',
+        responsibilities: [
+          '第 5 次连续失败（failures + 1 >= 5）时不再等待 3 秒重试。',
+          '执行 appendAssistantNote(..., "error") 补一条可读错误说明，并发送 error 事件终止循环。',
+          '防止上游持续故障时陷入死循环白烧 Token 与接口额度。'
+        ],
+        boundary: '已知现状锚点：熔断后仍发 run-done 导致主进程落库状态偏差，详见详设-02 ARCH-01。',
+        note: '宁可体面熔断告诉用户原因，也不要在背景里无限重试。'
+      },
+      n_abort_ui: {
+        layer: '外部打断 1 · 主动急停', layerColor: 'var(--chart-5)',
+        title: '前端点击停止', source: 'src/modules/chat/renderer/',
+        responsibilities: [
+          '立即清空当前会话在前端内存里的待发消息队列，防止停掉上一轮后又自动发出下一条。',
+          '经 Preload 白名单接口向主进程发送停止当前会话的请求。',
+          '不影响其他正在并行执行的会话。'
+        ],
+        boundary: '急停是会话级精确控制，禁止杀掉整个 Worker 进程。',
+        note: '多会话并行下，点停止只能停你眼前这一个。'
+      },
+      n_abort_main: {
+        layer: '外部打断 1 · 主动急停', layerColor: 'var(--chart-5)',
+        title: '主进程 abortTurn', source: 'main/loop/turn.ts:616',
+        responsibilities: [
+          '在 abortRequested 集合登记 sessionId，并向 Worker 下发 { type: "abort", sessionId } 指令。',
+          '若本轮处于待审批状态，同步释放对应挂起交互请求。',
+          '在 turn 结束收尾时检查 abortRequested 并更新为 aborted 状态（现状瞬态抖动见 ARCH-02 / DEFECT-H16）。'
+        ],
+        boundary: '必须先置主进程标记再发跨进程指令，保证迟到错误事件能被识别为急停。',
+        note: '主进程和 Worker 双侧都有中止标记，才不怕跨进程异步竞态。'
+      },
+      n_abort_worker: {
+        layer: '外部打断 1 · 主动急停', layerColor: 'var(--chart-5)',
+        title: 'Worker 和平退出', source: 'worker/session/runtime.ts:1-86',
+        responsibilities: [
+          '同时中止 activeAgents 中对应的活跃句柄，并在独立的 abortedSessions 表中登记该会话。',
+          '独立中止表与缓存池解耦：即使实例尚在初始化/创建 MCP 阶段收到急停，启动完也能立即停下。',
+          '判定时优先退出，绝不误入失败重试或计为错误终态。'
+        ],
+        boundary: '急停清理绝不能破坏其它会话正在复用的热实例与 MCP 共享连接。',
+        note: '这就是修复“刚点发送立刻点停止却停不下来”的经典竞态方案。'
+      },
+      n_persist: {
+        layer: '外部打断 2 · 崩溃自愈', layerColor: 'var(--chart-4)',
+        title: '运行期双兜底落库', source: 'main/loop/turn.ts:40, 310-324',
+        responsibilities: [
+          '轨 2 定时草稿：长回复生成期间每 3000ms（3s）向 SQLite 落一次草稿，防止中途崩溃全丢。',
+          '轨 2 事务检查点：每步模型结束 Worker 上报 checkpoint 快照，主进程单事务写入消息、工具事件和 Token 指标。',
+          '开轮瞬间即已落盘用户提问占位，断电也不会丢问题本身。'
+        ],
+        boundary: '严禁逐 token 写库；完整模型请求报文仅开发者模式保存。',
+        note: '就算 Worker 下一秒突然闪退，前面已经说出来的字和干完的步骤都在库里。'
+      },
+      n_crash: {
+        layer: '外部打断 2 · 崩溃自愈', layerColor: 'var(--error)',
+        title: 'Worker 意外退出（exit）', source: 'main/runtime/host.ts:83-103',
+        responsibilities: [
+          '主进程监听 utilityProcess 的 exit 事件（无需额外周期心跳）。',
+          '第一时间清除失效的 Worker 进程引用，防止后续请求继续发向已死进程。',
+          '由于 Worker 不碰 SQLite，崩溃爆炸半径被牢牢锁死在内存态。'
+        ],
+        boundary: '崩溃不会损坏本地 SQLite 文件，也不会拖垮桌面界面主事件循环。',
+        note: '有状态留主进程、无状态放 Worker，崩溃才能这么从容。'
+      },
+      n_settle: {
+        layer: '外部打断 2 · 崩溃自愈', layerColor: 'var(--chart-2)',
+        title: '在途结算与清场', source: 'main/runtime/host.ts · interaction.ts',
+        responsibilities: [
+          '遍历并结算所有挂起中的 pendingRuns 与 pendingRequests（MCP / 摘要 / 记忆）。',
+          '刷新最后一份定时草稿，调用 clearInteractions() 释放全部等待中的审批卡片。',
+          '将受影响会话收敛为明确的失败终态并广播给界面，消除永远转圈。'
+        ],
+        boundary: '应用主动退出时走 disposeRuntime（默认等 6000ms 优雅停机，超时强杀子进程树）。',
+        note: '哪怕出故障，也要立刻给用户一个确定终态而不是无尽转圈。'
+      },
+      n_recover: {
+        layer: '外部打断 2 · 崩溃自愈', layerColor: 'var(--chart-4)',
+        title: '下轮懒拉起自愈', source: 'main/runtime/host.ts:83',
+        responsibilities: [
+          '用户再次发送消息时，ensureWorker 自动按需懒启动一个新的 Worker 进程。',
+          '主进程重新从 SQLite 读取完整已持久化历史与配置指纹，下发重建运行时实例。',
+          '无需用户手动重启整个桌面应用。'
+        ],
+        boundary: '重建后严格按最新配置指纹装配，确保状态干净一致。',
+        note: '崩溃后发下一句话就能满血复活，这就是无状态执行器的威力。'
+      }
+    };
+
+    const FLOW_PRESETS = {
+      all: {
+        title: '全景状态流：',
+        desc: '内层循环驱动模型与工具交互；外层循环处理长度截断（清零计数续写）与网络异常（等 3s 续写、上限 5 次熔断）；右侧与底部展示急停和崩溃自愈两类外部打断。',
+        dot: 'var(--primary)',
+        badges: ['MAX_RETRY=5', 'RETRY_DELAY=3s', 'LLM_TIMEOUT=120s'],
+        nodes: null, edges: null, defaultNode: 'n_judge'
+      },
+      trunc_continue: {
+        title: '剧本 1 · 输出长度截断自动续写：',
+        desc: '模型因输出长度上限返回 stopReason = "length" → failures 清零（不计失败）→ 沿内弧回到循环入口发 runtime:continue（不重传图片）→ 继续生成直至 stop。',
+        dot: 'var(--chart-3)',
+        badges: ['stopReason="length"', 'failures: 1 → 0', 'first=false'],
+        nodes: ['n_loop_entry', 'n_invoke', 'n_judge', 'n_trunc', 'n_done'],
+        edges: ['e_entry_invoke', 'e_invoke_judge', 'e_judge_trunc', 'e_trunc_loop', 'e_judge_done'],
+        defaultNode: 'n_trunc'
+      },
+      retry_recover: {
+        title: '剧本 2 · 网络抖动 3s 退避续写（不重放工具）：',
+        desc: '先完成一次本地工具调用并将结果追加上下文；下一次模型请求网络报错 → failures + 1（< 5）→ 等 3s 沿外弧回入口在原上下文续写，已完成工具绝不重放。',
+        dot: 'var(--warning)',
+        badges: ['failures: 0 → 1', 'sleep(3000ms)', '不重放已完成工具'],
+        nodes: ['n_loop_entry', 'n_invoke', 'n_tool_exec', 'n_append', 'n_judge', 'n_retry', 'n_done'],
+        edges: ['e_entry_invoke', 'e_react_call', 'e_react_res', 'e_react_next', 'e_invoke_judge', 'e_judge_retry', 'e_retry_loop', 'e_judge_done'],
+        defaultNode: 'n_retry'
+      },
+      fuse_stop: {
+        title: '剧本 3 · 连续 5 次失败熔断：',
+        desc: '若连续 5 次抛错或返回 error（failures + 1 >= 5），不再等待 3s 重试，直接补一条错误提示并发送 error 终止循环，防止白烧额度。',
+        dot: 'var(--error)',
+        badges: ['failures: 4 → 5', '触发熔断', '不再重试'],
+        nodes: ['n_loop_entry', 'n_invoke', 'n_judge', 'n_fuse'],
+        edges: ['e_entry_invoke', 'e_invoke_judge', 'e_judge_fuse'],
+        defaultNode: 'n_fuse'
+      },
+      abort_crash: {
+        title: '剧本 4 · 主动急停 vs Worker 崩溃自愈：',
+        desc: '主动急停走右列：写独立 abortedSessions 表后和平退出（不进重试）；Worker 意外崩溃走底栏：靠 3s 草稿与检查点兜底，主进程结算清场，下轮懒拉起新进程恢复。',
+        dot: 'var(--chart-5)',
+        badges: ['abortedSessions', '3s 草稿兜底', 'dispose 6s'],
+        nodes: ['n_abort_ui', 'n_abort_main', 'n_abort_worker', 'n_judge', 'n_persist', 'n_crash', 'n_settle', 'n_recover'],
+        edges: ['e_ab_1', 'e_ab_2', 'e_ab_judge', 'e_run_persist', 'e_cr_1', 'e_cr_2', 'e_cr_3'],
+        defaultNode: 'n_abort_worker'
+      }
+    };
+
+    const MATRIX_HTML = `
+      <div class="space-y-3">
+        <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
+          <div class="text-xs font-semibold text-[var(--foreground)]">经典 3 步演进实操（抖动 → 截断 → 完成）</div>
+          <div class="text-xs text-[var(--muted-foreground)] space-y-1.5 leading-relaxed">
+            <div><strong class="text-[var(--foreground)]">第 1 次：</strong><code>first=true</code> 发原提问+图片 → 网络超时（提问未入栈）→ <code>failures: 0→1</code>，复位 <code>first=true</code>，等 3s。</div>
+            <div><strong class="text-[var(--foreground)]">第 2 次：</strong>重发原提问 → <code>stopReason="length"</code> 截断 → <code>failures: 1→0</code>（清零不计失败）。</div>
+            <div><strong class="text-[var(--foreground)]">第 3 次：</strong><code>first=false</code> 发 <code>runtime:continue</code>（不重传图片）→ <code>stop</code> 正常完成。</div>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
+          <div class="text-xs font-semibold text-[var(--foreground)]">分级超时与容错常量速查（详设-02 §5）</div>
+          <div class="text-xs text-[var(--muted-foreground)] grid grid-cols-2 gap-y-1 gap-x-2 leading-relaxed">
+            <div>模型单次请求</div><div class="font-mono text-[var(--foreground)]">120,000 ms</div>
+            <div>bash 命令执行</div><div class="font-mono text-[var(--foreground)]">60,000 ms</div>
+            <div>默认工具输出截断</div><div class="font-mono text-[var(--foreground)]">50,000 字符</div>
+            <div>连续失败重试上限</div><div class="font-mono text-[var(--foreground)]">5 次 / 间隔 3s</div>
+            <div>流式微批合并周期</div><div class="font-mono text-[var(--foreground)]">40 ms</div>
+            <div>长回复定时草稿</div><div class="font-mono text-[var(--foreground)]">3,000 ms</div>
+            <div>优雅停机等待</div><div class="font-mono text-[var(--foreground)]">6,000 ms</div>
+            <div>摘要/记忆补全超时</div><div class="font-mono text-[var(--foreground)]">180,000 ms</div>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-lg bg-[color-mix(in_srgb,var(--warning)_10%,var(--card))] border border-[color-mix(in_srgb,var(--warning)_35%,var(--border))] space-y-1">
+          <div class="text-xs font-semibold text-[var(--warning)]">三条工程铁律</div>
+          <ul class="text-xs text-[var(--foreground)] list-disc pl-4 space-y-1 leading-relaxed">
+            <li>截断清零计数，不挤占失败熔断额度。</li>
+            <li>重试在原上下文续写，不重放已完成工具。</li>
+            <li>主动急停优先拦截，绝不背上失败黑锅。</li>
+          </ul>
+        </div>
+      </div>
+    `;
+
+    let state = { flow: 'all', selectedNode: 'n_judge', tab: 'detail', scale: 1, tx: 0, ty: 0 };
+
+    const archSvg = document.getElementById('arch-svg');
+    const panZoomLayer = document.getElementById('pan-zoom-layer');
+    const viewport = document.getElementById('canvas-viewport');
+    const inspectorBody = document.getElementById('inspector-body');
+    const mobileSheet = document.getElementById('mobile-sheet');
+    const mobileSheetBody = document.getElementById('mobile-sheet-body');
+    const flowTitle = document.getElementById('flow-title');
+    const flowDesc = document.getElementById('flow-desc');
+    const flowDot = document.getElementById('flow-dot');
+    const stateBadges = document.getElementById('state-badges');
+    const zoomReadout = document.getElementById('zoom-readout');
+    const mZoomReadout = document.getElementById('m-zoom-readout');
+    const toast = document.getElementById('toast');
+
+    function showToast(msg) {
+      toast.textContent = msg; toast.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.add('hidden'), 1800);
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast('已复制到剪贴板')).catch(() => fallbackCopy(text));
+      } else fallbackCopy(text);
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); showToast('已复制到剪贴板'); } catch (e) { showToast('复制失败，请手动选取'); }
+      document.body.removeChild(ta);
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function renderNodeDetailHtml(nodeId) {
+      const d = NODE_DATA[nodeId] || NODE_DATA.n_judge;
+      const listHtml = d.responsibilities.map(item => `<li class="leading-relaxed">${escapeHtml(item)}</li>`).join('');
+      return `
+        <div class="space-y-3">
+          <div>
+            <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs bg-[var(--content)] border border-[var(--card-border)] text-[var(--muted-foreground)]">
+              <span class="w-2 h-2 rounded-full" style="background:${d.layerColor}"></span>
+              ${escapeHtml(d.layer)}
+            </div>
+            <h2 class="text-base font-semibold text-[var(--foreground)] mt-2">${escapeHtml(d.title)}</h2>
+            <div class="mt-2 px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--card-border)] text-xs font-mono text-[var(--code-foreground)] break-all">
+              ${escapeHtml(d.source)}
+            </div>
+          </div>
+          <div class="space-y-1.5">
+            <div class="text-xs font-semibold text-[var(--foreground)]">关键机制</div>
+            <ul class="text-xs text-[var(--muted-foreground)] list-disc pl-4 space-y-1">${listHtml}</ul>
+          </div>
+          <div class="p-3 rounded-lg border border-[color-mix(in_srgb,var(--error)_45%,var(--border))] bg-[color-mix(in_srgb,var(--error)_7%,var(--card))] space-y-1">
+            <div class="text-xs font-semibold text-[var(--error)]">边界与注意</div>
+            <p class="text-xs text-[var(--foreground)] leading-relaxed">${escapeHtml(d.boundary)}</p>
+          </div>
+          <div class="p-3 rounded-lg bg-[color-mix(in_srgb,var(--warning)_10%,var(--card))] border border-[color-mix(in_srgb,var(--warning)_35%,var(--border))] space-y-1">
+            <div class="text-xs font-semibold text-[var(--warning)]">设计取舍</div>
+            <p class="text-xs text-[var(--foreground)] leading-relaxed">${escapeHtml(d.note)}</p>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMermaidHtml() {
+      return `
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs text-[var(--muted-foreground)]">1:1 对应本图核心状态机 stateDiagram-v2</p>
+            <button type="button" data-copy-mermaid="1" class="shrink-0 px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition">
+              复制源码
+            </button>
+          </div>
+          <pre class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] text-xs font-mono text-[var(--code-foreground)] overflow-x-auto leading-relaxed whitespace-pre">${escapeHtml(MERMAID_SOURCE)}</pre>
+        </div>
+      `;
+    }
+
+    function getPanelContent(tab) {
+      if (tab === 'matrix') return MATRIX_HTML;
+      if (tab === 'mermaid') return renderMermaidHtml();
+      return renderNodeDetailHtml(state.selectedNode);
+    }
+
+    function bindCopyButtons(container) {
+      container.querySelectorAll('[data-copy-mermaid]').forEach(btn => {
+        btn.addEventListener('click', () => copyText(MERMAID_SOURCE));
+      });
+    }
+
+    function renderInspector() {
+      document.querySelectorAll('.inspector-tab').forEach(btn => {
+        const active = btn.dataset.tab === state.tab;
+        btn.classList.toggle('border-[var(--primary)]', active);
+        btn.classList.toggle('text-[var(--primary)]', active);
+        btn.classList.toggle('bg-[var(--card)]', active);
+        btn.classList.toggle('border-transparent', !active);
+        btn.classList.toggle('text-[var(--muted-foreground)]', !active);
+      });
+      inspectorBody.innerHTML = getPanelContent(state.tab);
+      bindCopyButtons(inspectorBody);
+
+      document.querySelectorAll('.m-tab').forEach(btn => {
+        const active = btn.dataset.mtab === state.tab;
+        btn.classList.toggle('bg-[var(--primary)]', active);
+        btn.classList.toggle('text-[var(--primary-foreground)]', active);
+        btn.classList.toggle('text-[var(--muted-foreground)]', !active);
+      });
+      mobileSheetBody.innerHTML = getPanelContent(state.tab);
+      bindCopyButtons(mobileSheetBody);
+    }
+
+    function renderFlow() {
+      const preset = FLOW_PRESETS[state.flow] || FLOW_PRESETS.all;
+      flowTitle.textContent = preset.title;
+      flowDesc.textContent = preset.desc;
+      flowDot.style.background = preset.dot;
+      stateBadges.innerHTML = (preset.badges || []).map(b =>
+        `<span class="px-2 py-0.5 rounded bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">${escapeHtml(b)}</span>`
+      ).join('');
+
+      document.querySelectorAll('.flow-pill').forEach(btn => {
+        const active = btn.dataset.flow === state.flow;
+        btn.classList.toggle('bg-[var(--primary)]', active);
+        btn.classList.toggle('text-[var(--primary-foreground)]', active);
+        btn.classList.toggle('border-[var(--primary)]', active);
+        btn.classList.toggle('bg-[var(--content)]', !active);
+        btn.classList.toggle('text-[var(--foreground)]', !active);
+        btn.classList.toggle('border-[var(--border)]', !active);
+      });
+
+      const activeNodes = preset.nodes ? new Set(preset.nodes) : null;
+      document.querySelectorAll('.arch-node').forEach(el => {
+        const id = el.dataset.node;
+        el.classList.toggle('is-dimmed', activeNodes ? !activeNodes.has(id) : false);
+        el.classList.toggle('is-selected', id === state.selectedNode);
+      });
+
+      const activeEdges = preset.edges ? new Set(preset.edges) : null;
+      document.querySelectorAll('.arch-edge').forEach(el => {
+        const id = el.dataset.edge;
+        const hit = activeEdges ? activeEdges.has(id) : false;
+        el.classList.toggle('is-dimmed', activeEdges ? !hit : false);
+        el.classList.toggle('is-active', activeEdges ? hit : false);
+      });
+    }
+
+    function applyTransform() {
+      panZoomLayer.setAttribute('transform', `translate(${state.tx}, ${state.ty}) scale(${state.scale})`);
+      const pct = `${Math.round(state.scale * 100)}%`;
+      zoomReadout.textContent = pct;
+      mZoomReadout.textContent = pct;
+    }
+
+    function clampScale(s) { return Math.min(2.2, Math.max(0.65, Number(s.toFixed(2)))); }
+    function zoomBy(delta) {
+      const prev = state.scale;
+      const next = clampScale(prev + delta);
+      const ratio = next / prev;
+      const cx = 620, cy = 380;
+      state.tx = cx - (cx - state.tx) * ratio;
+      state.ty = cy - (cy - state.ty) * ratio;
+      state.scale = next;
+      applyTransform();
+    }
+    function resetView() { state.scale = 1; state.tx = 0; state.ty = 0; applyTransform(); }
+    function openMobileSheet(tab) { state.tab = tab; renderInspector(); mobileSheet.classList.remove('hidden'); }
+    function closeMobileSheet() { mobileSheet.classList.add('hidden'); }
+
+    document.querySelectorAll('.flow-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.flow = btn.dataset.flow;
+        const preset = FLOW_PRESETS[state.flow];
+        if (preset && preset.defaultNode) state.selectedNode = preset.defaultNode;
+        renderFlow();
+        renderInspector();
+      });
+    });
+
+    const nodeKeys = Object.keys(NODE_DATA);
+    document.querySelectorAll('.arch-node').forEach(el => {
+      el.addEventListener('click', e => {
+        if (dragMoved) return;
+        e.stopPropagation();
+        state.selectedNode = el.dataset.node;
+        state.tab = 'detail';
+        renderFlow();
+        renderInspector();
+        if (window.innerWidth < 1024) openMobileSheet('detail');
+      });
+      el.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          state.selectedNode = el.dataset.node;
+          state.tab = 'detail';
+          renderFlow();
+          renderInspector();
+          if (window.innerWidth < 1024) openMobileSheet('detail');
+        }
+      });
+    });
+
+    document.querySelectorAll('.inspector-tab').forEach(btn => {
+      btn.addEventListener('click', () => { state.tab = btn.dataset.tab; renderInspector(); });
+    });
+    document.querySelectorAll('.m-tab').forEach(btn => {
+      btn.addEventListener('click', () => { state.tab = btn.dataset.mtab; renderInspector(); });
+    });
+    document.getElementById('btn-m-open-matrix').addEventListener('click', () => openMobileSheet('matrix'));
+    document.getElementById('btn-m-open-mermaid').addEventListener('click', () => openMobileSheet('mermaid'));
+    document.getElementById('btn-m-close').addEventListener('click', closeMobileSheet);
+    document.getElementById('mobile-sheet-backdrop').addEventListener('click', closeMobileSheet);
+    document.getElementById('btn-legend-toggle').addEventListener('click', () => {
+      document.getElementById('mobile-controls').classList.toggle('hidden');
+    });
+
+    document.getElementById('btn-zoom-in').addEventListener('click', () => zoomBy(0.15));
+    document.getElementById('btn-zoom-out').addEventListener('click', () => zoomBy(-0.15));
+    document.getElementById('btn-zoom-reset').addEventListener('click', resetView);
+    document.getElementById('btn-m-zoom-in').addEventListener('click', () => zoomBy(0.15));
+    document.getElementById('btn-m-zoom-out').addEventListener('click', () => zoomBy(-0.15));
+    document.getElementById('btn-m-zoom-reset').addEventListener('click', resetView);
+
+    let dragging = false, dragMoved = false, startX = 0, startY = 0, originTx = 0, originTy = 0;
+    viewport.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      dragging = true; dragMoved = false; startX = e.clientX; startY = e.clientY; originTx = state.tx; originTy = state.ty;
+    });
+    window.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dx = e.clientX - startX, dy = e.clientY - startY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
+      if (!dragMoved) return;
+      const rect = archSvg.getBoundingClientRect();
+      const factor = rect.width > 0 ? 1240 / rect.width : 1;
+      state.tx = originTx + dx * factor;
+      state.ty = originTy + dy * factor;
+      applyTransform();
+    });
+    window.addEventListener('pointerup', () => { dragging = false; setTimeout(() => { dragMoved = false; }, 0); });
+    viewport.addEventListener('wheel', e => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 0.12 : -0.12);
+    }, { passive: false });
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeMobileSheet();
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        if (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+        const idx = nodeKeys.indexOf(state.selectedNode);
+        state.selectedNode = nodeKeys[e.key === 'ArrowRight' ? (idx + 1) % nodeKeys.length : (idx - 1 + nodeKeys.length) % nodeKeys.length];
+        renderFlow(); renderInspector();
+      }
+    });
+
+    renderFlow();
+    renderInspector();
+    applyTransform();
+  </script>
+</body>
+</html>

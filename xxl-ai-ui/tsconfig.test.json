@@ -1,0 +1,27 @@
+{
+  /* 单元测试专属 TS 类型检查配置：与原 tsconfig.json / tsconfig.node.json 隔离 */
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client", "element-plus/global"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "paths": {
+      "@/*": ["./src/*"],
+      "~/*": ["./*"]
+    }
+  },
+  "include": [
+    "tests/**/*",
+    "vitest.config.ts",
+    "src/env.d.ts",
+    "src/types/global.d.ts"
+  ]
+}

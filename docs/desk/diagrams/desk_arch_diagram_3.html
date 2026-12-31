@@ -1,0 +1,1322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XXL-AI-Desk 图 3｜核心对话与 ReAct 工具循环端到端时序图</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --content: #f1f5f9;
+      --card: #ffffff;
+      --sidebar: #f8fafc;
+      --border: #cbd5e1;
+      --card-border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --placeholder: #64748b;
+      --code-foreground: #1e293b;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #e2e8f0;
+      --secondary-foreground: #0f172a;
+      --accent: #e2e8f0;
+      --link: #2563eb;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+      --chart-1: #3b82f6;
+      --chart-2: #6366f1;
+      --chart-3: #0891b2;
+      --chart-4: #10b981;
+      --chart-5: #8b5cf6;
+      --chart-6: #ec4899;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --content: #111827;
+        --card: #1e293b;
+        --sidebar: #0f172a;
+        --border: #334155;
+        --card-border: #334155;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --placeholder: #64748b;
+        --code-foreground: #e2e8f0;
+        --primary: #60a5fa;
+        --primary-foreground: #0f172a;
+        --secondary: #334155;
+        --secondary-foreground: #f1f5f9;
+        --accent: #334155;
+        --link: #60a5fa;
+        --success: #4ade80;
+        --warning: #fbbf24;
+        --error: #f87171;
+        --chart-1: #60a5fa;
+        --chart-2: #818cf8;
+        --chart-3: #22d3ee;
+        --chart-4: #34d399;
+        --chart-5: #a78bfa;
+        --chart-6: #f472b6;
+      }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+    }
+    * { box-sizing: border-box; }
+    .seq-step {
+      cursor: pointer;
+      transition: opacity 0.2s ease;
+    }
+    .seq-step .step-row-bg {
+      fill: transparent;
+      stroke: transparent;
+      transition: fill 0.18s ease, stroke 0.18s ease;
+    }
+    .seq-step:hover .step-row-bg {
+      fill: color-mix(in srgb, var(--foreground) 5%, transparent);
+    }
+    .seq-step.is-selected .step-row-bg {
+      fill: color-mix(in srgb, var(--primary) 11%, transparent);
+      stroke: color-mix(in srgb, var(--primary) 42%, transparent);
+    }
+    .seq-step.is-dimmed {
+      opacity: 0.2;
+    }
+    .seq-step.is-animated .edge-path {
+      animation: dash-flow 1.25s linear infinite;
+    }
+    .seq-step.is-animated-solid .edge-path {
+      stroke-dasharray: 8 5;
+      animation: dash-flow 1.1s linear infinite;
+    }
+    @keyframes dash-flow {
+      from { stroke-dashoffset: 26; }
+      to { stroke-dashoffset: 0; }
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .canvas-grab { cursor: grab; }
+    .canvas-grab:active { cursor: grabbing; }
+
+    .lane-l1 {
+      fill: color-mix(in srgb, var(--chart-1) 12%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-1) 62%, var(--border));
+    }
+    .lane-l2 {
+      fill: color-mix(in srgb, var(--chart-2) 12%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-2) 62%, var(--border));
+    }
+    .lane-l3 {
+      fill: color-mix(in srgb, var(--warning) 14%, var(--card));
+      stroke: color-mix(in srgb, var(--warning) 72%, var(--border));
+    }
+    .lane-l4 {
+      fill: color-mix(in srgb, var(--chart-4) 12%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-4) 62%, var(--border));
+    }
+    .lane-l5 {
+      fill: color-mix(in srgb, var(--chart-3) 12%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-3) 62%, var(--border));
+    }
+    .band-a {
+      fill: color-mix(in srgb, var(--chart-2) 7%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-2) 32%, var(--border));
+    }
+    .band-b {
+      fill: color-mix(in srgb, var(--warning) 7%, var(--card));
+      stroke: color-mix(in srgb, var(--warning) 36%, var(--border));
+    }
+    .band-c {
+      fill: color-mix(in srgb, var(--chart-4) 7%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-4) 48%, var(--border));
+    }
+    .band-d {
+      fill: color-mix(in srgb, var(--chart-1) 7%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-1) 34%, var(--border));
+    }
+    .pill-bg {
+      fill: var(--card);
+      stroke: var(--border);
+    }
+    .pill-rev-bg {
+      fill: color-mix(in srgb, var(--chart-5) 12%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-5) 50%, var(--border));
+    }
+    .pill-stream-bg {
+      fill: color-mix(in srgb, var(--chart-3) 12%, var(--card));
+      stroke: color-mix(in srgb, var(--chart-3) 50%, var(--border));
+    }
+    .badge-circle {
+      fill: var(--card);
+      stroke: var(--border);
+    }
+    .seq-step.is-selected .badge-circle {
+      fill: var(--primary);
+      stroke: var(--primary);
+    }
+    .seq-step.is-selected .badge-text {
+      fill: var(--primary-foreground);
+    }
+    .lifeline {
+      stroke: color-mix(in srgb, var(--muted-foreground) 34%, transparent);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="w-full max-w-[1640px] mx-auto px-3 sm:px-5 py-3 sm:py-4 space-y-3 min-w-0">
+    <!-- 顶部标题栏 -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 flex flex-col gap-3 min-w-0">
+      <div class="flex flex-wrap items-start justify-between gap-2 min-w-0">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--accent)] text-[var(--foreground)] border border-[var(--card-border)]">
+              图 3 / 6 · 核心主流程
+            </span>
+            <h1 class="text-base sm:text-lg font-semibold tracking-tight text-[var(--foreground)]">
+              核心对话与 ReAct 工具循环端到端时序图
+            </h1>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1">
+            五泳道 · 4 阶段 15 步 · 已对齐「两段式上下文装配 / 三层 HITL 分工 / 1:N:1 异步并发」口径（点击任意步骤或使用步进器演示）
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <!-- 演讲单步步进控件 -->
+          <div class="flex items-center gap-1 bg-[var(--content)] border border-[var(--border)] rounded-lg p-1" aria-label="演讲步进控制">
+            <button id="btn-step-prev" type="button" title="上一步（←）" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">上一步</button>
+            <span id="step-readout" class="text-xs font-mono tabular-nums px-1.5 text-[var(--muted-foreground)] min-w-[58px] text-center">04 / 15</span>
+            <button id="btn-step-next" type="button" title="下一步（→）" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">下一步</button>
+          </div>
+
+          <button id="btn-legend-toggle" type="button" class="sm:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] hover:bg-[var(--accent)] transition">
+            图例与缩放
+          </button>
+
+          <!-- 桌面缩放控制 -->
+          <div id="canvas-controls" class="hidden sm:flex items-center gap-1 bg-[var(--content)] border border-[var(--border)] rounded-lg p-1">
+            <button id="btn-zoom-out" type="button" title="缩小" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">－</button>
+            <span id="zoom-readout" class="text-xs font-mono tabular-nums px-1.5 text-[var(--muted-foreground)] min-w-[46px] text-center">100%</span>
+            <button id="btn-zoom-in" type="button" title="放大" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">＋</button>
+            <div class="w-px h-4 bg-[var(--border)] mx-0.5"></div>
+            <button id="btn-zoom-reset" type="button" title="重置视图" class="px-2 py-1 rounded text-xs text-[var(--foreground)] hover:bg-[var(--accent)] transition">重置</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5 种演示视角切换胶囊 -->
+      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" id="flow-tabs" role="tablist" aria-label="架构演示视角">
+        <button type="button" data-flow="all" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
+          全景时序
+        </button>
+        <button type="button" data-flow="context_prep" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
+          两段式上下文装配
+        </button>
+        <button type="button" data-flow="react_loop" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
+          ReAct 与反向桥接
+        </button>
+        <button type="button" data-flow="three_tracks" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
+          三轨数据分流
+        </button>
+        <button type="button" data-flow="entry_queue" class="flow-pill shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium border transition">
+          多入口收敛与排队
+        </button>
+      </div>
+    </header>
+
+    <!-- 视角讲解导语条 -->
+    <section id="flow-banner" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+      <div class="flex items-start sm:items-center gap-2 min-w-0">
+        <span id="flow-dot" class="w-2.5 h-2.5 rounded-full shrink-0 mt-1 sm:mt-0 bg-[var(--primary)]"></span>
+        <p class="text-[var(--foreground)] leading-relaxed min-w-0">
+          <strong id="flow-title" class="font-semibold">全景时序：</strong>
+          <span id="flow-desc" class="text-[var(--muted-foreground)]">串联单轮 Agent 从多入口发起、两段式装配、ReAct 多轮闭环到三轨数据落盘投影的完整生命线。</span>
+        </p>
+      </div>
+      <div id="mobile-controls" class="hidden w-full pt-2 mt-1 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
+          <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-[var(--chart-2)]"></span>主请求/控制流</span>
+          <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-dashed border-[var(--chart-3)]"></span>流式/检查点回推</span>
+          <span class="inline-flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-dashed border-[var(--chart-5)]"></span>反向跨进程桥</span>
+        </div>
+        <div class="flex items-center gap-1 bg-[var(--content)] border border-[var(--border)] rounded-lg p-1">
+          <button id="btn-m-zoom-out" type="button" class="px-2 py-0.5 rounded text-xs text-[var(--foreground)]">－</button>
+          <span id="m-zoom-readout" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)] px-1">100%</span>
+          <button id="btn-m-zoom-in" type="button" class="px-2 py-0.5 rounded text-xs text-[var(--foreground)]">＋</button>
+          <button id="btn-m-zoom-reset" type="button" class="px-2 py-0.5 rounded text-xs text-[var(--foreground)] border-l border-[var(--border)] ml-1 pl-2">重置</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 主内容双栏：左侧五泳道时序画布 + 右侧三 Tab 检视面板 -->
+    <main class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-3 items-start min-w-0">
+      <!-- 左侧：可缩放拖拽 SVG 时序画布 -->
+      <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden flex flex-col min-w-0">
+        <!-- 图例条 -->
+        <div class="hidden sm:flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2 border-b border-[var(--card-border)] text-xs text-[var(--muted-foreground)]">
+          <div class="flex flex-wrap items-center gap-4">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="inline-block w-6 border-t-2 border-[var(--chart-2)]"></span>
+              实线：同步主请求 / 工具调用
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="inline-block w-6 border-t-2 border-dashed border-[var(--chart-3)]"></span>
+              青虚线：微批流 / 检查点 / 事件回推
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="inline-block w-6 border-t-2 border-dashed border-[var(--chart-5)]"></span>
+              紫虚线：反向桥接（HITL / 浏览器）
+            </span>
+          </div>
+          <span class="text-[var(--placeholder)]">拖拽平移 · Ctrl+滚轮缩放 · 点击行或 ←/→ 步进</span>
+        </div>
+
+        <!-- SVG 时序图视口 -->
+        <div id="canvas-viewport" class="relative w-full overflow-hidden bg-[var(--content)] canvas-grab min-h-[420px] sm:min-h-[600px] lg:min-h-[700px] flex items-center justify-center select-none">
+          <svg id="arch-svg" viewBox="0 0 1240 1180" class="w-full h-auto block" role="img" aria-label="XXL-AI-Desk 核心对话与 ReAct 工具循环端到端时序图">
+            <defs>
+              <marker id="arrow-ui" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-1)"></path>
+              </marker>
+              <marker id="arrow-main" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-2)"></path>
+              </marker>
+              <marker id="arrow-warn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--warning)"></path>
+              </marker>
+              <marker id="arrow-stream" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-3)"></path>
+              </marker>
+              <marker id="arrow-ext" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-4)"></path>
+              </marker>
+              <marker id="arrow-rev" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--chart-5)"></path>
+              </marker>
+            </defs>
+
+            <g id="pan-zoom-layer">
+              <!-- ==================== 4 个阶段背景带 ==================== -->
+              <rect x="28" y="92" width="1184" height="256" rx="12" class="band-a" stroke-width="1.2"></rect>
+              <rect x="42" y="100" width="322" height="24" rx="6" class="pill-bg" stroke-width="1"></rect>
+              <text x="54" y="116" font-size="12" font-weight="600" fill="var(--foreground)">阶段 A｜开轮与业务级备料装配（主进程主导）</text>
+
+              <rect x="28" y="362" width="1184" height="250" rx="12" class="band-b" stroke-width="1.2"></rect>
+              <rect x="42" y="370" width="334" height="24" rx="6" class="pill-bg" stroke-width="1"></rect>
+              <text x="54" y="386" font-size="12" font-weight="600" fill="var(--foreground)">阶段 B｜运行时装填与首轮流式推理（Worker 主导）</text>
+
+              <rect x="28" y="626" width="1184" height="264" rx="12" class="band-c" stroke-width="1.6" stroke-dasharray="7 4"></rect>
+              <rect x="42" y="634" width="366" height="24" rx="6" class="pill-bg" stroke-width="1"></rect>
+              <text x="54" y="650" font-size="12" font-weight="600" fill="var(--foreground)">loop · 阶段 C｜ReAct 多轮工具循环（容错详图 5）</text>
+
+              <rect x="28" y="904" width="1184" height="192" rx="12" class="band-d" stroke-width="1.2"></rect>
+              <rect x="42" y="912" width="276" height="24" rx="6" class="pill-bg" stroke-width="1"></rect>
+              <text x="54" y="928" font-size="12" font-weight="600" fill="var(--foreground)">阶段 D｜检查点结算与三轨闭环</text>
+
+              <!-- ==================== 5 条纵向生命线 ==================== -->
+              <line x1="160" y1="76" x2="160" y2="1108" class="lifeline" stroke-width="1.5" stroke-dasharray="5 5"></line>
+              <line x1="390" y1="76" x2="390" y2="1108" class="lifeline" stroke-width="1.5" stroke-dasharray="5 5"></line>
+              <line x1="620" y1="76" x2="620" y2="1108" class="lifeline" stroke-width="1.5" stroke-dasharray="5 5"></line>
+              <line x1="850" y1="76" x2="850" y2="1108" class="lifeline" stroke-width="1.5" stroke-dasharray="5 5"></line>
+              <line x1="1080" y1="76" x2="1080" y2="1108" class="lifeline" stroke-width="1.5" stroke-dasharray="5 5"></line>
+
+              <!-- ==================== 顶部泳道头卡片 ==================== -->
+              <g>
+                <rect x="64" y="16" width="192" height="60" rx="10" class="lane-l1" stroke-width="1.6"></rect>
+                <text x="160" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">触发入口与界面层</text>
+                <text x="160" y="62" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">队列 / 定时 / 委派 / 显与答</text>
+              </g>
+              <g>
+                <rect x="294" y="16" width="192" height="60" rx="10" class="lane-l2" stroke-width="1.6"></rect>
+                <text x="390" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">主进程编排与存储层</text>
+                <text x="390" y="62" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">备料 / HITL 管控 / 唯一写库</text>
+              </g>
+              <g>
+                <rect x="524" y="16" width="192" height="60" rx="10" class="lane-l3" stroke-width="1.9"></rect>
+                <text x="620" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">核心 Agent Worker</text>
+                <text x="620" y="62" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">1 进程 N 运行时 · 无状态</text>
+              </g>
+              <g>
+                <rect x="754" y="16" width="192" height="60" rx="10" class="lane-l4" stroke-width="1.6"></rect>
+                <text x="850" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">工具与外部能力</text>
+                <text x="850" y="62" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">护栏 / MCP / 反向桥</text>
+              </g>
+              <g>
+                <rect x="984" y="16" width="192" height="60" rx="10" class="lane-l5" stroke-width="1.6"></rect>
+                <text x="1080" y="42" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">大模型服务</text>
+                <text x="1080" y="62" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">流式推理 / 思考 / 多模态</text>
+              </g>
+
+              <!-- ==================== 15 个可点击交互步骤 ==================== -->
+              <g id="steps-layer">
+                <!-- 阶段 A：01~04 -->
+                <g class="seq-step" data-step="s1" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="130" width="1172" height="44" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="152" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="156" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">01</text>
+                  <path class="edge-path" d="M 160 156 L 386 156" fill="none" stroke="var(--chart-1)" stroke-width="2.2" marker-end="url(#arrow-ui)"></path>
+                  <rect x="174" y="134" width="204" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="276" y="148" text-anchor="middle" font-size="12" fill="var(--foreground)">多入口统一收敛发起提问</text>
+                  <text x="410" y="156" font-size="12" fill="var(--muted-foreground)">手动队列 · 定时任务调度 · 自动化委派共用同一入口</text>
+                </g>
+
+                <g class="seq-step" data-step="s2" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="182" width="1172" height="48" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="206" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="210" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">02</text>
+                  <path class="edge-path" d="M 390 194 L 444 194 L 444 218 L 394 218" fill="none" stroke="var(--chart-2)" stroke-width="2.1" marker-end="url(#arrow-main)"></path>
+                  <rect x="454" y="195" width="268" height="22" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="588" y="210" text-anchor="middle" font-size="12" fill="var(--foreground)">单会话互斥校验 · 开轮占位落盘</text>
+                  <path class="edge-path" d="M 390 212 L 164 212" fill="none" stroke="var(--chart-3)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow-stream)"></path>
+                  <rect x="202" y="190" width="144" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="274" y="204" text-anchor="middle" font-size="12" fill="var(--foreground)">广播轮次开始事件</text>
+                </g>
+
+                <g class="seq-step" data-step="s3" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="238" width="1172" height="48" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="262" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="266" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">03</text>
+                  <path class="edge-path" d="M 390 249 L 444 249 L 444 275 L 394 275" fill="none" stroke="var(--chart-2)" stroke-width="2.1" marker-end="url(#arrow-main)"></path>
+                  <rect x="454" y="250" width="430" height="24" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="669" y="266" text-anchor="middle" font-size="12" fill="var(--foreground)">多模态路由（图片直传 / 路径降级）· 知识库预检索（写检索事件）</text>
+                </g>
+
+                <g class="seq-step" data-step="s4" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="294" width="1172" height="46" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="317" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="321" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">04</text>
+                  <path class="edge-path" d="M 390 321 L 616 321" fill="none" stroke="var(--chart-2)" stroke-width="2.3" marker-end="url(#arrow-main)"></path>
+                  <rect x="406" y="299" width="198" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="505" y="313" text-anchor="middle" font-size="12" font-weight="500" fill="var(--foreground)">下发业务备料与配置指纹</text>
+                  <text x="640" y="321" font-size="12" fill="var(--muted-foreground)">提示词主体 · 裁剪历史 · 附件与检索原料</text>
+                </g>
+
+                <!-- 阶段 B：05~08 -->
+                <g class="seq-step" data-step="s5" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="400" width="1172" height="48" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="424" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="428" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">05</text>
+                  <path class="edge-path" d="M 620 411 L 674 411 L 674 437 L 624 437" fill="none" stroke="var(--warning)" stroke-width="2.2" marker-end="url(#arrow-warn)"></path>
+                  <rect x="684" y="412" width="442" height="24" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="905" y="428" text-anchor="middle" font-size="12" fill="var(--foreground)">按指纹复用/重建运行时 · 追加工具说明 · 装填历史 · 合并检索前缀</text>
+                </g>
+
+                <g class="seq-step" data-step="s6" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="456" width="1172" height="44" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="478" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="482" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">06</text>
+                  <path class="edge-path" d="M 620 482 L 1076 482" fill="none" stroke="var(--warning)" stroke-width="2.3" marker-end="url(#arrow-warn)"></path>
+                  <rect x="708" y="460" width="286" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="851" y="474" text-anchor="middle" font-size="12" fill="var(--foreground)">经统一模型适配发起流式推理（超时+追踪）</text>
+                </g>
+
+                <g class="seq-step" data-step="s7" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="508" width="1172" height="46" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="531" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="535" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">07</text>
+                  <path class="edge-path" d="M 1080 536 L 624 536" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#arrow-stream)"></path>
+                  <path class="edge-path" d="M 620 536 L 394 536" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#arrow-stream)"></path>
+                  <path class="edge-path" d="M 390 536 L 164 536" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#arrow-stream)"></path>
+                  <rect x="766" y="514" width="168" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="850" y="528" text-anchor="middle" font-size="12" fill="var(--foreground)">思考 / 正文流式碎片</text>
+                  <rect x="424" y="514" width="162" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="505" y="528" text-anchor="middle" font-size="12" fill="var(--foreground)">轨1 短周期微批合并</text>
+                  <rect x="200" y="514" width="152" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="276" y="528" text-anchor="middle" font-size="12" fill="var(--foreground)">透传与界面节流渲染</text>
+                </g>
+
+                <g class="seq-step" data-step="s8" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="560" width="1172" height="44" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="582" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="586" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">08</text>
+                  <path class="edge-path" d="M 390 571 L 444 571 L 444 594 L 394 594" fill="none" stroke="var(--chart-2)" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrow-main)"></path>
+                  <rect x="454" y="571" width="332" height="22" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="620" y="586" text-anchor="middle" font-size="12" fill="var(--foreground)">轨2 定时草稿：长回复周期落盘防中途崩溃全丢</text>
+                </g>
+
+                <!-- 阶段 C（loop）：09~12 -->
+                <g class="seq-step" data-step="s9" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="662" width="1172" height="46" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="685" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="689" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">09</text>
+                  <path class="edge-path" d="M 1080 690 L 624 690" fill="none" stroke="var(--chart-3)" stroke-width="2.2" marker-end="url(#arrow-stream)"></path>
+                  <path class="edge-path" d="M 620 690 L 394 690" fill="none" stroke="var(--chart-3)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow-stream)"></path>
+                  <path class="edge-path" d="M 390 690 L 164 690" fill="none" stroke="var(--chart-3)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow-stream)"></path>
+                  <rect x="780" y="668" width="140" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="850" y="682" text-anchor="middle" font-size="12" fill="var(--foreground)">返回工具调用指令</text>
+                  <rect x="404" y="668" width="202" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="505" y="682" text-anchor="middle" font-size="12" fill="var(--foreground)">强冲刷缓冲后再发工具开始</text>
+                  <rect x="210" y="668" width="132" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="276" y="682" text-anchor="middle" font-size="12" fill="var(--foreground)">展示工具运行态</text>
+                </g>
+
+                <g class="seq-step" data-step="s10" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="714" width="1172" height="52" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="740" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="744" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">10</text>
+                  <path class="edge-path" d="M 620 731 L 846 731" fill="none" stroke="var(--chart-4)" stroke-width="2.2" marker-end="url(#arrow-ext)"></path>
+                  <path class="edge-path" d="M 850 755 L 624 755" fill="none" stroke="var(--chart-4)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow-ext)"></path>
+                  <rect x="634" y="715" width="202" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="735" y="729" text-anchor="middle" font-size="12" fill="var(--foreground)">正向执行：本地护栏 / MCP</text>
+                  <rect x="646" y="741" width="178" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="735" y="755" text-anchor="middle" font-size="12" fill="var(--foreground)">结果经守卫截断后回传</text>
+                  <text x="870" y="744" font-size="12" fill="var(--muted-foreground)">含慢 MCP 迟到热追加 · 正常读写零 IPC 放行</text>
+                </g>
+
+                <g class="seq-step" data-step="s11" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="772" width="1172" height="60" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="802" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="806" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">11</text>
+                  <path class="edge-path" d="M 850 794 L 624 794" fill="none" stroke="var(--chart-5)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#arrow-rev)"></path>
+                  <path class="edge-path" d="M 620 794 L 394 794" fill="none" stroke="var(--chart-5)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#arrow-rev)"></path>
+                  <path class="edge-path" d="M 390 794 L 164 794" fill="none" stroke="var(--chart-5)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#arrow-rev)"></path>
+                  <path class="edge-path" d="M 160 818 L 616 818" fill="none" stroke="var(--chart-5)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#arrow-rev)"></path>
+                  <rect x="646" y="775" width="178" height="20" rx="5" class="pill-rev-bg" stroke-width="1"></rect>
+                  <text x="735" y="789" text-anchor="middle" font-size="12" fill="var(--foreground)">挂起审批 / 浏览器指令</text>
+                  <rect x="408" y="775" width="194" height="20" rx="5" class="pill-rev-bg" stroke-width="1"></rect>
+                  <text x="505" y="789" text-anchor="middle" font-size="12" fill="var(--foreground)">主进程策略分流（详图 4）</text>
+                  <rect x="190" y="775" width="170" height="20" rx="5" class="pill-rev-bg" stroke-width="1"></rect>
+                  <text x="275" y="789" text-anchor="middle" font-size="12" fill="var(--foreground)">内联卡片 / 借壳浏览器</text>
+                  <rect x="276" y="807" width="228" height="20" rx="5" class="pill-rev-bg" stroke-width="1"></rect>
+                  <text x="390" y="821" text-anchor="middle" font-size="12" fill="var(--foreground)">回传决策 / 执行回包，唤醒挂起工具</text>
+                </g>
+
+                <g class="seq-step" data-step="s12" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="838" width="1172" height="44" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="860" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="864" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">12</text>
+                  <path class="edge-path" d="M 620 864 L 1076 864" fill="none" stroke="var(--warning)" stroke-width="2.3" marker-end="url(#arrow-warn)"></path>
+                  <rect x="694" y="842" width="312" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="850" y="856" text-anchor="middle" font-size="12" fill="var(--foreground)">动态追加工具结果并继续下一轮推理（详图 5）</text>
+                </g>
+
+                <!-- 阶段 D：13~15 -->
+                <g class="seq-step" data-step="s13" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="942" width="1172" height="46" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="965" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="969" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">13</text>
+                  <path class="edge-path" d="M 620 968 L 394 968" fill="none" stroke="var(--chart-3)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arrow-stream)"></path>
+                  <rect x="404" y="946" width="202" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="505" y="960" text-anchor="middle" font-size="12" fill="var(--foreground)">轨2 增量检查点 · 占比 · 追踪</text>
+                  <text x="640" y="969" font-size="12" fill="var(--muted-foreground)">主进程事务落库并更新指标（请求体仅开发者模式存）</text>
+                </g>
+
+                <g class="seq-step" data-step="s14" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="994" width="1172" height="46" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="1017" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="1021" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">14</text>
+                  <path class="edge-path" d="M 620 1020 L 394 1020" fill="none" stroke="var(--chart-2)" stroke-width="2.2" marker-end="url(#arrow-main)"></path>
+                  <path class="edge-path" d="M 390 1020 L 164 1020" fill="none" stroke="var(--chart-3)" stroke-width="2.1" stroke-dasharray="6 4" marker-end="url(#arrow-stream)"></path>
+                  <rect x="410" y="998" width="190" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="505" y="1012" text-anchor="middle" font-size="12" fill="var(--foreground)">收敛终态 · 异步摘要/记忆</text>
+                  <rect x="190" y="998" width="170" height="20" rx="5" class="pill-stream-bg" stroke-width="1"></rect>
+                  <text x="275" y="1012" text-anchor="middle" font-size="12" fill="var(--foreground)">广播终态 · 消费待发队列</text>
+                  <text x="640" y="1021" font-size="12" fill="var(--muted-foreground)">后台记忆与摘要维护不阻断主对话（详图 6）</text>
+                </g>
+
+                <g class="seq-step" data-step="s15" tabindex="0">
+                  <rect class="step-row-bg" x="34" y="1046" width="1172" height="44" rx="8" stroke-width="1.2"></rect>
+                  <circle cx="52" cy="1068" r="12" class="badge-circle" stroke-width="1.2"></circle>
+                  <text x="52" y="1072" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)" class="badge-text">15</text>
+                  <path class="edge-path" d="M 164 1072 L 386 1072" fill="none" stroke="var(--chart-1)" stroke-width="2.1" stroke-dasharray="3 4" marker-start="url(#arrow-ui)" marker-end="url(#arrow-ui)"></path>
+                  <rect x="176" y="1050" width="198" height="20" rx="5" class="pill-bg" stroke-width="1"></rect>
+                  <text x="275" y="1064" text-anchor="middle" font-size="12" fill="var(--foreground)">轨3 按需查单条事件 → 投影</text>
+                  <text x="410" y="1072" font-size="12" fill="var(--muted-foreground)">进会话只读正文，展开过程才查事件并实时投影「消息 → 步骤 → 事件」</text>
+                </g>
+              </g>
+
+              <!-- ==================== 底部泳道头卡片 ==================== -->
+              <g>
+                <rect x="64" y="1108" width="192" height="52" rx="10" class="lane-l1" stroke-width="1.4"></rect>
+                <text x="160" y="1139" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">触发入口与界面层</text>
+              </g>
+              <g>
+                <rect x="294" y="1108" width="192" height="52" rx="10" class="lane-l2" stroke-width="1.4"></rect>
+                <text x="390" y="1139" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">主进程编排与存储层</text>
+              </g>
+              <g>
+                <rect x="524" y="1108" width="192" height="52" rx="10" class="lane-l3" stroke-width="1.7"></rect>
+                <text x="620" y="1139" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">核心 Agent Worker</text>
+              </g>
+              <g>
+                <rect x="754" y="1108" width="192" height="52" rx="10" class="lane-l4" stroke-width="1.4"></rect>
+                <text x="850" y="1139" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">工具与外部能力</text>
+              </g>
+              <g>
+                <rect x="984" y="1108" width="192" height="52" rx="10" class="lane-l5" stroke-width="1.4"></rect>
+                <text x="1080" y="1139" text-anchor="middle" font-size="13" font-weight="600" fill="var(--foreground)">大模型服务</text>
+              </g>
+            </g>
+          </svg>
+        </div>
+      </section>
+
+      <!-- 右侧：桌面端常驻三标签检视面板 -->
+      <aside id="inspector-desktop" class="hidden lg:flex flex-col bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden min-w-0">
+        <div class="flex border-b border-[var(--card-border)] bg-[var(--content)] text-xs font-medium" role="tablist">
+          <button type="button" data-tab="detail" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">步骤详情</button>
+          <button type="button" data-tab="tradeoffs" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">设计取舍与避坑</button>
+          <button type="button" data-tab="mermaid" class="inspector-tab flex-1 py-2.5 px-2 border-b-2 transition">Mermaid 源码</button>
+        </div>
+        <div id="inspector-body" class="p-4 space-y-4 overflow-y-auto max-h-[700px]"></div>
+      </aside>
+    </main>
+
+    <!-- 窄屏底部补充入口 -->
+    <section class="lg:hidden grid grid-cols-2 gap-2">
+      <button id="btn-m-open-tradeoffs" type="button" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--accent)] transition">
+        查看设计取舍与避坑
+      </button>
+      <button id="btn-m-open-mermaid" type="button" class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--accent)] transition">
+        查看 Mermaid 源码
+      </button>
+    </section>
+  </div>
+
+  <!-- 窄屏底部抽屉 / 模态检视面板 -->
+  <div id="mobile-sheet" class="lg:hidden fixed inset-0 z-50 hidden">
+    <div id="mobile-sheet-backdrop" class="absolute inset-0 bg-[var(--foreground)]/35"></div>
+    <div class="absolute inset-x-0 bottom-0 max-h-[82%] bg-[var(--card)] border-t border-[var(--border)] rounded-t-2xl flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[var(--card-border)]">
+        <div class="flex items-center gap-2">
+          <button type="button" data-mtab="detail" class="m-tab px-2.5 py-1 rounded-md text-xs font-medium">步骤详情</button>
+          <button type="button" data-mtab="tradeoffs" class="m-tab px-2.5 py-1 rounded-md text-xs font-medium">取舍避坑</button>
+          <button type="button" data-mtab="mermaid" class="m-tab px-2.5 py-1 rounded-md text-xs font-medium">Mermaid</button>
+        </div>
+        <button id="btn-m-close" type="button" class="px-2.5 py-1 rounded-md text-xs border border-[var(--border)] text-[var(--foreground)]">关闭</button>
+      </div>
+      <div id="mobile-sheet-body" class="p-4 space-y-4 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- Toast 提示 -->
+  <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 hidden px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--foreground)] text-[var(--background)] shadow-lg">
+    已复制到剪贴板
+  </div>
+
+  <script>
+    const MERMAID_SOURCE = `sequenceDiagram
+  autonumber
+  participant UI as 触发入口与界面层
+  participant MAIN as 主进程编排与存储层
+  participant WORKER as 核心 Agent Worker
+  participant TOOL as 工具与外部能力
+  participant LLM as 大模型服务
+
+  rect rgba(99, 102, 241, 0.08)
+    Note over UI,MAIN: 阶段 A｜开轮与业务级备料装配（主进程主导）
+    UI->>MAIN: 发起提问（手动队列 / 定时调度 / 自动委派统一收敛）
+    MAIN->>MAIN: 单会话互斥校验 · 落开轮占位 · 广播轮次开始
+    MAIN->>MAIN: 多模态路由（图片直传或路径降级）与知识库预检索（写检索事件）
+    MAIN->>WORKER: 下发业务备料（系统提示主体 / 裁剪历史 / 附件与检索上下文 / 配置指纹）
+  end
+
+  rect rgba(245, 158, 11, 0.08)
+    Note over WORKER,LLM: 阶段 B｜运行时装填与首轮流式推理（Worker 主导）
+    WORKER->>WORKER: 按指纹复用或重建会话运行时（追加工具说明 · 装填历史 · 合并知识库前缀）
+    WORKER->>LLM: 经统一模型适配发起流式推理（超时保护 + 请求追踪拦截）
+    LLM-->>WORKER: 持续返回思考与正文流式碎片
+    WORKER-->>MAIN: 轨1 实时流：短周期微批合并回推
+    MAIN-->>UI: 实时流透传与界面节流渲染
+    MAIN->>MAIN: 轨2 定时草稿：长回复周期落盘防中途崩溃全丢
+  end
+
+  rect rgba(16, 185, 129, 0.08)
+    loop 阶段 C｜ReAct 多轮工具循环（截断续写与失败重试详图 5）
+      LLM-->>WORKER: 返回工具调用指令
+      WORKER-->>MAIN: 先强制冲刷流式缓冲，再发射工具开始事件保序
+      MAIN-->>UI: 透传工具开始状态
+      WORKER->>TOOL: 正向执行：本地文件/终端/技能（执行前护栏）或外部 MCP（含热追加）
+      TOOL-->>WORKER: 工具结果经统一守卫截断后回传
+      TOOL-->>WORKER: 反向跨进程桥：越界审批/提问挂起 或 浏览器操作请求
+      WORKER-->>MAIN: 反向回调（HITL 主进程策略分流详图 4 / 浏览器中转渲染视图）
+      MAIN-->>UI: 人工内联卡片展示 或 内嵌浏览器执行页面动作
+      UI-->>MAIN: 回传用户决策 或 浏览器执行结果
+      MAIN-->>WORKER: 回传决策与回包，唤醒挂起工具
+      WORKER->>LLM: 将工具结果动态追加进上下文，发起下一轮推理
+    end
+  end
+
+  rect rgba(59, 130, 246, 0.08)
+    Note over UI,WORKER: 阶段 D｜检查点结算与三轨闭环
+    WORKER-->>MAIN: 轨2 事务检查点：每步结束上报上下文占比、追踪与本轮增量快照
+    MAIN->>MAIN: 事务更新消息/事件/指标（请求报文仅开发者模式落盘）
+    WORKER->>MAIN: 本轮收敛完成，回传最终消息快照
+    MAIN->>MAIN: 终态落盘 · 异步触发摘要压缩与长期记忆（详图 6）
+    MAIN-->>UI: 广播终态并驱动前端消费当前会话待发队列
+    UI-->>MAIN: 轨3 按需观测：进入只读正文，展开过程按单条消息惰性查事件
+    MAIN-->>UI: 返回单条消息事件，前端实时投影为「消息 → 步骤 → 事件」
+  end`;
+
+    const STEP_DATA = {
+      s1: {
+        num: '01',
+        phase: '阶段 A · 开轮与业务级备料装配',
+        phaseColor: 'var(--chart-2)',
+        lanes: '触发入口与界面层 → 主进程编排与存储层',
+        title: '多入口统一收敛发起提问',
+        mechanisms: [
+          '手动对话、定时任务调度与自动化任务委派在入口侧完成各自治理（并发上限、阻塞策略、幂等防重）后，统一收敛至主进程同一条执行管线。',
+          '若同一会话已有轮次正在运行，手动继续发送的消息不会打断当前推理，而是留在界面层当前会话的内存先进先出队列中排队。',
+          '跨不同会话可并发触发，进入同一个 Worker 进程异步交错推进。'
+        ],
+        redline: '入口层只决定“何时触发、策略绑定为何”，禁止另建平行 Agent 循环或绕过主进程直连 Worker。',
+        why: '统一入口让安全闸门、流式协议、检查点落盘与观测能力一次建设、全场景复用。',
+        pitch: '无论消息来自人手敲击、定时闹钟还是总控委派，跨进内核后都走同一条流水线。'
+      },
+      s2: {
+        num: '02',
+        phase: '阶段 A · 开轮与业务级备料装配',
+        phaseColor: 'var(--chart-2)',
+        lanes: '主进程编排与存储层 → 触发入口与界面层',
+        title: '单会话互斥校验 · 开轮占位 · 广播开始',
+        mechanisms: [
+          '先做单会话互斥校验：同一会话同一时刻只允许跑 1 轮，命中忙态直接提示而不污染历史记录。',
+          '开轮立即写入用户提问与“运行中”的助手占位记录，并累加轮次计数——即使长对话途中异常退出，也能保留已发送记录。',
+          '统一广播“轮次开始”事件：手动发起的会话凭本地占位去重，后台定时/委派发起的会话据此即时补建气泡并接入同一条流。'
+        ],
+        redline: '严禁等大模型吐完结果再落用户消息，否则进程崩溃会让用户输入凭空消失。',
+        why: '用“开轮先落占位 + 统一开始事件”打通前后台多入口渲染一致性，且彻底消灭单会话并发脏写。',
+        pitch: '提问落盘先于模型调用——这是本地端侧 Agent 做到“重启不丢问题”的第一道保险。'
+      },
+      s3: {
+        num: '03',
+        phase: '阶段 A · 开轮与业务级备料装配',
+        phaseColor: 'var(--chart-2)',
+        lanes: '主进程编排与存储层（自环）',
+        title: '多模态路由与知识库预检索',
+        mechanisms: [
+          '校验上传附件真实性与归属：仅当目标模型声明多模态且为合规大小的工作区图片时，编码为图像块直传模型；其余文件一律降级为工作区相对路径说明，由模型自行调工具读取。',
+          '若当前智能体绑定了知识库，主进程在开轮前直接完成向量检索与长度裁剪，产出知识库前置上下文，并记录一条检索轨迹事件供过程区展示。',
+          '单库检索失败时仅做降级提示，不阻断本轮正常对话。'
+        ],
+        redline: '知识库预检索结果不进入系统提示词，也不参与运行时配置指纹计算，防止每轮提问内容不同导致运行时反复重建。',
+        why: '主进程直接管理本地知识库与向量数据；把 RAG 前置成稳定输入原料，既免去工具往返延迟，又保持 Worker 无状态。',
+        pitch: 'RAG 在这里不是“等模型想起才去查的工具”，而是主进程开轮前就准备好的参考讲义。'
+      },
+      s4: {
+        num: '04',
+        phase: '阶段 A · 开轮与业务级备料装配',
+        phaseColor: 'var(--chart-2)',
+        lanes: '主进程编排与存储层 → 核心 Agent Worker',
+        title: '下发业务级备料与配置装配指纹',
+        mechanisms: [
+          '主进程读库并按固定顺序拼装系统提示主体（智能体指令、长期记忆、会话摘要、技能/MCP 索引、权限与行为约束）。',
+          '从持久化事件重建并裁剪历史对话（按摘要游标取增量，剔除思考块与未配对工具调用），保证历史始终纯净可用。',
+          '把模型目标、提示主体、裁剪历史、附件、检索原料与配置装配指纹打包成结构化输入，跨进程下发至核心 Worker。'
+        ],
+        redline: '严禁把数据库句柄或主进程内部状态透传给 Worker；仅传纯数据契约。',
+        why: '这是“两段式上下文装配”的第一段：一切依赖本地存储与业务规则的备料工作都在主进程闭环，确保 Worker 可随时丢弃重建。',
+        pitch: '主进程是“备料车间”——把记忆、摘要、历史、讲义全备齐称好，再打包推进执行间。'
+      },
+      s5: {
+        num: '05',
+        phase: '阶段 B · 运行时装填与首轮流式推理',
+        phaseColor: 'var(--warning)',
+        lanes: '核心 Agent Worker（自环）',
+        title: '运行时复用/重建与最终上下文装填',
+        mechanisms: [
+          '在 1 个 Worker 进程内的会话运行时池中，按配置装配指纹判断：指纹一致直接复用热态运行时实例，变化则原地重建（同时装填最新工具集与模型）。',
+          '在系统提示主体末尾追加“最终实际装配的工具说明书”，确保模型认知与真实可用工具严格对齐。',
+          '装填主进程下发的历史对话，并仅在首轮请求前把知识库检索片段合并到提问正文之前，准备交由推理引擎发起首轮请求。'
+        ],
+        redline: '不得冲掉运行时构造时固化的系统提示消息；重试续写期间不再重复拼接知识库前缀与首轮图片。',
+        why: '这是“两段式上下文装配”的第二段：只有 Worker 实时知道最终开启了哪些工具、哪些 MCP 已连上，适合做最后一步装填。',
+        pitch: '说“Worker 完全不碰上下文”太绝对——准确说法是主进程备业务料，Worker 做最终装填和动态演进。'
+      },
+      s6: {
+        num: '06',
+        phase: '阶段 B · 运行时装填与首轮流式推理',
+        phaseColor: 'var(--warning)',
+        lanes: '核心 Agent Worker → 大模型服务',
+        title: '经统一模型适配发起首轮流式推理',
+        mechanisms: [
+          '统一通过唯一的模型适配出口屏蔽多供应商协议差异，依据能力标签声明多模态输入与推理强度参数，并注入默认单次请求超时。',
+          '在请求发起处挂载追踪拦截器，记录本次上下文报文与 HTTP 响应状态码，按先进先出顺序等待与本步响应配对。',
+          '推理引擎将系统提示、历史对话与本轮提问合成为真实 HTTP 请求体，开启流式响应通道。'
+        ],
+        redline: '严禁在业务分支散落零散模型 HTTP 请求；若请求异常中止，须移除未消费追踪记录避免错位配对。',
+        why: '统一适配与拦截让请求追踪、超时治理与多模态能力声明成为底座能力，零侵入支撑后续多轮工具循环。',
+        pitch: '每一次向大模型发请求都经过同一个“收银台”——超时、多模态、追踪一次配齐。'
+      },
+      s7: {
+        num: '07',
+        phase: '阶段 B · 运行时装填与首轮流式推理',
+        phaseColor: 'var(--chart-3)',
+        lanes: '大模型服务 → Worker → 主进程 → 界面层',
+        title: '【轨 1 实时流】微批合并与节流渲染',
+        mechanisms: [
+          '大模型持续吐出思考与正文流式碎片，Worker 先按会话做短周期微批合并，再跨越进程边界回推主进程。',
+          '主进程不做逐 token 写库，只实时透传至对应会话的界面视图；前端按会话维护独立的流式节流缓冲，平滑更新 DOM。',
+          '即使当前用户切到另一个会话标签，后台会话仍继续在各自缓冲中累积，切回即可无缝续看。'
+        ],
+        redline: '严禁每收到 1 个 token 就直接写本地数据库或触发全量视图重排。',
+        why: '这是三轨分离中的“低延迟体验轨”：通过 Worker 微批 + 前端节流双级减震，稳住高吞吐流式输出的 CPU 与帧率。',
+        pitch: '逐字跨进程 + 逐字写库是桌面端 AI 应用卡顿头号元凶，双级微批让主线程彻底松口气。'
+      },
+      s8: {
+        num: '08',
+        phase: '阶段 B · 运行时装填与首轮流式推理',
+        phaseColor: 'var(--chart-2)',
+        lanes: '主进程编排与存储层（自环）',
+        title: '【轨 2 定时草稿】长回复周期兜底落盘',
+        mechanisms: [
+          '在流式回复尚未产生完整检查点前，主进程按固定周期将已收到的正文/思考草稿写入运行中的助手记录。',
+          '草稿落盘不新建最终过程事件、不改变“运行中”状态，仅作为进程突然崩溃或强退时的内容保险丝。',
+          '与后续每步结束的事务检查点协同，共同构成防丢持久化轨。'
+        ],
+        redline: '草稿写入绝不能干扰实时流推送节奏，也不得覆盖用户原始提问记录。',
+        why: '大模型单步输出长达数分钟时，若只在响应结束后落盘，中途崩溃就会导致用户白等一场。',
+        pitch: '流式靠微批保丝滑，长回复靠定时草稿保底线——哪怕断电前 3 秒的输出也不白费。'
+      },
+      s9: {
+        num: '09',
+        phase: '阶段 C · ReAct 多轮工具循环',
+        phaseColor: 'var(--chart-4)',
+        lanes: '大模型服务 → Worker → 主进程 → 界面层',
+        title: '工具调用触发与强制冲刷保序',
+        mechanisms: [
+          '模型在响应中返回结构化工具调用指令后，Worker 立即在发送“工具开始”结构事件前强制冲刷当前会话的待发流式缓冲。',
+          '冲刷确保前置正文与思考碎片严格落位在工具卡片之前，杜绝流式界面出现图文穿插错位。',
+          '同时将工具来源标记清楚（内置工具或外部 MCP），便于界面按类型渲染展示。'
+        ],
+        redline: '任何结构化事件（工具开始/结束、重试提示、检查点、终态）严禁“超车”未冲刷的流式文本缓冲。',
+        why: '异步微批天然引入微小延迟，只有建立“结构事件前强冲刷”不变式，才能做到既合并提速又时序严密。',
+        pitch: '流式界面里文字突然插到工具卡片后面，十有八九就是忘了这一下“强冲刷”。'
+      },
+      s10: {
+        num: '10',
+        phase: '阶段 C · ReAct 多轮工具循环',
+        phaseColor: 'var(--chart-4)',
+        lanes: '核心 Agent Worker ↔ 工具与外部能力',
+        title: '正向工具执行与统一安全/截断守卫',
+        mechanisms: [
+          '本地文件读写、终端命令、技能正文按需读取在 Worker 内部直接执行，执行前经过贴身路径与高危命令护栏——合法读写与已授权访问零跨进程通信直接放行。',
+          '外部 MCP 工具通过进程级共享连接池调用；开轮未赶上发现预算的慢服务一旦后台就绪，会热追加至当前会话工具集，在本步之后立即可用。',
+          '所有工具统一外包执行守卫：竞态监听中止信号及时中断，并按上限截断超大输出后再回传。'
+        ],
+        redline: '系统核心目录与凭证目录在任何权限档位下均硬性禁写；此护栏定位于防误操作软护栏而非 OS 容器硬隔离。',
+        why: '贴身执行与护栏紧邻工具调用点，把正常操作的延迟压到最低，同时用统一输出截断防止单次大文件读取打穿上下文窗口。',
+        pitch: '工具结果不截断就敢往上下文里塞，一次误读大日志就能让整轮推理直接炸窗。'
+      },
+      s11: {
+        num: '11',
+        phase: '阶段 C · ReAct 多轮工具循环',
+        phaseColor: 'var(--chart-5)',
+        lanes: '工具 ↔ Worker ↔ 主进程 ↔ 界面层',
+        title: '反向跨进程桥：HITL 分流与浏览器操控',
+        mechanisms: [
+          '遇到越界写入/命令审批或模型主动提问时，Worker 原地异步挂起工具调用并反向回调主进程（HITL 管控中枢）：无人值守会话由主进程直接同步结算，人工会话切为等待确认态并推送界面内联卡片（详图 4）。',
+          '遇到浏览器工具指令时，无 GUI 的 Worker 反向经主进程中转至渲染层内嵌浏览器视图执行，再按请求标识超时配对回包。',
+          '挂起等待期间上一轮模型 HTTP 流已结束、下一轮尚未发起，因此长时间等待用户确认不会触发模型请求超时。'
+        ],
+        redline: 'Worker 严禁自行判定是否无人值守，也不得绕过主进程直连渲染层；会话中止或退出须立即清理所有挂起等待。',
+        why: '三层 HITL 分工（三层拦与挂、二层管与分、一层显与答）与浏览器借壳复用，让同一套无状态 Worker 无缝适配人工与后台自动化。',
+        pitch: '挂起发生在工具阶段而非模型 HTTP 流里，哪怕离开工位半小时回来点“允许”，模型也不会超时断连。'
+      },
+      s12: {
+        num: '12',
+        phase: '阶段 C · ReAct 多轮工具循环',
+        phaseColor: 'var(--warning)',
+        lanes: '核心 Agent Worker → 大模型服务',
+        title: '工具结果回喂与动态上下文演进',
+        mechanisms: [
+          '将已截断的工具结果、拒绝原因或用户问答作为最新消息动态追加至 Worker 内存上下文，随后再次经统一模型适配发起下一轮推理。',
+          '如此循环直至模型返回正常终止，或触发长度截断续写、连续异常退避重试与熔断（详见图 5 双层可靠性控制环）。',
+          '每次新增的工具与助手消息均留存在当前轮次增量切片内，等待检查点统一同步至主进程。'
+        ],
+        redline: '异常重试在同一上下文中续写，不得重放已完成的高成本工具调用；用户主动中止必须和平退出。',
+        why: 'ReAct 闭环把“思考 → 行动 → 观察 → 再思考”全部收敛在 Worker 内层循环，避免每调用一次工具就跨进程全量重传历史。',
+        pitch: '工具结果回到模型手里，就意味着这一轮上下文完成了从“静态备料”到“动态演进”的跃迁。'
+      },
+      s13: {
+        num: '13',
+        phase: '阶段 D · 检查点结算与三轨闭环',
+        phaseColor: 'var(--chart-3)',
+        lanes: '核心 Agent Worker → 主进程编排与存储层',
+        title: '【轨 2 事务检查点】增量快照与指标原子更新',
+        mechanisms: [
+          '每次模型响应结束时，Worker 计算上下文占用分项（系统/工具/消息），将配对好的请求追踪挂载到落库副本（不污染内存上下文），并发送检查点快照。',
+          '主进程在单一事务内幂等同步模型事件、工具事件与助手正文，同时增量更新会话指标与上下文水位。',
+          '完整模型请求报文仅在开发者模式开启时落盘并定期清理；原始模型响应与工具结果永久保留，作为重建历史的唯一真相源。'
+        ],
+        redline: '全应用仅主进程允许写入持久化存储；不得清理原始响应与工具结果，否则历史重建会断裂。',
+        why: '检查点把“每一步真实发生过什么”固化下来，既支撑观测追踪，也让 Worker 崩溃或应用重启后拥有完整恢复基准。',
+        pitch: '请求报文可以定期清理省空间，但模型响应和工具结果是重建历史的“账本原件”，绝不能删。'
+      },
+      s14: {
+        num: '14',
+        phase: '阶段 D · 检查点结算与三轨闭环',
+        phaseColor: 'var(--chart-2)',
+        lanes: 'Worker → 主进程 → 触发入口与界面层',
+        title: '轮次收敛 · 异步记忆维护 · 消费待发队列',
+        mechanisms: [
+          '本轮达到终态后回传最终快照，主进程结算会话状态、清理本轮定时器及延后到达的淘汰标记（保护运行期间不误清运行时）。',
+          '在后台旁路异步判定并触发短期会话摘要压缩与项目级长期记忆提炼（详见图 6），失败仅记录日志、绝不阻断下一轮对话。',
+          '主进程向界面广播终态事件；界面正常完成时自动弹出并发送当前会话待发队列中的下一条消息，报错或中止则清空队列。'
+        ],
+        redline: '后台摘要与记忆任务严禁阻塞终态通知和队列消费；报错后不得盲目继续执行排队的后续指令。',
+        why: '将重耗时的上下文演进彻底后置到旁路，同时把“完成→出队、失败→清队”交给清晰的终态语义控制，体验稳且可预期。',
+        pitch: '这一轮一落地，用户下一句马上就能发，记忆提炼在后台悄无声息地跑完。'
+      },
+      s15: {
+        num: '15',
+        phase: '阶段 D · 检查点结算与三轨闭环',
+        phaseColor: 'var(--chart-1)',
+        lanes: '触发入口与界面层 ↔ 主进程编排与存储层',
+        title: '【轨 3 按需观测】惰性查询与实时步骤投影',
+        mechanisms: [
+          '存储层只持久化“会话 + 消息正文 + 过程事件”，不存在独立的步骤表或冗余链路追踪表。',
+          '进入会话或翻页历史时仅加载消息正文，首屏完全不读取体积庞大的过程事件正文。',
+          '仅当用户主动展开思考/工具过程或打开观测面板时，才按单条消息异步惰性拉取事件，并在前端实时聚合投影为「消息 → 步骤 → 事件」树。'
+        ],
+        redline: '严禁在打开长会话瞬间一次性拉取整会话所有事件正文；折叠消息在轮询期间也不得查事件。',
+        why: '“存明细、不存视图、按需查、实时投影”兼顾了数据库精简、长会话秒开与开发者深度观测三大诉求。',
+        pitch: '最优雅的可观测设计往往是不多建一张表——展开哪一条，才去投影哪一条。'
+      }
+    };
+
+    const FLOW_PRESETS = {
+      all: {
+        title: '全景时序：',
+        desc: '串联单轮 Agent 从多入口发起、两段式装配、ReAct 多轮闭环到三轨数据落盘投影的完整生命线。',
+        dot: 'var(--primary)',
+        steps: null,
+        defaultStep: 's4'
+      },
+      context_prep: {
+        title: '两段式上下文装配：',
+        desc: '01~04 主进程完成备料与业务级拼装（指令/记忆/摘要/裁剪历史/附件/预检索），05 Worker 做运行时最终装填与首轮合并。',
+        dot: 'var(--chart-2)',
+        steps: ['s1', 's2', 's3', 's4', 's5'],
+        defaultStep: 's4'
+      },
+      react_loop: {
+        title: 'ReAct 与反向桥接：',
+        desc: '聚焦 06、09~12：流式推理触发工具 → 强制冲刷保序 → 正向护栏/MCP 执行 → 反向 HITL 与浏览器桥接 → 结果回喂动态演进。',
+        dot: 'var(--chart-4)',
+        steps: ['s6', 's9', 's10', 's11', 's12'],
+        defaultStep: 's11'
+      },
+      three_tracks: {
+        title: '三轨数据分流：',
+        desc: '轨 1（07）微批流式保流畅，轨 2（08、13、14）草稿与检查点原子落盘保可靠，轨 3（15）按需惰性查事件并实时投影保轻量。',
+        dot: 'var(--chart-3)',
+        steps: ['s7', 's8', 's13', 's14', 's15'],
+        defaultStep: 's13'
+      },
+      entry_queue: {
+        title: '多入口收敛与排队：',
+        desc: '01~02 展示手动/定时/委派统一收敛及单会话互斥占位，04 打包送入 1:N:1 异步并发 Worker，14 终态驱动前端队列顺序消费。',
+        dot: 'var(--chart-1)',
+        steps: ['s1', 's2', 's4', 's14'],
+        defaultStep: 's2'
+      }
+    };
+
+    const TRADEOFFS_HTML = `
+      <div class="space-y-3">
+        <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
+          <div class="text-xs font-semibold text-[var(--foreground)]">取舍 1 · 上下文为何采用「两段式拼装」？</div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            主进程独占数据库与工作区，负责业务原料备齐、裁剪与提示主体拼装；Worker 实时掌握最终启用工具与多步执行状态，负责追加工具说明、合并首轮知识库前缀并动态演进多轮消息。
+          </p>
+        </div>
+        <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
+          <div class="text-xs font-semibold text-[var(--foreground)]">取舍 2 · 知识库预检索为何不放进系统提示词？</div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            检索片段随每次提问变化，若塞进系统提示词会导致运行时配置指纹每轮失配、触发无谓重建；改为首轮提问前置注入并写检索轨迹事件，兼顾稳定缓存与可观测。
+          </p>
+        </div>
+        <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
+          <div class="text-xs font-semibold text-[var(--foreground)]">取舍 3 · 流式 / 持久化 / 观测三轨为何分离？</div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            高频 token 直推流轨防止写库爆炸；草稿与检查点走事务轨防丢且支撑历史重建；观测轨按单条消息惰性拉取并实时投影步骤，完整请求报文仅开发者模式保留并定期清理。
+          </p>
+        </div>
+        <div class="pt-2 border-t border-[var(--card-border)] space-y-2">
+          <div class="text-xs font-semibold text-[var(--warning)]">演讲节奏与跳转提示</div>
+          <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc pl-4 leading-relaxed">
+            <li><strong class="text-[var(--foreground)]">讲到步骤 11 时：</strong>点明“三层拦与挂、二层管与分、一层显与答”，HITL 决策树留到图 4 展开。</li>
+            <li><strong class="text-[var(--foreground)]">讲到步骤 12 时：</strong>说明长度截断、连续退避重试、急停与崩溃恢复留到图 5 展开。</li>
+            <li><strong class="text-[var(--foreground)]">讲到步骤 14 时：</strong>带过后台异步摘要与长期记忆如何闭环反哺下一轮指纹（详图 6）。</li>
+          </ul>
+        </div>
+        <div class="pt-2 border-t border-[var(--card-border)] space-y-1.5">
+          <div class="text-xs font-semibold text-[var(--muted-foreground)]">本图刻意省略的噪音</div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            不展开具体重试次数/毫秒常量、审批多题表单字段、MCP 握手协议与数据库表字段，让听众一口气抓牢端到端主生命线。
+          </p>
+        </div>
+      </div>
+    `;
+
+    const stepKeys = Object.keys(STEP_DATA);
+
+    let state = {
+      flow: 'all',
+      selectedStep: 's4',
+      tab: 'detail',
+      scale: 1,
+      tx: 0,
+      ty: 0
+    };
+
+    const archSvg = document.getElementById('arch-svg');
+    const panZoomLayer = document.getElementById('pan-zoom-layer');
+    const viewport = document.getElementById('canvas-viewport');
+    const inspectorBody = document.getElementById('inspector-body');
+    const mobileSheet = document.getElementById('mobile-sheet');
+    const mobileSheetBody = document.getElementById('mobile-sheet-body');
+    const flowTitle = document.getElementById('flow-title');
+    const flowDesc = document.getElementById('flow-desc');
+    const flowDot = document.getElementById('flow-dot');
+    const stepReadout = document.getElementById('step-readout');
+    const zoomReadout = document.getElementById('zoom-readout');
+    const mZoomReadout = document.getElementById('m-zoom-readout');
+    const toast = document.getElementById('toast');
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.add('hidden'), 1800);
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast('Mermaid 源码已复制')).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Mermaid 源码已复制');
+      } catch (e) {
+        showToast('复制失败，请手动选中复制');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function renderStepDetailHtml(stepId) {
+      const d = STEP_DATA[stepId] || STEP_DATA.s4;
+      const listHtml = d.mechanisms.map(item => `<li class="leading-relaxed">${escapeHtml(item)}</li>`).join('');
+      return `
+        <div class="space-y-3">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">
+                步骤 ${escapeHtml(d.num)}
+              </span>
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--content)] border border-[var(--card-border)] text-[var(--muted-foreground)]">
+                <span class="w-2 h-2 rounded-full" style="background:${d.phaseColor}"></span>
+                ${escapeHtml(d.phase)}
+              </span>
+            </div>
+            <h2 class="text-base font-semibold text-[var(--foreground)]">${escapeHtml(d.title)}</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">${escapeHtml(d.lanes)}</p>
+          </div>
+
+          <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1.5">
+            <div class="text-xs font-semibold text-[var(--foreground)]">核心机制</div>
+            <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc pl-4">${listHtml}</ul>
+          </div>
+
+          <div class="p-3 rounded-lg border space-y-1" style="background: color-mix(in srgb, var(--error) 8%, var(--card)); border-color: color-mix(in srgb, var(--error) 35%, var(--border));">
+            <div class="text-xs font-semibold text-[var(--error)]">架构红线</div>
+            <p class="text-xs text-[var(--foreground)] leading-relaxed">${escapeHtml(d.redline)}</p>
+          </div>
+
+          <div class="p-3 rounded-lg bg-[var(--content)] border border-[var(--card-border)] space-y-1">
+            <div class="text-xs font-semibold text-[var(--foreground)]">设计取舍（Why）</div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(d.why)}</p>
+          </div>
+
+          <div class="p-3 rounded-lg border space-y-1" style="background: color-mix(in srgb, var(--primary) 8%, var(--card)); border-color: color-mix(in srgb, var(--primary) 32%, var(--border));">
+            <div class="text-xs font-semibold text-[var(--link)]">分享讲稿金句</div>
+            <p class="text-xs text-[var(--foreground)] leading-relaxed">“${escapeHtml(d.pitch)}”</p>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMermaidHtml() {
+      return `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs text-[var(--muted-foreground)]">1:1 对应本图标准 sequenceDiagram，无 HTML 标签</p>
+            <button type="button" data-copy-mermaid="1" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition">
+              复制源码
+            </button>
+          </div>
+          <pre class="p-3 rounded-lg bg-[var(--content)] border border-[var(--border)] text-xs font-mono leading-relaxed text-[var(--code-foreground)] overflow-x-auto whitespace-pre">${escapeHtml(MERMAID_SOURCE)}</pre>
+        </div>
+      `;
+    }
+
+    function getPanelContent(tab) {
+      if (tab === 'tradeoffs') return TRADEOFFS_HTML;
+      if (tab === 'mermaid') return renderMermaidHtml();
+      return renderStepDetailHtml(state.selectedStep);
+    }
+
+    function bindCopyButtons(container) {
+      container.querySelectorAll('[data-copy-mermaid]').forEach(btn => {
+        btn.addEventListener('click', () => copyText(MERMAID_SOURCE));
+      });
+    }
+
+    function renderInspector() {
+      document.querySelectorAll('.inspector-tab').forEach(btn => {
+        const active = btn.dataset.tab === state.tab;
+        btn.classList.toggle('border-[var(--primary)]', active);
+        btn.classList.toggle('text-[var(--foreground)]', active);
+        btn.classList.toggle('bg-[var(--card)]', active);
+        btn.classList.toggle('border-transparent', !active);
+        btn.classList.toggle('text-[var(--muted-foreground)]', !active);
+      });
+      inspectorBody.innerHTML = getPanelContent(state.tab);
+      bindCopyButtons(inspectorBody);
+
+      document.querySelectorAll('.m-tab').forEach(btn => {
+        const active = btn.dataset.mtab === state.tab;
+        btn.classList.toggle('bg-[var(--accent)]', active);
+        btn.classList.toggle('text-[var(--foreground)]', active);
+        btn.classList.toggle('text-[var(--muted-foreground)]', !active);
+      });
+      mobileSheetBody.innerHTML = getPanelContent(state.tab);
+      bindCopyButtons(mobileSheetBody);
+    }
+
+    function renderFlow() {
+      const preset = FLOW_PRESETS[state.flow] || FLOW_PRESETS.all;
+      flowTitle.textContent = preset.title;
+      flowDesc.textContent = preset.desc;
+      flowDot.style.background = preset.dot;
+
+      const idx = stepKeys.indexOf(state.selectedStep);
+      stepReadout.textContent = `${String(idx + 1).padStart(2, '0')} / ${stepKeys.length}`;
+
+      document.querySelectorAll('.flow-pill').forEach(btn => {
+        const active = btn.dataset.flow === state.flow;
+        btn.classList.toggle('bg-[var(--primary)]', active);
+        btn.classList.toggle('text-[var(--primary-foreground)]', active);
+        btn.classList.toggle('border-[var(--primary)]', active);
+        btn.classList.toggle('bg-[var(--content)]', !active);
+        btn.classList.toggle('text-[var(--foreground)]', !active);
+        btn.classList.toggle('border-[var(--border)]', !active);
+      });
+
+      const activeSteps = preset.steps ? new Set(preset.steps) : null;
+
+      document.querySelectorAll('.seq-step').forEach(el => {
+        const id = el.dataset.step;
+        const isSelected = id === state.selectedStep;
+        const dim = activeSteps ? !activeSteps.has(id) : false;
+        const hasDashed = Array.from(el.querySelectorAll('.edge-path')).some(p => p.hasAttribute('stroke-dasharray'));
+        el.classList.toggle('is-dimmed', dim);
+        el.classList.toggle('is-selected', isSelected);
+        el.classList.toggle('is-animated', isSelected || (!dim && activeSteps !== null && hasDashed));
+        el.classList.toggle('is-animated-solid', !hasDashed && !dim && activeSteps !== null && !isSelected);
+      });
+    }
+
+    function selectStep(stepId, openSheetOnMobile) {
+      state.selectedStep = stepId;
+      state.tab = 'detail';
+      renderFlow();
+      renderInspector();
+      if (openSheetOnMobile && window.innerWidth < 1024) {
+        openMobileSheet('detail');
+      }
+    }
+
+    function stepMove(delta) {
+      const idx = stepKeys.indexOf(state.selectedStep);
+      const nextIdx = (idx + delta + stepKeys.length) % stepKeys.length;
+      const nextStep = stepKeys[nextIdx];
+      // 若当前视角过滤掉了目标步骤，自动切回全景避免高亮隐身
+      const preset = FLOW_PRESETS[state.flow];
+      if (preset && preset.steps && !preset.steps.includes(nextStep)) {
+        state.flow = 'all';
+      }
+      selectStep(nextStep, false);
+    }
+
+    function applyTransform() {
+      panZoomLayer.setAttribute('transform', `translate(${state.tx}, ${state.ty}) scale(${state.scale})`);
+      const pct = `${Math.round(state.scale * 100)}%`;
+      zoomReadout.textContent = pct;
+      mZoomReadout.textContent = pct;
+    }
+
+    function clampScale(s) {
+      return Math.min(2.2, Math.max(0.65, Number(s.toFixed(2))));
+    }
+
+    function zoomBy(delta) {
+      const prev = state.scale;
+      const next = clampScale(prev + delta);
+      const ratio = next / prev;
+      const cx = 620;
+      const cy = 590;
+      state.tx = cx - (cx - state.tx) * ratio;
+      state.ty = cy - (cy - state.ty) * ratio;
+      state.scale = next;
+      applyTransform();
+    }
+
+    function resetView() {
+      state.scale = 1;
+      state.tx = 0;
+      state.ty = 0;
+      applyTransform();
+    }
+
+    function openMobileSheet(tab) {
+      state.tab = tab;
+      renderInspector();
+      mobileSheet.classList.remove('hidden');
+    }
+
+    function closeMobileSheet() {
+      mobileSheet.classList.add('hidden');
+    }
+
+    document.querySelectorAll('.flow-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.flow = btn.dataset.flow;
+        const preset = FLOW_PRESETS[state.flow];
+        if (preset && preset.defaultStep) {
+          state.selectedStep = preset.defaultStep;
+        }
+        renderFlow();
+        renderInspector();
+      });
+    });
+
+    document.querySelectorAll('.seq-step').forEach(el => {
+      el.addEventListener('click', e => {
+        if (dragMoved) return;
+        e.stopPropagation();
+        selectStep(el.dataset.step, true);
+      });
+      el.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectStep(el.dataset.step, true);
+        }
+      });
+    });
+
+    document.getElementById('btn-step-prev').addEventListener('click', () => stepMove(-1));
+    document.getElementById('btn-step-next').addEventListener('click', () => stepMove(1));
+
+    document.querySelectorAll('.inspector-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.tab = btn.dataset.tab;
+        renderInspector();
+      });
+    });
+
+    document.querySelectorAll('.m-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.tab = btn.dataset.mtab;
+        renderInspector();
+      });
+    });
+
+    document.getElementById('btn-m-open-tradeoffs').addEventListener('click', () => openMobileSheet('tradeoffs'));
+    document.getElementById('btn-m-open-mermaid').addEventListener('click', () => openMobileSheet('mermaid'));
+    document.getElementById('btn-m-close').addEventListener('click', closeMobileSheet);
+    document.getElementById('mobile-sheet-backdrop').addEventListener('click', closeMobileSheet);
+
+    document.getElementById('btn-legend-toggle').addEventListener('click', () => {
+      document.getElementById('mobile-controls').classList.toggle('hidden');
+    });
+
+    document.getElementById('btn-zoom-in').addEventListener('click', () => zoomBy(0.15));
+    document.getElementById('btn-zoom-out').addEventListener('click', () => zoomBy(-0.15));
+    document.getElementById('btn-zoom-reset').addEventListener('click', resetView);
+    document.getElementById('btn-m-zoom-in').addEventListener('click', () => zoomBy(0.15));
+    document.getElementById('btn-m-zoom-out').addEventListener('click', () => zoomBy(-0.15));
+    document.getElementById('btn-m-zoom-reset').addEventListener('click', resetView);
+
+    let dragging = false;
+    let dragMoved = false;
+    let startX = 0;
+    let startY = 0;
+    let originTx = 0;
+    let originTy = 0;
+
+    viewport.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      dragging = true;
+      dragMoved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      originTx = state.tx;
+      originTy = state.ty;
+    });
+
+    window.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
+      if (!dragMoved) return;
+      const rect = archSvg.getBoundingClientRect();
+      const factor = rect.width > 0 ? 1240 / rect.width : 1;
+      state.tx = originTx + dx * factor;
+      state.ty = originTy + dy * factor;
+      applyTransform();
+    });
+
+    window.addEventListener('pointerup', () => {
+      dragging = false;
+      setTimeout(() => { dragMoved = false; }, 0);
+    });
+
+    viewport.addEventListener('wheel', e => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 0.12 : -0.12);
+    }, { passive: false });
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        closeMobileSheet();
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        if (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+        if (e.key === 'ArrowDown' && window.innerWidth >= 1024) e.preventDefault();
+        stepMove(1);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        if (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+        if (e.key === 'ArrowUp' && window.innerWidth >= 1024) e.preventDefault();
+        stepMove(-1);
+      }
+    });
+
+    renderFlow();
+    renderInspector();
+    applyTransform();
+  </script>
+</body>
+</html>

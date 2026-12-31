@@ -34,7 +34,6 @@ import com.xxl.tool.response.PageModel;
 import com.xxl.tool.response.Response;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -52,6 +51,9 @@ import java.util.Set;
  */
 @Service
 public class SessionServiceImpl implements SessionService {
+
+    /* 会话子表分批删除大小：避免单个大事务长时间持有锁与膨胀 undo */
+    private static final int DELETE_BATCH_SIZE = 1000;
 
     @Resource
     private AgentMapper agentMapper;
@@ -87,7 +89,7 @@ public class SessionServiceImpl implements SessionService {
         Session session = new Session();
         session.setAgentId(agent.getId());
         session.setVisitorId(visitorId);
-        session.setTitle(StringTool.isBlank(title) ? "新对话" : title);
+        session.setTitle(StringTool.isBlank(title) ? I18nUtil.getString("session_default_title") : title);
         session.setStatus(SessionStatusEnum.IDLE.getCode());
         session.setMetricsJson(SessionMetrics.empty().toJson());
         // 上下文窗口取 Agent 绑定模型配置，缺失时回退默认值
@@ -135,53 +137,39 @@ public class SessionServiceImpl implements SessionService {
     }
 
     /**
-     * 删除会话（连带消息与事件）
+     * 删除会话（连带消息与事件，分批短事务同步清理）
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Response<String> delete(long sessionId) {
         return deleteCascade(sessionId) > 0 ? Response.ofSuccess() : Response.ofFail();
     }
 
     /**
-     * 批量删除会话（连带消息与事件，校验归属当前空间）
+     * 批量删除会话（连带消息与事件，批量校验空间归属后逐个同步清理）
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Response<String> delete(long spaceId, List<Long> ids) {
         if (CollectionTool.isEmpty(ids)) {
             return Response.ofFail("参数无效");
         }
-        List<Long> targets = new ArrayList<>();
-        for (Long id : ids) {
-            if (id == null) {
-                continue;
-            }
-            Session session = sessionMapper.load(id);
-            if (session == null) {
-                continue;
-            }
-            Agent agent = agentMapper.load(session.getAgentId());
-            if (agent == null || agent.getSpaceId() != spaceId) {
-                return Response.ofFail("会话不存在");
-            }
-            targets.add(id);
-        }
-        if (CollectionTool.isEmpty(targets)) {
+        List<Long> sessionIds = sessionMapper.listIdsBySpaceAndIds(spaceId, ids);
+        if (CollectionTool.isEmpty(sessionIds)) {
             return Response.ofFail("会话不存在");
         }
-        for (Long id : targets) {
-            deleteCascade(id);
-        }
+        sessionIds.forEach(this::deleteCascade);
         return Response.ofSuccess();
     }
 
     /**
-     * 删除会话及其消息、事件（同一事务内按依赖顺序清理）
+     * 删除会话及其消息、事件：按批短事务同步清理，最后删除会话主记录，失败时可重试续删
      */
     private int deleteCascade(long sessionId) {
-        sessionEventMapper.deleteBySessionId(sessionId);
-        sessionMessageMapper.deleteBySessionId(sessionId);
+        while (sessionEventMapper.deleteBySessionId(sessionId, DELETE_BATCH_SIZE) >= DELETE_BATCH_SIZE) {
+            // 事件未删完继续下一批
+        }
+        while (sessionMessageMapper.deleteBySessionId(sessionId, DELETE_BATCH_SIZE) >= DELETE_BATCH_SIZE) {
+            // 消息未删完继续下一批
+        }
         return sessionMapper.delete(sessionId);
     }
 
@@ -211,7 +199,6 @@ public class SessionServiceImpl implements SessionService {
      * 删除单条消息（公开访问）：删除用户提问时连带其后的助手回复，避免留下孤立答复
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Response<String> deleteMsg(long sessionId, List<Long> ids) {
         if (sessionId <= 0 || CollectionTool.isEmpty(ids)) {
             return Response.ofFail("参数无效");
@@ -338,15 +325,16 @@ public class SessionServiceImpl implements SessionService {
      * 开启一轮对话：首条消息自动生成标题 → 落库用户消息与助手占位 → 会话置 running
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public long openRound(Session session, String content, List<SessionAttachmentDTO> attachments) {
         long sessionId = session.getId();
-        // 首条消息自动生成会话标题：正文优先，仅有附件时取首个文件名
-        if (sessionMessageMapper.countBySessionId(sessionId) == 0
-                && (StringTool.isBlank(session.getTitle()) || "新对话".equals(session.getTitle()))) {
+
+        // 首条消息自动生成会话标题：正文优先，仅有附件时取首个文件名；后续消息不再修改
+        if (sessionMessageMapper.countBySessionId(sessionId) == 0) {
             String titleSource = StringTool.isNotBlank(content)
                     ? content.trim()
-                    : (CollectionTool.isNotEmpty(attachments) ? attachments.get(0).getName() : "新对话");
+                    : (CollectionTool.isNotEmpty(attachments)
+                            ? attachments.get(0).getName()
+                            : I18nUtil.getString("session_default_title"));
             sessionMapper.updateTitle(sessionId, titleSource.length() > 50 ? titleSource.substring(0, 47) + "..." : titleSource);
         }
         Date now = new Date();
@@ -394,7 +382,7 @@ public class SessionServiceImpl implements SessionService {
     }
 
     /**
-     * 按 Agent ID 批量清理会话、消息与事件（Agent 删除时同步级联）
+     * 按 Agent ID 批量清理会话、消息与事件（Agent 删除时同步级联，复用分批清理）
      */
     @Override
     public void purgeByAgentIds(List<Long> agentIds) {
@@ -405,9 +393,8 @@ public class SessionServiceImpl implements SessionService {
             if (agentId == null || agentId <= 0) {
                 continue;
             }
-            sessionEventMapper.deleteByAgentId(agentId);
-            sessionMessageMapper.deleteByAgentId(agentId);
-            sessionMapper.deleteByAgentId(agentId);
+            sessionMapper.listIdsByAgentId(agentId)
+                    .forEach(this::deleteCascade);
         }
     }
 
