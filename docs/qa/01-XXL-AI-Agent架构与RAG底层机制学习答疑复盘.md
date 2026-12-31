@@ -1,7 +1,7 @@
 # 01 · XXL-AI Agent 架构与 RAG 底层机制学习答疑复盘
 
-> **学习周期**：`2026-12-24 ~ 2026-12-30`
-> **最近更新**：`2026-12-30 17:11`（当前版本 `v1.3`）
+> **学习周期**：`2026-12-24 ~ 2026-12-31`
+> **最近更新**：`2026-12-31 09:27`（当前版本 `v1.4`）
 > **涵盖范围**：`xxl-ai-api`（云版） · `xxl-ai-desk`（桌面版） · `refs/aiagentdemo`（参考实验 Demo）
 > **关联文档**：[XXL-AI-Desk全景复盘_已确认_已探讨_已纠偏汇总.md](../desk/XXL-AI-Desk全景复盘_已确认_已探讨_已纠偏汇总.md) · [XXL-AI全景复盘_已确认_已探讨_已纠偏汇总.md](../ref/XXL-AI全景复盘_已确认_已探讨_已纠偏汇总.md)
 > **组织维度**：按 **「Q&A 追踪索引 · 已纠偏 · 已确认 · 已探讨」** 梳理，便于后续在 `docs/qa/` 下持续沉淀 `02-...` / `03-...`。
@@ -32,10 +32,11 @@
 | **Q14** | `runId` 和 `turnId` 是同一个概念吗？ | 不是：`turnId` 为对话轮次视角，`runId` 为引擎执行调度视角；`xxl-ai-desk` 因单会话 1:1 重合做了降维合并（仅留 `sessionId → turnId → stepNo`）。 | 一#13 · 2.7 |
 | **Q15** | 对话、翻译、Bot 如何使用“同一套 Worker”？同时使用会起 3 个进程吗？ | 不是挤在同一个进程，而是「3 个独立 `utilityProcess`（按域单例封顶 3 个，Bot/翻译懒启动）+ 复用 `@modules/harness/worker` 的 4 个 Pi 模型适配函数」。 | 一#14 · 2.8 |
 | **Q16** | 第 1 轮选「仅可查看」、第 2 轮切「工作区内修改」，会造成提示词缓存（KV Cache）失效吗？ | **会失效**：切换权限同时改变顶层 `tools` 数组与 System Prompt 第 6/10 段，触发该轮首次请求前缀失效；但属低频操作，紧接着后续步数与轮次即恢复命中，且换取了工具洁净与防越权。 | 3.6 |
+| **Q17** | 发给模型的 `tools` 工具完整定义，包含入参和出参吗？长什么样？ | **只包含入参（`parameters` JSON Schema），不包含结构化出参 Schema**；仅含 `name / description / parameters` 三字段，关键返回约定写在 `description` 自然语言里。 | 一#15 · 2.2 |
 
 ---
 
-## 一、已纠偏清单（14 条，含人机双向纠偏）
+## 一、已纠偏清单（15 条，含人机双向纠偏）
 
 | 序号 | 之前的直觉 / 模糊点 | 纠偏后的准确理解 |
 |---|---|---|
@@ -53,6 +54,7 @@
 | **12** | “允许一次/本会话允许/拒绝、以及 2~20 业务选项都属 `ask_user` 吗？选项是工具返回的吗？” | **严格拆成两类**：仅 `type: 'question'`（2~20 业务选项）属 `ask_user`，且选项是**大模型调用时传入的动态入参**，工具最终返回的是**用户选择后的文本**；而「允许一次 / 本会话全部允许 / 拒绝」属 `type: 'approval'`，由**系统路径沙箱强制触发**、100% 写死在 `ApprovalPanel.vue`，关掉人机交互开关依然生效。 |
 | **13** | “`runId` 和 `turnId` 是同一个概念吗？” | **不是同一个概念**：`turnId` 是业务对话轮次视角（一问一答），`runId` 是运行时调度视角（一次执行过程）。在重新生成、跨重启续跑、并发子 Agent、无用户提问的后台触发场景下必须拆离；`xxl-ai-desk` 因单会话单并发 1:1 重合，按 KISS 降维合并，直接复用 `user` 消息 ID 作为 `turnId`。 |
 | **14** | “对话、翻译、Bot 共用同一个运行的 Worker 进程吗？” | **不是挤在同一个进程里**，而是 **「进程物理隔离 + 模型适配代码复用」**：三者分别运行在独立的 `utilityProcess`（按域模块级单例，三者都用过时系统并存**最多 3 个**进程，Bot/翻译懒启动），仅通过 `@modules/harness/worker` 公共出口复用 4 个 Pi 模型适配函数。 |
+| **15** | “`tools` 里的工具完整定义包含入参和出参 Schema 吗？” | **只含入参，不含出参**：OpenAI 兼容 `tools` 规范与 Pi SDK `convertTools()` 只发送 `name`、`description`、`parameters`（入参 JSON Schema），不发送结构化出参 `returns` / `outputSchema`（客户端本地的 `label`/`execute`/`meta` 也不发给模型）；关键返回形式仅在 `description` 里用自然语言简述以节省 `toolTokens`。 |
 
 ---
 
@@ -141,6 +143,44 @@
 | **SKILL** | **第 4 段** `## 可用技能（SKILL）`（仅索引） | 体现为 **`read_skill`** 单个 Schema | **完整 `SKILL.md` 正文**在 `read_skill` 的 `toolResult` 里 |
 
 - **协议层细节**：详见 [prompt.ts](../../xxl-ai-desk/src/modules/harness/main/content/prompt.ts#L123-L142)、[token.ts](../../xxl-ai-desk/src/modules/harness/worker/content/token.ts#L20-L26) 与 [openai-completions.js](../../xxl-ai-desk/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js#L864-L1020)。HTTP 请求无状态，每轮响应若 `finish_reason === "tool_calls"` 就追加结果滚雪球重发，直至返回 `"stop"`（固定前面的 `system` 与 `tools` 可最大化命中服务端 KV Prompt Cache）。
+- **`tools` 完整定义真实示例（只含入参，不含出参 Schema）**（见 `convertTools`：[openai-completions.js](../../xxl-ai-desk/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js#L1111-L1120)、[fsRead.ts](../../xxl-ai-desk/src/modules/harness/worker/tool/fsRead.ts#L34-L45)、[mcp/convert.ts](../../xxl-ai-desk/src/modules/harness/worker/mcp/convert.ts#L114-L125)）：
+
+```jsonc
+"tools": [
+  // 前半段：内部工具 read（仅 name / description / parameters 三字段）
+  {
+    "type": "function",
+    "function": {
+      "name": "read",
+      "description": "读取文件；可用 offset / limit 按行读取，图片返回图像内容，其它二进制返回文件信息\nRead a file; use offset / limit for a line range. Images are returned as image content; other binaries return metadata only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path":   { "type": "string", "description": "文件路径，相对项目目录或绝对路径" },
+          "offset": { "type": "number", "description": "起始行号，从 1 开始" },
+          "limit":  { "type": "number", "description": "读取行数，缺省读到文件末尾" }
+        },
+        "required": ["path"]
+      }
+    }
+  },
+  // 后半段：MCP 工具 mcp_mysql_prod_query（仅透传 inputSchema 作为 parameters）
+  {
+    "type": "function",
+    "function": {
+      "name": "mcp_mysql_prod_query",
+      "description": "在 MySQL 数据库上执行只读 SQL 查询",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sql": { "type": "string", "description": "要执行的只读 SELECT / EXPLAIN / SHOW 语句" }
+        },
+        "required": ["sql"]
+      }
+    }
+  }
+]
+```
 
 ---
 
@@ -409,6 +449,7 @@ Session（会话：上下文与权限的边界容器）
   - 硬裁剪写工具可避免模型误调 `write` 被拦后白烧多步重试 Token 并污染上下文；
   - 真正每轮必变的内容（RAG 知识库检索结果）已刻意拼在本轮 `user` 消息正前方（[index.ts](../../xxl-ai-desk/src/modules/harness/worker/loop/index.ts#L285-L290)），确保整段前缀缓存稳稳命中。
 - **业界对照**：部分 CLI Agent 为保切换瞬间 0 失效，会保持 `tools` 与 `System Prompt` 一字不改，改用 `<system-reminder>` 追加进最新 `user` 消息并由执行层硬拦截——代价是只读态也常驻写工具 Schema Token 且模型偶尔误调被拒。
+- **长会话（如第 31 轮）切换代价量化**：受 20 轮自动摘要压缩与 50 条 / 12 万字符硬窗口约束，第 31 轮实际失效重算约 **15K ~ 40K tokens**；**只切 1 次**仅首步多等 1~5s、重算费用约几分～1 元级，后续步与轮次立刻恢复缓存命中，完全可控（应避免超长上下文下每轮来回反复切换）。
 
 ---
 
@@ -420,3 +461,4 @@ Session（会话：上下文与权限的边界容器）
 | `v1.1` | `2026-12-27 09:52` | 落盘至 `docs/qa/`；新增「零、学习过程与疑惑追踪索引（Q1–Q10）」；源码复核 `refs/aiagentdemo`，补充纠偏 #10 及 2.5.6 三端 RAG 实证对照。 |
 | `v1.2` | `2026-12-30 16:49` | 补充会话状态机、6 类跨进程事件流、`ask_user` vs 沙箱审批、`runId` vs `turnId`、三类独立 `utilityProcess` Worker 拓扑及 Session vs Task/Run 取舍（新增 Q11–Q15、纠偏 #11–#14、专题 2.7/2.8、权衡 3.5）。 |
 | `v1.3` | `2026-12-30 17:11` | 新增 Q16 与 3.6「权限切换与 KV Prompt Cache 失效的工程权衡」；补充文档头最近更新时间与文档变更履历表。 |
+| `v1.4` | `2026-12-31 09:27` | 新增 Q17、纠偏 #15 与 2.2 `tools` 真实定义示例（明确只含入参 `parameters`、不含出参 Schema）；补充 3.6 第 31 轮长会话切换权限的量化代价评估。 |
